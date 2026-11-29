@@ -87,13 +87,31 @@ class WebhookServiceTest {
         when(userRepository.findById(userId)).thenReturn(Optional.of(userMock));
         when(itemRepository.save(any(Item.class))).thenAnswer(i -> i.getArguments()[0]);
 
-        Item result = webhookService.saveItem(dto);
+        Item result = webhookService.saveItem(dto, userMock);
 
         assertNotNull(result);
         assertEquals(itemId, result.getPluggyItemId());
         assertEquals("Banco Itaú", result.getInstitutionName());
         assertEquals(userMock, result.getUser());
         verify(itemRepository, times(1)).save(any(Item.class));
+    }
+
+    @Test
+    @DisplayName("saveItem - Deve recusar item de outro usuario")
+    void saveItem_OtherUser_ThrowsForbidden() throws IOException {
+        ItemResponse itemResponse = mock(ItemResponse.class);
+        when(itemResponse.getClientUserId()).thenReturn(UUID.randomUUID().toString());
+
+        Call<ItemResponse> callMock = mock(Call.class);
+        when(apiServiceMock.getItem("item-123")).thenReturn(callMock);
+        when(callMock.execute()).thenReturn(Response.success(itemResponse));
+
+        User other = new User();
+        other.setId(UUID.randomUUID());
+
+        assertThrows(com.example.financas.exceptions.ForbiddenException.class,
+                () -> webhookService.saveItem(new SaveItemDTO("item-123"), other));
+        verify(itemRepository, never()).save(any());
     }
 
     @Test
@@ -105,7 +123,7 @@ class WebhookServiceTest {
         when(apiServiceMock.getItem("item-123")).thenReturn(callMock);
         when(callMock.execute()).thenReturn(Response.error(400, ResponseBody.create(null, "Error")));
 
-        assertThrows(RuntimeException.class, () -> webhookService.saveItem(dto));
+        assertThrows(RuntimeException.class, () -> webhookService.saveItem(dto, new User()));
         verify(itemRepository, never()).save(any());
     }
 

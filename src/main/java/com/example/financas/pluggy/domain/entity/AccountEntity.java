@@ -15,7 +15,10 @@ import java.time.Instant;
 import java.util.UUID;
 
 @Entity
-@Table(name = "account")
+@Table(name = "account",
+    indexes = {
+        @Index(name = "idx_account_item_id", columnList = "item_id")
+    })
 @Getter
 @Setter
 @NoArgsConstructor

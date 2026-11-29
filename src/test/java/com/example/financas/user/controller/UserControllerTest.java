@@ -10,6 +10,7 @@ import com.example.financas.exceptions.ConflictException;
 import com.example.financas.exceptions.NotFoundException;
 import com.example.financas.user.domain.dto.CreateUserDTO;
 import com.example.financas.user.domain.dto.UpdateUserDTO;
+import com.example.financas.user.domain.dto.UserFilterDTO;
 import com.example.financas.user.domain.dto.UserResponseDTO;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.service.SavePhotoService;
@@ -179,7 +180,8 @@ public class UserControllerTest {
         PageRequest pageRequest = PageRequest.of(0, 10);
         Page<UserResponseDTO> userPage = new PageImpl<>(List.of(userResponseDTO), pageRequest, 1);
 
-        when(userService.findAllUsers(any())).thenReturn(userPage);
+        when(userService.findAllUsers(any(PageRequest.class), any(UserFilterDTO.class)))
+                .thenReturn(userPage);
 
         mockMvc.perform(get("/users")
                         .param("page", "0")

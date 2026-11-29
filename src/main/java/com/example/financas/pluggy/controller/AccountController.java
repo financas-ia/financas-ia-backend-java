@@ -6,7 +6,12 @@ import com.example.financas.user.domain.entity.User;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -35,6 +40,19 @@ public class AccountController {
     @ApiResponse(responseCode = "401", description = "Usuario não possui autorização para acessar a rota")
     public ResponseEntity<List<AccountResponseDTO>> findByUserId (@PathVariable("id") UUID id, @AuthenticationPrincipal User user) {
         List<AccountResponseDTO> accounts = this.accountService.findById(id, user);
+        return ResponseEntity.ok().body(accounts);
+    }
+
+    @GetMapping()
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Rota para busca de todas as contas. " +
+            "Retorna todas as contas do sistema de forma paginada. " +
+            "Somenta admins podem acessar. Se não houverem contas, uma lista vazia é retornada.")
+    @ApiResponse(responseCode = "200", description = "Contas retornadas com sucesso")
+    @ApiResponse(responseCode = "401", description = "Usuario não possui autorização para acessar a rota")
+    public ResponseEntity<Page<AccountResponseDTO>> findAllAccounts(
+            @PageableDefault(size = 10, sort = "created_at", direction = Sort.Direction.DESC) Pageable pageable) {
+        Page<AccountResponseDTO> accounts = this.accountService.findAllAccounts(pageable);
         return ResponseEntity.ok().body(accounts);
     }
 }

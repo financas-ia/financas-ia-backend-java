@@ -12,7 +12,6 @@ import com.example.financas.user.domain.entity.User;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 import org.springframework.core.MethodParameter;
@@ -44,7 +43,6 @@ class PluggyControllerTest {
     @Mock
     private PluggyService pluggyService;
 
-    @InjectMocks
     private PluggyController pluggyController;
 
     private MockMvc mockMvc;
@@ -54,6 +52,8 @@ class PluggyControllerTest {
     @BeforeEach
     void setUp() {
         MockitoAnnotations.openMocks(this);
+        pluggyController = new PluggyController(pluggyClient, pluggyService,
+                "https://example.test/pluggy/webhook", "segredo-de-teste");
 
         // 1. Criamos um usuário válido com ID preenchido
         mockUser = new User();
@@ -117,7 +117,7 @@ class PluggyControllerTest {
     void saveItem_Success() throws Exception {
         SaveItemDTO saveItemDTO = new SaveItemDTO("itemId");
 
-        doNothing().when(pluggyService).startAccount(any(SaveItemDTO.class));
+        doNothing().when(pluggyService).startAccount(any(SaveItemDTO.class), any(User.class));
 
         mockMvc.perform(post("/pluggy/save-item")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -129,7 +129,7 @@ class PluggyControllerTest {
     void saveItem_Error() throws Exception {
         SaveItemDTO saveItemDTO = new SaveItemDTO("itemId");
 
-        doThrow(new RuntimeException("Error saving item")).when(pluggyService).startAccount(any(SaveItemDTO.class));
+        doThrow(new RuntimeException("Error saving item")).when(pluggyService).startAccount(any(SaveItemDTO.class), any(User.class));
 
         mockMvc.perform(post("/pluggy/save-item")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -139,12 +139,24 @@ class PluggyControllerTest {
     }
 
     @Test
+    void update_InvalidToken() throws Exception {
+        mockMvc.perform(post("/pluggy/webhook")
+                        .param("token", "errado")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new WebhookEventPayload())))
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(pluggyService);
+    }
+
+    @Test
     void update_Success() throws Exception {
         WebhookEventPayload payload = new WebhookEventPayload();
 
         doNothing().when(pluggyService).update(any(WebhookEventPayload.class));
 
         mockMvc.perform(post("/pluggy/webhook")
+                        .param("token", "segredo-de-teste")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(payload)))
                 .andExpect(status().isOk());
@@ -157,31 +169,11 @@ class PluggyControllerTest {
         doThrow(new RuntimeException("Error updating")).when(pluggyService).update(any(WebhookEventPayload.class));
 
         mockMvc.perform(post("/pluggy/webhook")
+                        .param("token", "segredo-de-teste")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(payload)))
                 .andExpect(status().isInternalServerError())
                 .andExpect(content().string("Error updating"));
     }
 
-    @Test
-    void findAllAccounts_Success() throws Exception {
-        AccountEntity account = new AccountEntity();
-        account.setId(UUID.randomUUID());
-        List<AccountEntity> accounts = Collections.singletonList(account);
-
-        when(pluggyService.findAllAccounts()).thenReturn(accounts);
-
-        mockMvc.perform(get("/pluggy"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].id").value(account.getId().toString()));
-    }
-
-    @Test
-    void findAllAccounts_EmptyList() throws Exception {
-        when(pluggyService.findAllAccounts()).thenReturn(Collections.emptyList());
-
-        mockMvc.perform(get("/pluggy"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$").isEmpty());
-    }
 }

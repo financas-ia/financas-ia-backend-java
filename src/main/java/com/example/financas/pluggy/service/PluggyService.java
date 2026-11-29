@@ -8,6 +8,7 @@ import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.domain.entity.Item;
 import com.example.financas.pluggy.repository.AccountRepository;
 import com.example.financas.pluggy.repository.ItemRepository;
+import com.example.financas.user.domain.entity.User;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,15 +28,16 @@ public class PluggyService {
         this.webhookService = webhookService;
     }
 
-    public void startAccount(SaveItemDTO data) throws IOException {
-        Item item = this.webhookService.saveItem(data);
+    @Transactional(rollbackFor = Exception.class)
+    public void startAccount(SaveItemDTO data, User user) throws IOException {
+        Item item = this.webhookService.saveItem(data, user);
 
         List<AccountEntity> savedAccountEntities = this.webhookService.saveAccount(data.itemId(), item);
 
         this.webhookService.saveTransactions(item.getPluggyItemId(), item, savedAccountEntities);
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public void update(WebhookEventPayload payload) throws IOException {
         Item item = itemRepository.findByPluggyItemId(payload.getItemId()).
                 orElseThrow(() -> new NotFoundException("Not Found Item"));
@@ -50,10 +52,5 @@ public class PluggyService {
             item.setStatus("ERROR");
             itemRepository.save(item);
         }
-    }
-
-    public List<AccountEntity> findAllAccounts() {
-        List<AccountEntity> accountEntities = this.accountRepository.findAll();
-        return accountEntities;
     }
 }

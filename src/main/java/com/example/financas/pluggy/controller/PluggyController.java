@@ -4,11 +4,13 @@ import ai.pluggy.client.PluggyClient;
 import ai.pluggy.client.request.CreateConnectTokenRequest;
 import ai.pluggy.client.response.ConnectTokenResponse;
 import ai.pluggy.client.response.WebhookEventPayload;
+import com.example.financas.exceptions.ForbiddenException;
 import com.example.financas.pluggy.domain.dto.SaveItemDTO;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.service.PluggyService;
 import com.example.financas.user.domain.entity.User;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -16,6 +18,9 @@ import retrofit2.Response;
 import retrofit2.Call;
 
 import java.io.IOException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.List;
 
 @RestController
@@ -25,15 +30,24 @@ public class PluggyController {
     private final PluggyClient pluggyClient;
     private final PluggyService pluggyService;
 
-    public PluggyController(PluggyClient pluggyClient, PluggyService pluggyService) {
+    private final String webhookUrl;
+    private final String webhookSecret;
+
+    public PluggyController(PluggyClient pluggyClient, PluggyService pluggyService,
+                            @Value("${pluggy.webhook.url}") String webhookUrl,
+                            @Value("${pluggy.webhook.secret}") String webhookSecret) {
         this.pluggyClient = pluggyClient;
         this.pluggyService = pluggyService;
+        this.webhookUrl = webhookUrl;
+        this.webhookSecret = webhookSecret;
     }
 
     @GetMapping("/connect-token")
     public ResponseEntity<?> getConnectToken(@AuthenticationPrincipal User user) {
         try {
-            CreateConnectTokenRequest request = new CreateConnectTokenRequest("https://redeemably-overgloomy-sherman.ngrok-free.dev/pluggy/webhook", user.getId().toString());
+            CreateConnectTokenRequest request = new CreateConnectTokenRequest(
+                    webhookUrl + "?token=" + URLEncoder.encode(webhookSecret, StandardCharsets.UTF_8),
+                    user.getId().toString());
             Call<ConnectTokenResponse> call = pluggyClient.service().createConnectToken(request);
             Response<ConnectTokenResponse> response = call.execute();
             if (response.isSuccessful() && response.body() != null) {
@@ -50,11 +64,14 @@ public class PluggyController {
 
     @PostMapping("/save-item")
     public ResponseEntity<?> saveItem(
-            @RequestBody @Valid SaveItemDTO data
+            @RequestBody @Valid SaveItemDTO data,
+            @AuthenticationPrincipal User user
             ) {
         try {
-            pluggyService.startAccount(data);
+            pluggyService.startAccount(data, user);
             return ResponseEntity.ok().build();
+        } catch (ForbiddenException e) {
+            throw e;
         } catch (Exception e) {
             e.printStackTrace();
             return ResponseEntity.status(500).body(e.getMessage());
@@ -62,7 +79,12 @@ public class PluggyController {
     }
 
     @PostMapping("/webhook")
-    public ResponseEntity<?> update(@RequestBody @Valid WebhookEventPayload payload) {
+    public ResponseEntity<?> update(
+            @RequestParam(name = "token", required = false) String token,
+            @RequestBody @Valid WebhookEventPayload payload) {
+        if (!isValidWebhookToken(token)) {
+            return ResponseEntity.status(401).build();
+        }
         try{
             this.pluggyService.update(payload);
             return ResponseEntity.ok().build();
@@ -72,9 +94,13 @@ public class PluggyController {
         }
     }
 
-    @GetMapping()
-    public ResponseEntity<?> findAllAccounts() {
-        List<AccountEntity> accountEntities = this.pluggyService.findAllAccounts();
-        return ResponseEntity.ok().body(accountEntities);
+    // Sem segredo configurado, nenhum webhook é aceito.
+    private boolean isValidWebhookToken(String token) {
+        if (webhookSecret.isBlank() || token == null) {
+            return false;
+        }
+        return MessageDigest.isEqual(
+                webhookSecret.getBytes(StandardCharsets.UTF_8),
+                token.getBytes(StandardCharsets.UTF_8));
     }
 }

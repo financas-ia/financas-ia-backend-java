@@ -8,6 +8,7 @@ import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.UUID;
@@ -23,6 +24,7 @@ public class SavePhotoService {
         this.userRepository = userRepository;
     }
 
+    @Transactional
     public String updateUserPhoto(UUID userId, MultipartFile photo) throws Exception{
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("Not found User"));
