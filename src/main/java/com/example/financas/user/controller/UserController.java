@@ -2,6 +2,7 @@ package com.example.financas.user.controller;
 
 import com.example.financas.user.domain.dto.CreateUserDTO;
 import com.example.financas.user.domain.dto.UpdateUserDTO;
+import com.example.financas.user.domain.dto.UserFilterDTO;
 import com.example.financas.user.domain.dto.UserResponseDTO;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.service.SavePhotoService;
@@ -84,8 +85,9 @@ public class UserController {
     @ApiResponse(responseCode = "200", description = "Lista de usuarios retornadas com sucesso")
     @ApiResponse(responseCode = "403", description = "Usuario não possui autorização para acessar a rota")
     public ResponseEntity<Page<UserResponseDTO>> findAllUsers(
-            @PageableDefault(size = 10, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        Page<UserResponseDTO> users = this.userService.findAllUsers(pageable);
+            @PageableDefault(size = 10, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable,
+            UserFilterDTO filterDTO) {
+        Page<UserResponseDTO> users = this.userService.findAllUsers(pageable, filterDTO);
         return ResponseEntity.ok(users);
     }
 

@@ -50,6 +50,7 @@ public class AuthService {
         this.bCryptPasswordEncoder = bCryptPasswordEncoder;
     }
 
+    @Transactional
     public <T> T login(LoginDTO data) {
         var usernamePassword = new UsernamePasswordAuthenticationToken(data.email(), data.password());
         var auth = this.authenticationManager.authenticate(usernamePassword);
@@ -71,6 +72,7 @@ public class AuthService {
         return (T) new TwoFactorDTO(twoFactorToken);
     }
 
+    @Transactional
     public LoginResponseDTO verifyTwoFactorCode(String code, User user) {
         boolean isValid = twoFactorCodeService.validTwoFactorCode(user, code);
 
@@ -85,6 +87,7 @@ public class AuthService {
         return new LoginResponseDTO(acessToken, refreshToken);
     }
 
+    @Transactional
     public LoginResponseDTO refreshToken(String refreshToken) {
         String email = this.refreshTokenService.validateRefreshToken(refreshToken);
         if (email == null) {
@@ -138,5 +141,16 @@ public class AuthService {
         if (!isAdmin && !isEqual) {
             throw new ForbiddenException("Acess denied");
         }
+    }
+
+    public UUID validateUserAndDefineUserId(UUID featId, User authenticatedUser) {
+        boolean isAdmin = authenticatedUser.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
+        boolean isEqual = authenticatedUser.getId().equals(featId);
+
+        if (!isAdmin && !isEqual) {
+            return authenticatedUser.getId();
+        }
+
+        return featId;
     }
 }

@@ -3,6 +3,7 @@ package com.example.financas.pluggy.service;
 import ai.pluggy.client.PluggyClient;
 import ai.pluggy.client.response.ItemResponse;
 import ai.pluggy.client.response.TransactionsResponse;
+import com.example.financas.exceptions.ForbiddenException;
 import com.example.financas.exceptions.NotFoundException;
 import com.example.financas.exceptions.dto.BadRequestException;
 import com.example.financas.pluggy.domain.PluggyCustomV2Api;
@@ -32,16 +33,18 @@ public class WebhookService {
     private final AccountRepository accountRepository;
     private final ItemRepository itemRepository;
     private final UserRepository userRepository;
+    private final BudgetService budgetService;
 
-    public WebhookService(PluggyClient pluggyClient, TransactionsRepository transactionsRepository,AccountRepository accountRepository, ItemRepository itemRepository, UserRepository userRepository) {
+    public WebhookService(PluggyClient pluggyClient, TransactionsRepository transactionsRepository,AccountRepository accountRepository, ItemRepository itemRepository, UserRepository userRepository, BudgetService budgetService) {
         this.pluggyClient = pluggyClient;
         this.transactionsRepository = transactionsRepository;
         this.accountRepository = accountRepository;
         this.itemRepository = itemRepository;
         this.userRepository = userRepository;
+        this.budgetService = budgetService;
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public void updateAccount(String itemId, Item item) throws IOException {
         var accountResp = pluggyClient.service().getAccounts(itemId).execute().body();
 
@@ -85,7 +88,7 @@ public class WebhookService {
 
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public void updateTransicional(String itemId, Item item) throws IOException {
         retrofit2.Retrofit retrofitV2 = new retrofit2.Retrofit.Builder()
                 .baseUrl("https://api.pluggy.ai/")
@@ -97,6 +100,7 @@ public class WebhookService {
         List<Transactions>allTransactions = new ArrayList<>();
         List<AccountEntity> ExistingAccount = this.accountRepository.findByItem(item);
         Set<String> existingTransactions = this.transactionsRepository.findByAccount(ExistingAccount);
+        String yearMonth = budgetService.generateYearMonth();
 
         for (var account : ExistingAccount) {
             var response = v2Api.getTransactionsV2(UUID.fromString(account.getPluggyAcountId())).execute();
@@ -118,6 +122,7 @@ public class WebhookService {
                         transaction.setCategory(t.getCategory());
                         transaction.setDescription(t.getDescription());
                         transaction.setAmount(BigDecimal.valueOf(t.getAmount()));
+                        transaction.setMonthYear(yearMonth);
                         return transaction;
                     }).toList();
             allTransactions.addAll(saveTransactions);
@@ -127,7 +132,8 @@ public class WebhookService {
         }
     }
 
-    public Item saveItem(SaveItemDTO data) throws IOException {
+    @Transactional(rollbackFor = Exception.class)
+    public Item saveItem(SaveItemDTO data, User authenticatedUser) throws IOException {
         Response<ItemResponse> response = pluggyClient.service().getItem(data.itemId()).execute();
 
         if (!response.isSuccessful() || response.body() == null) {
@@ -139,6 +145,9 @@ public class WebhookService {
         String userId = item.getClientUserId();
         if (userId == null) {
             throw new BadRequestException("UserId is Null");
+        }
+        if (!userId.equals(authenticatedUser.getId().toString())) {
+            throw new ForbiddenException("Item does not belong to the authenticated user");
         }
         User user = this.userRepository.findById(UUID.fromString(userId))
                 .orElseThrow(() -> new NotFoundException("Not found User"));
@@ -152,7 +161,7 @@ public class WebhookService {
         return this.itemRepository.save(saveItem);
     }
 
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public List<AccountEntity> saveAccount(String itemId, Item item) throws IOException {
         var accounts = pluggyClient.service().getAccounts(itemId).execute();
 
@@ -180,6 +189,7 @@ public class WebhookService {
         return this.accountRepository.saveAll(accountEntityToSave);
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void saveTransactions(String itemId, Item item, List<AccountEntity> accountEntityToFind) throws IOException {
         retrofit2.Retrofit retrofitV2 = new retrofit2.Retrofit.Builder()
                 .baseUrl("https://api.pluggy.ai/")
@@ -187,6 +197,7 @@ public class WebhookService {
                 .addConverterFactory(retrofit2.converter.gson.GsonConverterFactory.create())
                 .build();
 
+        String MonthYear = this.budgetService.generateYearMonth();
         PluggyCustomV2Api v2Api = retrofitV2.create(PluggyCustomV2Api.class);
         for (var pluggyAccount : accountEntityToFind) {
             var response = v2Api.getTransactionsV2(UUID.fromString(pluggyAccount.getPluggyAcountId())).execute();
@@ -208,7 +219,7 @@ public class WebhookService {
                         entidade.setType(String.valueOf(dto.getType()));
                         entidade.setDate(OffsetDateTime.parse(dto.getDate()));
                         entidade.setAccount(pluggyAccount);
-
+                        entidade.setMonthYear(MonthYear);
                         return entidade;
                     })
                     .toList();

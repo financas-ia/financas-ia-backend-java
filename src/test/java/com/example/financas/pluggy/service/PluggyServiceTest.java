@@ -8,6 +8,7 @@ import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.domain.entity.Item;
 import com.example.financas.pluggy.repository.AccountRepository;
 import com.example.financas.pluggy.repository.ItemRepository;
+import com.example.financas.user.domain.entity.User;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -49,12 +50,13 @@ class PluggyServiceTest {
         AccountEntity mockAcc = new AccountEntity();
         List<AccountEntity> accounts = List.of(mockAcc);
 
-        when(webhookService.saveItem(dto)).thenReturn(mockItem);
+        User user = new User();
+        when(webhookService.saveItem(dto, user)).thenReturn(mockItem);
         when(webhookService.saveAccount("item-123", mockItem)).thenReturn(accounts);
 
-        pluggyService.startAccount(dto);
+        pluggyService.startAccount(dto, user);
 
-        verify(webhookService, times(1)).saveItem(dto);
+        verify(webhookService, times(1)).saveItem(dto, user);
         verify(webhookService, times(1)).saveAccount("item-123", mockItem);
         verify(webhookService, times(1)).saveTransactions("item-123", mockItem, accounts);
     }
@@ -111,16 +113,4 @@ class PluggyServiceTest {
         verify(itemRepository, never()).save(any());
     }
 
-    @Test
-    @DisplayName("findAllAccounts - Deve retornar lista de contas do repositorio")
-    void findAllAccounts_Success() {
-        AccountEntity acc = new AccountEntity();
-        when(accountRepository.findAll()).thenReturn(List.of(acc));
-
-        List<AccountEntity> result = pluggyService.findAllAccounts();
-
-        assertNotNull(result);
-        assertEquals(1, result.size());
-        verify(accountRepository, times(1)).findAll();
-    }
 }

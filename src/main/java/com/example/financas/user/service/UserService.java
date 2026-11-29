@@ -3,13 +3,17 @@ package com.example.financas.user.service;
 import com.example.financas.auth.service.AuthService;
 import com.example.financas.exceptions.ConflictException;
 import com.example.financas.exceptions.NotFoundException;
+import com.example.financas.pluggy.service.BudgetService;
 import com.example.financas.user.domain.dto.CreateUserDTO;
 import com.example.financas.user.domain.dto.UpdateUserDTO;
+import com.example.financas.user.domain.dto.UserFilterDTO;
 import com.example.financas.user.domain.dto.UserResponseDTO;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.repository.UserRepository;
+import com.example.financas.user.repository.spec.UserSpec;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,13 +26,16 @@ public class UserService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuthService authService;
+    private final BudgetService budgetService;
 
-    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder, AuthService authService) {
+    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder, AuthService authService, BudgetService budgetService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.authService = authService;
+        this.budgetService = budgetService;
     }
 
+    @Transactional
     public UserResponseDTO createUser(CreateUserDTO createUserDTO) {
         if (this.userRepository.existsByCpf(createUserDTO.cpf())) {
             throw new ConflictException("CPF already used");
@@ -50,10 +57,12 @@ public class UserService {
         user.setPhotoUrl(null);
 
         User newUser = this.userRepository.save(user);
+        this.budgetService.createBudgetByUser(newUser);
 
         return new UserResponseDTO(newUser);
     }
 
+    @Transactional(readOnly = true)
     public UserResponseDTO getUserById(UUID id, User authenticatedUser) {
         this.authService.validateUser(id, authenticatedUser);
         User user = this.userRepository.findById(id)
@@ -61,8 +70,16 @@ public class UserService {
         return new UserResponseDTO(user);
     }
 
-    public Page<UserResponseDTO> findAllUsers(Pageable pageable) {
-        Page<User> users = this.userRepository.findAll(pageable);
+    @Transactional(readOnly = true)
+    public Page<UserResponseDTO> findAllUsers(Pageable pageable, UserFilterDTO filter) {
+        Specification<User> spec = Specification
+                .where(UserSpec.hasUserId(filter.userId()))
+                .and(UserSpec.hasEmail(filter.email()))
+                .and(UserSpec.hasCpf(filter.cpf()))
+                .and(UserSpec.hasMaxDateOfBirth(filter.maxDateOfBirth()))
+                .and(UserSpec.hasMinDateOfBirth(filter.minDateOfBirth()))
+                .and(UserSpec.hasRole(filter.role()));
+        Page<User> users = this.userRepository.findAll(spec, pageable);
         return users.map(UserResponseDTO::new);
     }
 

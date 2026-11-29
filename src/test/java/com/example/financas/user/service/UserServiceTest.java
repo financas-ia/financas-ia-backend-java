@@ -5,6 +5,7 @@ import com.example.financas.exceptions.ConflictException;
 import com.example.financas.exceptions.NotFoundException;
 import com.example.financas.user.domain.dto.CreateUserDTO;
 import com.example.financas.user.domain.dto.UpdateUserDTO;
+import com.example.financas.user.domain.dto.UserFilterDTO;
 import com.example.financas.user.domain.dto.UserResponseDTO;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.repository.UserRepository;
@@ -20,6 +21,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -163,16 +165,21 @@ class UserServiceTest {
     void findAllUsers_ShouldReturnPageOfUserResponseDTO() {
         // Arrange
         PageRequest pageable = PageRequest.of(0, 10);
+        UserFilterDTO filterDTO = new UserFilterDTO(null, null, null, null, null, null, null);
         Page<User> userPage = new PageImpl<>(List.of(user));
-        when(userRepository.findAll(pageable)).thenReturn(userPage);
+
+        when(userRepository.findAll(any(Specification.class), eq(pageable)))
+                .thenReturn(userPage);
 
         // Act
-        Page<UserResponseDTO> response = userService.findAllUsers(pageable);
+        Page<UserResponseDTO> response = userService.findAllUsers(pageable, filterDTO);
 
         // Assert
         assertNotNull(response);
         assertEquals(1, response.getTotalElements());
-        verify(userRepository, times(1)).findAll(pageable);
+
+        // Verifica se o repository foi chamado com qualquer Specification e o pageable exato
+        verify(userRepository, times(1)).findAll(any(Specification.class), eq(pageable));
     }
 
     @Test

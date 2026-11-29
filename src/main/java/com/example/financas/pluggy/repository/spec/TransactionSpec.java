@@ -1,0 +1,82 @@
+package com.example.financas.pluggy.repository.spec;
+
+import com.example.financas.pluggy.domain.entity.Transactions;
+import org.springframework.data.jpa.domain.Specification;
+
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.util.UUID;
+
+public class TransactionSpec {
+
+    public static Specification<Transactions> hasUserId(UUID userId) {
+        return (root, query, builder) -> {
+            if (userId == null) return null;
+            return builder.equal(root.get("account").get("item").get("user").get("id"), userId);
+        };
+    }
+
+    public static Specification<Transactions> hasDescription(String description) {
+        return ((root, query, builder) -> {
+            if (description == null || description.isBlank()) return null;
+            String pattern = "%" + description.trim().toLowerCase() + "%";
+            return builder.like(builder.lower(root.get("description")), pattern);
+        });
+    }
+
+    public static Specification<Transactions> hasPluggyTransactionalId(String transactionalId) {
+        return ((root, query, builder) -> {
+            if (transactionalId == null || transactionalId.isBlank()) return null;
+            return builder.like(root.get("pluggyTransactionsId"), transactionalId);
+        });
+    }
+
+    public static Specification<Transactions> hasAccountId(UUID accountId) {
+        return ((root, query, builder) -> {
+            if (accountId == null) return null;
+            return builder.equal(root.get("account").get("id"), accountId);
+        });
+    }
+
+    public static Specification<Transactions> hasType(String type) {
+        return((root, query, builder) -> {
+            if (type == null || type.isBlank()) return null;
+            return builder.equal(root.get("type"), type);
+        });
+    }
+
+    public static Specification<Transactions> hasCategory(String category) {
+        return ((root, query, builder) -> {
+            if (category == null || category.isBlank()) return null;
+            return builder.equal(root.get("category"), category);
+        });
+    }
+
+    public static Specification<Transactions> hasMinAmount(BigDecimal minAmount) {
+        return ((root, query, builder) -> {
+            if (minAmount == null) return null;
+            return builder.greaterThanOrEqualTo(root.get("amount"), minAmount);
+        });
+    }
+
+    public static Specification<Transactions> hasMaxAmount(BigDecimal maxAmount) {
+        return((root, query, builder) -> {
+            if (maxAmount == null) return null;
+            return builder.lessThanOrEqualTo(root.get("amount"), maxAmount);
+        });
+    }
+
+    public static Specification<Transactions> hasStartDate(OffsetDateTime startDate) {
+        return ((root, query, builder) -> {
+            if (startDate == null) return null;
+            return builder.greaterThanOrEqualTo(root.get("date"), startDate);
+        });
+    }
+
+    public static Specification<Transactions> hasEndDate(OffsetDateTime endDate) {
+        return ((root, query, builder) -> {
+            if (endDate == null) return null;
+            return builder.lessThanOrEqualTo(root.get("date"), endDate);
+        });
+    }
+}

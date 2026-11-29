@@ -12,7 +12,10 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 import java.util.UUID;
 
 @Entity
-@Table(name = "tb_items")
+@Table(name = "tb_items",
+    indexes = {
+        @Index(name = "idx_items_users_id", columnList = "users_id")
+    })
 @Getter
 @Setter
 @NoArgsConstructor
@@ -37,6 +40,6 @@ public class Item {
     private String institutionImageUrl;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "users", nullable = false)
+    @JoinColumn(name = "users_id", nullable = false)
     private User user;
 }
