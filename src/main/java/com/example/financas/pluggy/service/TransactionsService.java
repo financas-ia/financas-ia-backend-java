@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.OffsetDateTime;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
@@ -61,6 +62,16 @@ public class TransactionsService {
     public List<TransactionalCategoryAmountDTO> calculateAvgAndSUM(TransactionalCategoryAmountRequestDTO requestDTO, User user) {
         UUID userId = this.authService.validateUserAndDefineUserId(requestDTO.userId(), user);
 
+        if (requestDTO.category() == null || requestDTO.category().isEmpty()) {
+            throw new BadRequestException("A lista de categorias é obrigatória.");
+        }
+        if (requestDTO.startDate() == null || requestDTO.endDate() == null) {
+            throw new BadRequestException("As datas de início e fim são obrigatórias.");
+        }
+        if (requestDTO.startDate().isAfter(requestDTO.endDate())) {
+            throw new BadRequestException("A data de início deve ser anterior ou igual à data de fim.");
+        }
+
         long range = ChronoUnit.MONTHS.between(
                 requestDTO.startDate().toLocalDate().withDayOfMonth(1),
                 requestDTO.endDate().toLocalDate().withDayOfMonth(1)
@@ -74,7 +85,7 @@ public class TransactionsService {
                     TransactionalCategoryAmountDTO response = new TransactionalCategoryAmountDTO(
                           a.category(),
                           a.SUM(),
-                          a.SUM().divide(BigDecimal.valueOf(newRange))
+                          a.SUM().divide(BigDecimal.valueOf(newRange), 2, RoundingMode.HALF_UP)
                     );
                     return response;
                 }

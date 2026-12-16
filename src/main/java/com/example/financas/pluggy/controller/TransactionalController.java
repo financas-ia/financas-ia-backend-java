@@ -6,6 +6,7 @@ import com.example.financas.pluggy.domain.dto.TransactionsFilterDTO;
 import com.example.financas.pluggy.domain.dto.TransactionsResponseDTO;
 import com.example.financas.pluggy.service.TransactionsService;
 import com.example.financas.user.domain.entity.User;
+import jakarta.validation.Valid;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -54,7 +55,7 @@ public class TransactionalController {
     }
     @GetMapping("/calculate")
     public ResponseEntity<List<TransactionalCategoryAmountDTO>> calculateSumAndAvg(
-            TransactionalCategoryAmountRequestDTO data,
+            @Valid TransactionalCategoryAmountRequestDTO data,
             @AuthenticationPrincipal User user
             ) {
         List<TransactionalCategoryAmountDTO> dataReturn = this.transactionsService.calculateAvgAndSUM(data, user);
