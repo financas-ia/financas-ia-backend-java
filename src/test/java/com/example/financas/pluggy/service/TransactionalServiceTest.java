@@ -1,5 +1,6 @@
 package com.example.financas.pluggy.service;
 
+import com.example.financas.auth.service.AuthService;
 import com.example.financas.pluggy.domain.dto.TransactionsFilterDTO;
 import com.example.financas.pluggy.domain.dto.TransactionsResponseDTO;
 import com.example.financas.pluggy.domain.entity.Transactions;
@@ -28,6 +29,9 @@ class TransactionsServiceTest {
 
     @Mock
     private TransactionsRepository transactionsRepository;
+
+    @Mock
+    private AuthService authService;
 
     @InjectMocks
     private TransactionsService transactionsService;
@@ -58,6 +62,7 @@ class TransactionsServiceTest {
         TransactionsResponseDTO responseDTO = new TransactionsResponseDTO(transaction);
         Page<TransactionsResponseDTO> expectedPage = new PageImpl<>(List.of(responseDTO));
 
+        when(authService.validateUserAndDefineUserId(any(), any(User.class))).thenReturn(user.getId());
         when(transactionsRepository.findAll(any(Specification.class), any(PageRequest.class)))
                 .thenReturn(new PageImpl<>(List.of(transaction)));
 

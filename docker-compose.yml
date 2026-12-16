@@ -30,7 +30,7 @@ services:
       DB_USER: ${DB_USER}
       DB_PASS: ${DB_PASS}
 
-      GEMINI_API_KEY: ${GEMINI_KEY}
+      GEMINI_KEY: ${GEMINI_KEY}
 
       acess_jwt_secret: ${acess_jwt_secret}
       refresh_jwt_secret: ${refresh_jwt_secret}
@@ -45,12 +45,24 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
 
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      SPRING_AI_CHAT_MEMORY_REDIS_TTL: ${SPRING_AI_CHAT_MEMORY_REDIS_TTL}
+
       CLIENT_ID: ${CLIENT_ID}
       CLIENT_SECRET: ${CLIENT_SECRET}
       PLUGGY_WEBHOOK_SECRET: ${PLUGGY_WEBHOOK_SECRET}
     depends_on:
       db:
         condition: service_started
+      redis:
+        condition: service_started
+
+  redis:
+    image: redis:7
+    container_name: financas-redis
+    ports:
+      - "6379:6379"
 
   minio:
     image: minio/minio
