@@ -1,34 +1,29 @@
 package com.example.financas;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.chat.memory.repository.redis.RedisChatMemoryRepository;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
-@SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1;MODE=PostgreSQL",
-        "spring.datasource.driver-class-name=org.h2.Driver",
-        "spring.datasource.username=sa",
-        "spring.datasource.password=",
-        "spring.jpa.database-platform=org.hibernate.dialect.H2Dialect",
-        "spring.jpa.hibernate.ddl-auto=create-drop",
-
-        "MAIL_HOST=localhost",
-        "MAIL_PORT=25",
-        "MAIL_USER=mock",
-        "MAIL_PASS=mock",
-
-        "acess_jwt_secret=ChaveSecretaSuperSeguraComMaisDe32CaracteresTexto!",
-        "refresh_jwt_secret=ChaveSecretaSuperSeguraComMaisDe32CaracteresTextoRefresh!",
-        "pre_auth_token=ChaveSecretaSuperSeguraComMaisDe32CaracteresTextoPreAuth!",
-        "GEMINI_API_KEY=mock",
-
-        "MINIO_URL=http://localhost:9000",
-        "MINIO_ROOT_USER=mock-user",
-        "MINIO_ROOT_PASSWORD=mock-password"
-})
+// Sem .env, sem segredos reais, sem Redis e sem Gemini: tudo vem de application-test.properties.
+@SpringBootTest(properties = "spring.config.import=")
+@ActiveProfiles("test")
 class FinancasApplicationTests {
 
-	@Test
-	void contextLoads() {
-	}
+    @MockitoBean
+    private RedisChatMemoryRepository redisChatMemoryRepository;
+
+    @MockitoBean
+    private ChatMemory chatMemory;
+
+    @MockitoBean
+    private ChatClient chatClient;
+
+    @Test
+    void contextLoads() {
+    }
 
 }
