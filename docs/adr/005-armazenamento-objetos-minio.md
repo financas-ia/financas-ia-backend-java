@@ -17,4 +17,5 @@ Arquivos binários enviados por usuários (iniciando pela foto de perfil) serão
 
 **Custos e limitações aceitas:**
 - Responsabilidade adicional de operação de infraestrutura (disponibilidade, backup e segurança do serviço MinIO) passa a ser do próprio time, diferente de um serviço gerenciado.
+- Em 16/12/2026, o nome do bucket (`financas-archives`) é fixo em `SavePhotoService` (criado automaticamente caso não exista) e a URL persistida em `photoUrl` é montada com host fixo (`http://localhost:9000/...`), sem derivar de `MINIO_URL`; além disso, o código não configura política de acesso público ao bucket. Portanto a URL só é utilizável em ambiente local, e parametrizar o endereço público e a política de acesso (ou servir via URL assinada) é débito pendente antes de qualquer deploy.
 - Essa decisão não constava explicitamente no PDF de escopo original, que não detalhava a estratégia de armazenamento de arquivos; este ADR formaliza retroativamente a decisão já observável no código.

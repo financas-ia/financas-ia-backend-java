@@ -6,7 +6,7 @@ Aceito
 ## Contexto
 O escopo original (RF-03) previa que as categorias de gastos fossem cadastradas e geridas via Prismic CMS, incluindo ícone, nome, estratégia de cache controlado e tratamento de erro de API do CMS externo.
 
-A auditoria de escopo (ver `docs/auditoria-escopo.md`, Gap Analysis) constatou que não existe, até o momento, nenhuma entidade `Category`/`Categoria` no back-end, nenhuma dependência Prismic no front-end e nenhum indício de decisão já tomada nessa direção. Como o projeto já divergiu da proposta original tanto no back-end (ADR-001) quanto no front-end (ADR-002), optando por soluções mais simples e totalmente sob controle do time, cabe a mesma análise para a camada de categorias: introduzir uma dependência externa de CMS adiciona complexidade operacional (gestão de cache, tratamento de indisponibilidade da API do Prismic, acoplamento a um serviço terceirizado) para um domínio de dados que é, em essência, uma lista estruturada por usuário.
+Em 16/12/2026, o back-end não possui entidade `Category`/`Categoria`: a categoria é apenas um campo de texto livre em `Transactions` (`category`, preenchido com o valor recebido da Pluggy ou "Others" quando ausente), e os orçamentos (`Budget`) não referenciam categoria. Também não há dependência de Prismic no back-end nem indício de decisão já tomada nessa direção (a ausência no front-end consta da ADR-002). Como o projeto já divergiu da proposta original tanto no back-end (ADR-001) quanto no front-end (ADR-002), optando por soluções mais simples e totalmente sob controle do time, cabe a mesma análise para a camada de categorias: introduzir uma dependência externa de CMS adiciona complexidade operacional (gestão de cache, tratamento de indisponibilidade da API do Prismic, acoplamento a um serviço terceirizado) para um domínio de dados que é, em essência, uma lista estruturada por usuário.
 
 ## Decisão
 As categorias de gastos e receitas serão modeladas de forma nativa no banco PostgreSQL já utilizado pelo back-end Java, sem dependência do Prismic CMS, da seguinte forma:
@@ -19,7 +19,7 @@ As categorias de gastos e receitas serão modeladas de forma nativa no banco Pos
 ## Consequências
 **Ganhos:**
 - Elimina a dependência de disponibilidade e latência de uma API externa (Prismic) para uma funcionalidade central e de alta frequência de uso (categorização de lançamentos).
-- Simplifica a stack de infraestrutura: categorias passam a ser uma tabela relacional comum, com as mesmas garantias transacionais e de isolamento por usuário já aplicadas a `Transaction` e `User`.
+- Simplifica a stack de infraestrutura: categorias passam a ser uma tabela relacional comum, com as mesmas garantias transacionais e de isolamento por usuário já aplicadas a `Transactions` e `User`.
 - Reduz custo e complexidade de cache: não há necessidade de estratégia de invalidação de cache de CMS para um dado que já vive no banco transacional da aplicação.
 
 **Custos e limitações aceitas:**
