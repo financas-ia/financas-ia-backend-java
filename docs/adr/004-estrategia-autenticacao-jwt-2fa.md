@@ -1,0 +1,28 @@
+# ADR-004: Estratégia de autenticação via JWT com duplo fator (2FA) e tokens de pré-autenticação
+
+## Status
+Aceito
+
+## Contexto
+O escopo original (RF-01) exigia apenas um fluxo convencional de login (e-mail/senha) com recuperação de senha por token enviado por e-mail (Mailtrap), sem mencionar autenticação de dois fatores. O código atual do back-end já implementa um fluxo mais sofisticado que o previsto originalmente: além de login e recuperação de senha, há suporte a autenticação de dois fatores (2FA) com código enviado por e-mail (`TwoFactorCodeService`, `TwoFactorCode` entity, endpoint `/auth/verify-2fa`), um token de pré-autenticação de curta duração para validar a etapa intermediária do 2FA (`PreAuthTokenJwt`, `PreAuthTokenFilter`), e um mecanismo de refresh token persistido em banco (`RefreshToken` entity, `RefreshTokenService`, endpoint `/auth/refresh-token`).
+
+A configuração de segurança (`SecurityConfig`) define duas cadeias de filtros (`SecurityFilterChain`) distintas, uma para a rota de verificação de 2FA (autenticada via `PreAuthTokenFilter`) e outra para as demais rotas (autenticada via `SecurityFilter`/token de acesso), ambas stateless.
+
+## Decisão
+A autenticação do sistema seguirá o modelo JWT stateless com três tipos de token distintos, cada um com responsabilidade e tempo de vida próprios:
+1. **Pre-auth token:** emitido após validação de e-mail/senha, antes da confirmação do segundo fator; válido apenas para a rota `/auth/verify-2fa`.
+2. **Access token:** emitido após confirmação do 2FA (ou diretamente, para usuários sem 2FA habilitado), usado para autorizar as demais chamadas à API.
+3. **Refresh token:** persistido em banco (tabela de `RefreshToken` vinculada ao usuário), permitindo renovação do access token sem reautenticação completa.
+
+A recuperação de senha segue um fluxo próprio, com token de recuperação persistido (`PasswordRecovery` entity) e envio por e-mail via `MailService`/`spring-boot-starter-mail`.
+
+## Consequências
+**Ganhos:**
+- Superfície de ataque reduzida: tokens de curta duração e de propósito único (pre-auth vs. access) limitam o impacto de um token vazado em cada etapa do fluxo.
+- Suporte a 2FA eleva o nível de segurança além do que o escopo original exigia, o que é positivo para um sistema que lida com dados financeiros sensíveis.
+- Revogação de sessão viabilizada pela persistência do refresh token em banco (ao contrário de um JWT refresh puramente stateless).
+
+**Custos e limitações aceitas:**
+- Maior complexidade de implementação e de testes em relação ao fluxo simples previsto no PDF original (login direto após e-mail/senha).
+- Necessidade de gerenciar expiração e rotação de três segredos distintos (`acess_jwt_secret`, `refresh_jwt_secret`, `pre_auth_token`), configurados via variáveis de ambiente — exige disciplina operacional de gestão de segredos em produção.
+- O 2FA é um campo opcional por usuário (`twoFactorEnabled`), portanto a maior parte dos critérios de aceite do RF-01 original (login simples, redirecionamento por perfil) continua válida e deve ser testada também no caminho sem 2FA.
