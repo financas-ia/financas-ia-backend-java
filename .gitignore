@@ -33,3 +33,7 @@ build/
 .vscode/
 
 .env
+
+### Claude Code ###
+.claude/
+CLAUDE.md
