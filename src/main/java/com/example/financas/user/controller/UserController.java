@@ -19,7 +19,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.core.parameters.P;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -51,10 +50,14 @@ public class UserController {
     @Operation(summary = "Adiciona foto de perfil do usuario", description = "Recebe o id do usuario e adiciona a sua foto de perfil." +
             "Somente o dono da conta e um admin podem acessar")
     @ApiResponse(responseCode = "200", description = "Foto adicionada com sucesso")
-    @ApiResponse(responseCode = "404", description = "Usuario com o id repassado não foi encontrado")
+    @ApiResponse(responseCode = "400", description = "Arquivo inválido: apenas jpeg, png e webp, com conteúdo compatível")
+    @ApiResponse(responseCode = "401", description = "Usuario não autenticado")
     @ApiResponse(responseCode = "403", description = "Usuario não possui autorização para acessar a rota")
-    public ResponseEntity<String> uploadPhoto(@PathVariable @P("id") UUID id, @RequestParam("photo") MultipartFile photo) throws Exception {
-        savePhotoService.updateUserPhoto(id, photo);
+    @ApiResponse(responseCode = "404", description = "Usuario com o id repassado não foi encontrado")
+    @ApiResponse(responseCode = "413", description = "Arquivo maior que o limite de 5 MB")
+    public ResponseEntity<String> uploadPhoto(@PathVariable UUID id, @RequestParam("photo") MultipartFile photo,
+                                              @AuthenticationPrincipal User user) {
+        savePhotoService.updateUserPhoto(id, photo, user);
         return ResponseEntity.ok().build();
     }
 
