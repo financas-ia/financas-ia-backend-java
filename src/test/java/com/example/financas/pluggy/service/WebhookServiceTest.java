@@ -3,7 +3,13 @@ package com.example.financas.pluggy.service;
 import ai.pluggy.client.PluggyApiService;
 import ai.pluggy.client.PluggyClient;
 import ai.pluggy.client.response.*;
+import com.example.financas.exceptions.dto.BadRequestException;
+import com.example.financas.pluggy.domain.PluggyCustomV2Api;
 import com.example.financas.pluggy.domain.dto.SaveItemDTO;
+import com.example.financas.pluggy.domain.entity.Transactions;
+import org.mockito.ArgumentCaptor;
+import java.math.BigDecimal;
+import java.util.Set;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.domain.entity.Item;
 import com.example.financas.pluggy.repository.AccountRepository;
@@ -23,7 +29,6 @@ import retrofit2.Call;
 import retrofit2.Response;
 
 import java.io.IOException;
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -189,57 +194,176 @@ class WebhookServiceTest {
         verify(accountRepository, times(1)).saveAll(anyList());
     }
 
-        @Test
-        @DisplayName("saveTransactions - Deve buscar transacoes na Pluggy V2 e salvar com vinculo na conta")
-        void saveTransactions_Success() throws IOException {
-            String itemId = "item-123";
-            Item itemMock = new Item();
+    private PluggyCustomV2Api v2Api;
 
-            // 1. Mock do OkHttpClient para o Retrofit Builder não receber null!
-            okhttp3.OkHttpClient okHttpClientMock = new okhttp3.OkHttpClient();
-            when(pluggyClient.getHttpClient()).thenReturn(okHttpClientMock);
+    private WebhookService spyWithV2(List<Transaction> results) throws IOException {
+        v2Api = mock(PluggyCustomV2Api.class);
+        TransactionsResponse body = mock(TransactionsResponse.class);
+        when(body.getResults()).thenReturn(results);
+        Call<TransactionsResponse> call = mock(Call.class);
+        when(call.execute()).thenReturn(Response.success(body));
+        when(v2Api.getTransactionsV2(any(UUID.class))).thenReturn(call);
+        WebhookService spy = spy(webhookService);
+        doReturn(v2Api).when(spy).buildV2Api();
+        return spy;
+    }
 
-            AccountEntity accEntityMock = new AccountEntity();
-            // Usa um UUID válido para evitar erro de parse no UUID.fromString()
-            accEntityMock.setPluggyAcountId(UUID.randomUUID().toString());
-            List<AccountEntity> accounts = List.of(accEntityMock);
+    private Transaction pluggyTransaction(String id, Double amount, String date, String category, TransactionType type) {
+        Transaction t = new Transaction();
+        t.setId(id);
+        t.setDescription("desc " + id);
+        t.setAmount(amount);
+        t.setDate(date);
+        t.setCategory(category);
+        t.setType(type);
+        return t;
+    }
 
-            // DICA: Como a V2 faz uma requisição HTTP de verdade no teste se usarmos o Retrofit real,
-            // envelopamos a chamada com try/catch ou mockamos a exceção de rede esperada:
-            try {
-                webhookService.saveTransactions(itemId, itemMock, accounts);
-            } catch (Exception ignored) {
-                // Ignora a falha de tentativa de conexão com a API real da Pluggy durante o teste
-            }
+    private AccountEntity accountWithPluggyId() {
+        AccountEntity acc = new AccountEntity();
+        acc.setPluggyAcountId(UUID.randomUUID().toString());
+        return acc;
+    }
 
-            // Garante que o método pelo menos tentou buscar as contas e montar o cliente
-            verify(pluggyClient, atLeastOnce()).getHttpClient();
-        }
+    @SuppressWarnings("unchecked")
+    private List<Transactions> capturedSaveAll() {
+        ArgumentCaptor<List<Transactions>> captor = ArgumentCaptor.forClass(List.class);
+        verify(transactionsRepository).saveAll(captor.capture());
+        return captor.getValue();
+    }
 
     @Test
-    @DisplayName("updateTransicional - Deve sincronizar transacoes com contas do banco quando chamadas no webhook")
-    void updateTransicional_Success() throws IOException {
-        // 1. Evita o NPE (client == null) configurando o mock do OkHttpClient
-        okhttp3.OkHttpClient okHttpClientMock = new okhttp3.OkHttpClient();
-        when(pluggyClient.getHttpClient()).thenReturn(okHttpClientMock);
+    @DisplayName("saveTransactions - Deve salvar transacao com data, categoria padrao, tipo e mes da transacao")
+    void saveTransactions_newTransaction_savesCompleteEntity() throws IOException {
+        WebhookService spy = spyWithV2(List.of(
+                pluggyTransaction("t1", -50.0, "2026-03-31T23:30:00.000-03:00", null, TransactionType.DEBIT)));
+        AccountEntity account = accountWithPluggyId();
 
-        String itemId = "item-123";
-        Item itemMock = new Item();
+        spy.saveTransactions("item-1", new Item(), List.of(account));
 
-        AccountEntity accEntityMock = new AccountEntity();
-        // UUID válido para não quebrar no UUID.fromString() do service
-        accEntityMock.setPluggyAcountId(UUID.randomUUID().toString());
+        List<Transactions> saved = capturedSaveAll();
+        assertEquals(1, saved.size());
+        Transactions t = saved.get(0);
+        assertNotNull(t.getDate());
+        assertEquals("Others", t.getCategory());
+        assertEquals("DEBIT", t.getType());
+        assertEquals("03/2026", t.getMonthYear());
+        assertEquals(account, t.getAccount());
+        assertEquals(0, new BigDecimal("-50.0").compareTo(t.getAmount()));
+    }
 
-        // Configura o retorno dos repositórios locais
-        when(accountRepository.findByItem(itemMock)).thenReturn(List.of(accEntityMock));
-        when(transactionsRepository.findByAccount(anyList())).thenReturn(Collections.emptySet());
+    @Test
+    @DisplayName("saveTransactions - Transacao de marco processada em abril mantem monthYear de marco (fuso Sao Paulo)")
+    void saveTransactions_dateAtMonthBoundary_usesSaoPauloMonth() throws IOException {
+        // 2026-04-01T02:00Z equivale a 31/03 23:00 em Sao Paulo
+        WebhookService spy = spyWithV2(List.of(
+                pluggyTransaction("t1", -1.0, "2026-04-01T02:00:00.000Z", "Food", TransactionType.DEBIT)));
 
-        try {
-            webhookService.updateTransicional(itemId, itemMock);
-        } catch (Exception ignored) {
-        }
+        spy.saveTransactions("item-1", new Item(), List.of(accountWithPluggyId()));
 
-        verify(accountRepository, times(1)).findByItem(itemMock);
-        verify(transactionsRepository, times(1)).findByAccount(anyList());
+        assertEquals("03/2026", capturedSaveAll().get(0).getMonthYear());
+    }
+
+    @Test
+    @DisplayName("saveTransactions - Deve deduplicar transacoes com o mesmo id no mesmo payload")
+    void saveTransactions_duplicatedIdInPayload_savesOnce() throws IOException {
+        WebhookService spy = spyWithV2(List.of(
+                pluggyTransaction("t1", -1.0, "2026-03-10T10:00:00.000Z", "Food", TransactionType.DEBIT),
+                pluggyTransaction("t1", -1.0, "2026-03-10T10:00:00.000Z", "Food", TransactionType.DEBIT)));
+
+        spy.saveTransactions("item-1", new Item(), List.of(accountWithPluggyId()));
+
+        assertEquals(1, capturedSaveAll().size());
+    }
+
+    @Test
+    @DisplayName("saveTransactions - Deve lancar BadRequestException quando a Pluggy v2 responde erro")
+    void saveTransactions_pluggyError_throwsBadRequest() throws IOException {
+        v2Api = mock(PluggyCustomV2Api.class);
+        Call<TransactionsResponse> call = mock(Call.class);
+        when(call.execute()).thenReturn(Response.error(500, ResponseBody.create(null, "boom")));
+        when(v2Api.getTransactionsV2(any(UUID.class))).thenReturn(call);
+        WebhookService spy = spy(webhookService);
+        doReturn(v2Api).when(spy).buildV2Api();
+
+        assertThrows(BadRequestException.class,
+                () -> spy.saveTransactions("item-1", new Item(), List.of(accountWithPluggyId())));
+        verify(transactionsRepository, never()).saveAll(any());
+    }
+
+    @Test
+    @DisplayName("updateTransicional - Deve salvar somente transacoes novas, com os mesmos valores do caminho de importacao")
+    void updateTransicional_newAndExistingTransactions_savesOnlyNew() throws IOException {
+        WebhookService spy = spyWithV2(List.of(
+                pluggyTransaction("old", -1.0, "2026-03-10T10:00:00.000Z", "Food", TransactionType.DEBIT),
+                pluggyTransaction("new", 10.0, "2026-03-11T10:00:00.000Z", null, TransactionType.CREDIT),
+                pluggyTransaction("new", 10.0, "2026-03-11T10:00:00.000Z", null, TransactionType.CREDIT)));
+        Item item = new Item();
+        AccountEntity account = accountWithPluggyId();
+        when(accountRepository.findByItem(item)).thenReturn(List.of(account));
+        when(transactionsRepository.findByAccount(List.of(account))).thenReturn(Set.of("old"));
+
+        spy.updateTransicional("item-1", item);
+
+        List<Transactions> saved = capturedSaveAll();
+        assertEquals(1, saved.size());
+        Transactions t = saved.get(0);
+        assertEquals("new", t.getPluggyTransactionsId());
+        assertNotNull(t.getDate());
+        assertEquals("Others", t.getCategory());
+        assertEquals("CREDIT", t.getType());
+        assertEquals("03/2026", t.getMonthYear());
+    }
+
+    @Test
+    @DisplayName("updateTransicional - Sem contas, nao consulta o repositorio de transacoes nem a Pluggy")
+    void updateTransicional_noAccounts_doesNotCallRepositoryOrPluggy() throws IOException {
+        Item item = new Item();
+        when(accountRepository.findByItem(item)).thenReturn(List.of());
+
+        webhookService.updateTransicional("item-1", item);
+
+        verify(transactionsRepository, never()).findByAccount(any());
+        verify(transactionsRepository, never()).saveAll(any());
+        verify(pluggyClient, never()).getHttpClient();
+    }
+
+    @Test
+    @DisplayName("updateTransicional - Deve lancar BadRequestException quando a Pluggy v2 responde erro")
+    void updateTransicional_pluggyError_throwsBadRequest() throws IOException {
+        v2Api = mock(PluggyCustomV2Api.class);
+        Call<TransactionsResponse> call = mock(Call.class);
+        when(call.execute()).thenReturn(Response.error(503, ResponseBody.create(null, "down")));
+        when(v2Api.getTransactionsV2(any(UUID.class))).thenReturn(call);
+        WebhookService spy = spy(webhookService);
+        doReturn(v2Api).when(spy).buildV2Api();
+        Item item = new Item();
+        when(accountRepository.findByItem(item)).thenReturn(List.of(accountWithPluggyId()));
+        when(transactionsRepository.findByAccount(anyList())).thenReturn(Set.of());
+
+        assertThrows(BadRequestException.class, () -> spy.updateTransicional("item-1", item));
+    }
+
+    @Test
+    @DisplayName("updateAccount - Erro 5xx da Pluggy deve lancar BadRequestException (sem NPE)")
+    void updateAccount_pluggyError_throwsBadRequest() throws IOException {
+        Call<AccountsResponse> callMock = mock(Call.class);
+        when(apiServiceMock.getAccounts("item-123")).thenReturn(callMock);
+        when(callMock.execute()).thenReturn(Response.error(500, ResponseBody.create(null, "fail")));
+
+        assertThrows(BadRequestException.class, () -> webhookService.updateAccount("item-123", new Item()));
+        verify(accountRepository, never()).saveAll(anyList());
+    }
+
+    @Test
+    @DisplayName("updateAccount - Corpo sem resultados (null) deve lancar BadRequestException")
+    void updateAccount_nullResults_throwsBadRequest() throws IOException {
+        AccountsResponse empty = mock(AccountsResponse.class);
+        when(empty.getResults()).thenReturn(null);
+        Call<AccountsResponse> callMock = mock(Call.class);
+        when(apiServiceMock.getAccounts("item-123")).thenReturn(callMock);
+        when(callMock.execute()).thenReturn(Response.success(empty));
+
+        assertThrows(BadRequestException.class, () -> webhookService.updateAccount("item-123", new Item()));
     }
 }

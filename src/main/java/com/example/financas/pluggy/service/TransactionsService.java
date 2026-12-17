@@ -19,8 +19,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.OffsetDateTime;
 import java.time.YearMonth;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -29,6 +31,8 @@ import java.util.UUID;
 
 @Service
 public class TransactionsService {
+
+    private static final ZoneId SAO_PAULO = ZoneId.of("America/Sao_Paulo");
 
     private final TransactionsRepository transactionsRepository;
     private final AuthService authService;
@@ -59,11 +63,15 @@ public class TransactionsService {
 
     @Transactional(readOnly = true)
     public List<TransactionalCategoryAmountDTO> calculateAvgAndSUM(TransactionalCategoryAmountRequestDTO requestDTO, User user) {
-        UUID userId = this.authService.validateUserAndDefineUserId(requestDTO.userId(), user);
+        UUID userId = user.getId();
+
+        if (requestDTO.startDate().isAfter(requestDTO.endDate())) {
+            throw new BadRequestException("startDate must be before or equal to endDate");
+        }
 
         long range = ChronoUnit.MONTHS.between(
-                requestDTO.startDate().toLocalDate().withDayOfMonth(1),
-                requestDTO.endDate().toLocalDate().withDayOfMonth(1)
+                requestDTO.startDate().atZoneSameInstant(SAO_PAULO).toLocalDate().withDayOfMonth(1),
+                requestDTO.endDate().atZoneSameInstant(SAO_PAULO).toLocalDate().withDayOfMonth(1)
                 ) + 1;
 
         long newRange = Math.max(1, range);
@@ -74,7 +82,7 @@ public class TransactionsService {
                     TransactionalCategoryAmountDTO response = new TransactionalCategoryAmountDTO(
                           a.category(),
                           a.SUM(),
-                          a.SUM().divide(BigDecimal.valueOf(newRange))
+                          a.SUM().divide(BigDecimal.valueOf(newRange), 2, RoundingMode.HALF_UP)
                     );
                     return response;
                 }
@@ -83,7 +91,7 @@ public class TransactionsService {
 
     @Transactional(readOnly = true)
     public TransactionsResponseDTO findTransactionById(UUID transactionId, User user) {
-        return transactionsRepository.findByUserIdAndTransactionId(transactionId, user.getId())
+        return transactionsRepository.findByUserIdAndTransactionId(user.getId(), transactionId)
                 .map(TransactionsResponseDTO::new)
                 .orElseThrow(() -> new NotFoundException("Transação não encontrada para o usuário."));
     }

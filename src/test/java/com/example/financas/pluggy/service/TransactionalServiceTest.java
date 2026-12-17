@@ -17,11 +17,20 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.jpa.domain.Specification;
 
-import java.util.Collections;
+import com.example.financas.exceptions.NotFoundException;
+import com.example.financas.user.domain.enums.RoleUser;
+import com.example.financas.exceptions.dto.BadRequestException;
+import com.example.financas.pluggy.domain.dto.TransactionalCategoryAmountDTO;
+import com.example.financas.pluggy.domain.dto.TransactionalCategoryAmountRequestDTO;
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.util.Optional;
 import java.util.List;
 import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
@@ -72,5 +81,137 @@ class TransactionsServiceTest {
         // Assert
         assertEquals(expectedPage.getContent().size(), result.getContent().size());
         assertEquals(expectedPage.getContent().get(0).id(), result.getContent().get(0).id());
+    }
+
+    private Transactions transactionOf(UUID id) {
+        Transactions t = new Transactions();
+        t.setId(id);
+        t.setAmount(new BigDecimal("-10.00"));
+        return t;
+    }
+
+    @Test
+    void findTransactionById_owner_returnsDto() {
+        User user = new User();
+        user.setId(UUID.randomUUID());
+        UUID transactionId = UUID.randomUUID();
+        when(transactionsRepository.findByUserIdAndTransactionId(user.getId(), transactionId))
+                .thenReturn(Optional.of(transactionOf(transactionId)));
+
+        TransactionsResponseDTO result = transactionsService.findTransactionById(transactionId, user);
+
+        assertEquals(transactionId, result.id());
+        verify(transactionsRepository).findByUserIdAndTransactionId(user.getId(), transactionId);
+    }
+
+    @Test
+    void findTransactionById_otherUser_throwsNotFound() {
+        User other = new User();
+        other.setId(UUID.randomUUID());
+        UUID transactionId = UUID.randomUUID();
+        when(transactionsRepository.findByUserIdAndTransactionId(other.getId(), transactionId))
+                .thenReturn(Optional.empty());
+
+        assertThrows(NotFoundException.class, () -> transactionsService.findTransactionById(transactionId, other));
+        verify(transactionsRepository).findByUserIdAndTransactionId(other.getId(), transactionId);
+    }
+
+    @Test
+    void findTransactionById_admin_throwsNotFound() {
+        User admin = new User();
+        admin.setId(UUID.randomUUID());
+        admin.setRole(RoleUser.ADMIN);
+        UUID transactionId = UUID.randomUUID();
+        when(transactionsRepository.findByUserIdAndTransactionId(admin.getId(), transactionId))
+                .thenReturn(Optional.empty());
+
+        assertThrows(NotFoundException.class, () -> transactionsService.findTransactionById(transactionId, admin));
+    }
+
+    private TransactionalCategoryAmountRequestDTO request(OffsetDateTime start, OffsetDateTime end) {
+        return new TransactionalCategoryAmountRequestDTO(List.of("Food"), start, end);
+    }
+
+    @Test
+    void calculateAvgAndSUM_threeMonths_dividesWithScaleTwo() {
+        User user = new User();
+        user.setId(UUID.randomUUID());
+        OffsetDateTime start = OffsetDateTime.parse("2026-01-01T12:00:00Z");
+        OffsetDateTime end = OffsetDateTime.parse("2026-03-31T12:00:00Z");
+        when(transactionsRepository.calculateAVGAndSUM(List.of("Food"), start, end, user.getId()))
+                .thenReturn(List.of(new TransactionalCategoryAmountDTO("Food", new BigDecimal("100.00"))));
+
+        List<TransactionalCategoryAmountDTO> result = transactionsService.calculateAvgAndSUM(request(start, end), user);
+
+        assertEquals(1, result.size());
+        assertEquals(new BigDecimal("33.33"), result.get(0).AVG());
+        assertEquals(new BigDecimal("100.00"), result.get(0).SUM());
+    }
+
+    @Test
+    void calculateAvgAndSUM_sameMonth_divisorIsOne() {
+        User user = new User();
+        user.setId(UUID.randomUUID());
+        OffsetDateTime start = OffsetDateTime.parse("2026-03-01T12:00:00Z");
+        OffsetDateTime end = OffsetDateTime.parse("2026-03-20T12:00:00Z");
+        when(transactionsRepository.calculateAVGAndSUM(any(), any(), any(), any()))
+                .thenReturn(List.of(new TransactionalCategoryAmountDTO("Food", new BigDecimal("100.00"))));
+
+        List<TransactionalCategoryAmountDTO> result = transactionsService.calculateAvgAndSUM(request(start, end), user);
+
+        assertEquals(new BigDecimal("100.00"), result.get(0).AVG());
+    }
+
+    @Test
+    void calculateAvgAndSUM_startAfterEnd_throwsBadRequest() {
+        User user = new User();
+        user.setId(UUID.randomUUID());
+        OffsetDateTime start = OffsetDateTime.parse("2026-04-01T00:00:00Z");
+        OffsetDateTime end = OffsetDateTime.parse("2026-03-01T12:00:00Z");
+
+        assertThrows(BadRequestException.class, () -> transactionsService.calculateAvgAndSUM(request(start, end), user));
+        verify(transactionsRepository, never()).calculateAVGAndSUM(any(), any(), any(), any());
+    }
+
+    @Test
+    void calculateAvgAndSUM_noResults_returnsEmptyList() {
+        User user = new User();
+        user.setId(UUID.randomUUID());
+        when(transactionsRepository.calculateAVGAndSUM(any(), any(), any(), any())).thenReturn(List.of());
+
+        List<TransactionalCategoryAmountDTO> result = transactionsService.calculateAvgAndSUM(
+                request(OffsetDateTime.parse("2026-03-01T00:00:00Z"), OffsetDateTime.parse("2026-03-20T00:00:00Z")), user);
+
+        assertTrue(result.isEmpty());
+    }
+
+    @Test
+    void calculateAvgAndSUM_admin_usesOnlyOwnId() {
+        User admin = new User();
+        admin.setId(UUID.randomUUID());
+        admin.setRole(RoleUser.ADMIN);
+        OffsetDateTime start = OffsetDateTime.parse("2026-03-01T12:00:00Z");
+        OffsetDateTime end = OffsetDateTime.parse("2026-03-20T12:00:00Z");
+        when(transactionsRepository.calculateAVGAndSUM(any(), any(), any(), any())).thenReturn(List.of());
+
+        transactionsService.calculateAvgAndSUM(request(start, end), admin);
+
+        verify(transactionsRepository).calculateAVGAndSUM(List.of("Food"), start, end, admin.getId());
+        verify(authService, never()).validateUserAndDefineUserId(any(), any());
+    }
+
+    @Test
+    void calculateAvgAndSUM_endDateInSaoPauloPreviousMonth_countsOneMonth() {
+        User user = new User();
+        user.setId(UUID.randomUUID());
+        // 2026-03-01T01:00Z = 28/02 22:00 em Sao Paulo (fevereiro)
+        OffsetDateTime start = OffsetDateTime.parse("2026-02-01T12:00:00Z");
+        OffsetDateTime end = OffsetDateTime.parse("2026-03-01T01:00:00Z");
+        when(transactionsRepository.calculateAVGAndSUM(any(), any(), any(), any()))
+                .thenReturn(List.of(new TransactionalCategoryAmountDTO("Food", new BigDecimal("100.00"))));
+
+        List<TransactionalCategoryAmountDTO> result = transactionsService.calculateAvgAndSUM(request(start, end), user);
+
+        assertEquals(new BigDecimal("100.00"), result.get(0).AVG());
     }
 }

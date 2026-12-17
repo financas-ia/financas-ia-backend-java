@@ -9,6 +9,7 @@ import com.example.financas.user.domain.entity.User;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -48,13 +49,27 @@ public class TransactionalController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<TransactionsResponseDTO> findById(@PathVariable UUID transactionalId , @AuthenticationPrincipal User user) {
-        TransactionsResponseDTO transaction = this.transactionsService.findTransactionById(transactionalId, user);
+    @Operation(summary = "Retorna uma transação pelo id",
+            description = "Retorna a transação somente se ela pertencer ao usuário autenticado. " +
+                    "Transações de outros usuários (inclusive para ADMIN) retornam 404")
+    @ApiResponse(responseCode = "200", description = "Transação retornada com sucesso")
+    @ApiResponse(responseCode = "400", description = "Id inválido")
+    @ApiResponse(responseCode = "401", description = "Usuário não autenticado")
+    @ApiResponse(responseCode = "404", description = "Transação não encontrada para o usuário")
+    public ResponseEntity<TransactionsResponseDTO> findById(@PathVariable("id") UUID id , @AuthenticationPrincipal User user) {
+        TransactionsResponseDTO transaction = this.transactionsService.findTransactionById(id, user);
         return ResponseEntity.ok().body(transaction);
     }
+
     @GetMapping("/calculate")
+    @Operation(summary = "Calcula soma e média mensal de gastos por categoria",
+            description = "Recebe categorias e um período obrigatório (startDate e endDate) e retorna, por categoria, " +
+                    "a soma dos gastos e a média mensal (escala 2, arredondamento HALF_UP)")
+    @ApiResponse(responseCode = "200", description = "Cálculo realizado com sucesso")
+    @ApiResponse(responseCode = "400", description = "Parâmetros inválidos (categoria vazia, datas ausentes ou invertidas)")
+    @ApiResponse(responseCode = "401", description = "Usuário não autenticado")
     public ResponseEntity<List<TransactionalCategoryAmountDTO>> calculateSumAndAvg(
-            TransactionalCategoryAmountRequestDTO data,
+            @Valid TransactionalCategoryAmountRequestDTO data,
             @AuthenticationPrincipal User user
             ) {
         List<TransactionalCategoryAmountDTO> dataReturn = this.transactionsService.calculateAvgAndSUM(data, user);
