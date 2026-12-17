@@ -4,48 +4,61 @@ import com.auth0.jwt.JWT;
 import com.auth0.jwt.algorithms.Algorithm;
 import com.auth0.jwt.exceptions.JWTCreationException;
 import com.auth0.jwt.exceptions.JWTVerificationException;
+import com.auth0.jwt.interfaces.DecodedJWT;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
-
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
+import java.util.UUID;
 
 @Service
 public class PreAuthTokenJwt {
 
-    @Value("${api.security.preauth.token}")
-    private String preAuthToken;
+    static final String TYPE_CLAIM = "type";
+    static final String TYPE_PRE_AUTH = "pre_auth";
+
+    private final String preAuthToken;
+    private final Duration ttl;
+    private final Clock clock;
+
+    public PreAuthTokenJwt(@Value("${api.security.preauth.token}") String preAuthToken,
+                           @Value("${api.security.preauth.ttl:PT10M}") Duration ttl,
+                           Clock clock) {
+        this.preAuthToken = preAuthToken;
+        this.ttl = ttl;
+        this.clock = clock;
+    }
 
     public String generatePreAuthToken(String email) {
         try {
             Algorithm algorithm = Algorithm.HMAC256(preAuthToken);
+            Instant now = Instant.now(clock);
             return JWT.create()
                     .withIssuer("financas-api")
                     .withSubject(email)
-                    .withExpiresAt(genExpirationDate())
+                    .withClaim(TYPE_CLAIM, TYPE_PRE_AUTH)
+                    .withIssuedAt(now)
+                    .withExpiresAt(now.plus(ttl))
+                    .withJWTId(UUID.randomUUID().toString())
                     .sign(algorithm);
         } catch (JWTCreationException exception) {
             throw new RuntimeException("Error generating pre-auth token", exception);
         }
     }
 
+    /** Devolve o e-mail do token ou null se for invalido, expirado ou nao for do tipo pre_auth. */
     public String validatePreAuthToken(String token) {
         try {
             Algorithm algorithm = Algorithm.HMAC256(preAuthToken);
-            return JWT.require(algorithm)
-                    .withIssuer("financas-api")
-                    .build()
-                    .verify(token)
-                    .getSubject();
+            DecodedJWT decoded = JwtVerifiers.build(algorithm, clock).verify(token);
+            if (!TYPE_PRE_AUTH.equals(decoded.getClaim(TYPE_CLAIM).asString())) {
+                return null;
+            }
+            return decoded.getSubject();
         } catch (JWTVerificationException exception) {
-            throw new RuntimeException("Invalid pre-auth token", exception);
+            return null;
         }
     }
-
-    public Instant genExpirationDate() {
-        return LocalDateTime.now().plusMinutes(10).toInstant(ZoneOffset.of("-03:00"));
-    }
-
 }

@@ -1,0 +1,238 @@
+package com.example.financas.config.security;
+
+import com.example.financas.auth.service.AuthService;
+import com.example.financas.auth.controller.AuthController;
+import com.example.financas.config.jwt.AcessTokenJwt;
+import com.example.financas.config.jwt.PreAuthTokenJwt;
+import com.example.financas.exceptions.RestExceptionHandle;
+import com.example.financas.user.controller.UserController;
+import com.example.financas.user.domain.entity.User;
+import com.example.financas.user.domain.enums.RoleUser;
+import com.example.financas.user.service.SavePhotoService;
+import com.example.financas.user.service.UserService;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.Page;
+import org.springframework.http.MediaType;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/** Slice web com a SecurityConfig e os filtros reais (nao usa standaloneSetup). */
+@WebMvcTest(controllers = {UserController.class, AuthController.class}, properties = {
+        "api.security.token.secret=test-access-secret-with-more-than-32-characters-01",
+        "api.security.refresh-token.secret=test-refresh-secret-with-more-than-32-characters-02",
+        "api.security.preauth.token=test-preauth-secret-with-more-than-32-characters-03"
+})
+@Import({SecurityConfig.class, SecurityFilter.class, PreAuthTokenFilter.class,
+        RestAuthenticationEntryPoint.class, RestAccessDeniedHandler.class,
+        AcessTokenJwt.class, PreAuthTokenJwt.class, RestExceptionHandle.class, com.example.financas.config.ClockConfig.class})
+class SecurityChainWebTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+    @Autowired
+    private AcessTokenJwt acessTokenJwt;
+    @Autowired
+    private PreAuthTokenJwt preAuthTokenJwt;
+    @Autowired
+    private List<FilterRegistrationBean<?>> registrations;
+
+    // @EnableJpaAuditing fica em FinancasApplication e entra no slice; o mock evita exigir o metamodelo JPA.
+    @MockitoBean(name = "jpaMappingContext")
+    private org.springframework.data.jpa.mapping.JpaMetamodelMappingContext jpaMappingContext;
+    @MockitoBean
+    private UserDetailsService userDetailsService;
+    @MockitoBean
+    private UserService userService;
+    @MockitoBean
+    private SavePhotoService savePhotoService;
+    @MockitoBean
+    private AuthService authService;
+
+    private User user(String email, RoleUser role) {
+        User u = new User();
+        u.setId(UUID.randomUUID());
+        u.setEmail(email);
+        u.setRole(role);
+        return u;
+    }
+
+    @Test
+    void getUser_validJwtForDeletedUser_returns401Json() throws Exception {
+        when(userDetailsService.loadUserByUsername("gone@x.com"))
+                .thenThrow(new UsernameNotFoundException("Not found user"));
+        String token = acessTokenJwt.generateToken("gone@x.com");
+
+        mockMvc.perform(get("/users/" + UUID.randomUUID()).header("Authorization", "Bearer " + token))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value("401 UNAUTHORIZED"))
+                .andExpect(jsonPath("$.message").exists());
+    }
+
+    @Test
+    void getUser_noCredentials_returns401Json() throws Exception {
+        mockMvc.perform(get("/users/" + UUID.randomUUID()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value("401 UNAUTHORIZED"));
+    }
+
+    @Test
+    void getUsers_userRole_returns403Json() throws Exception {
+        when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(user("u@x.com", RoleUser.USER));
+        String token = acessTokenJwt.generateToken("u@x.com");
+
+        mockMvc.perform(get("/users").header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value("403 FORBIDDEN"));
+    }
+
+    @Test
+    void getUsers_adminRole_returns200() throws Exception {
+        when(userDetailsService.loadUserByUsername("a@x.com")).thenReturn(user("a@x.com", RoleUser.ADMIN));
+        when(userService.findAllUsers(any(), any())).thenReturn(Page.empty());
+        String token = acessTokenJwt.generateToken("a@x.com");
+
+        mockMvc.perform(get("/users").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void getUser_headerWithExtraSpaces_tokenIsExtractedAfterPrefix() throws Exception {
+        User u = user("u@x.com", RoleUser.USER);
+        when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(u);
+        String token = acessTokenJwt.generateToken("u@x.com");
+
+        mockMvc.perform(get("/users/" + u.getId()).header("Authorization", "Bearer   " + token + "  "))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void getUser_headerWithoutBearerPrefix_returns401() throws Exception {
+        String token = acessTokenJwt.generateToken("u@x.com");
+
+        mockMvc.perform(get("/users/" + UUID.randomUUID()).header("Authorization", token))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void login_badCredentials_returns401Json() throws Exception {
+        when(authService.login(any())).thenThrow(new BadCredentialsException("Bad credentials"));
+
+        mockMvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"a@x.com\",\"password\":\"123456\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value("401 UNAUTHORIZED"));
+    }
+
+    @Test
+    void filterRegistrations_securityFilters_areDisabledAsGlobalServletFilters() {
+        long disabled = registrations.stream()
+                .filter(r -> r.getFilter() instanceof SecurityFilter || r.getFilter() instanceof PreAuthTokenFilter)
+                .peek(r -> assertFalse(r.isEnabled()))
+                .count();
+        org.junit.jupiter.api.Assertions.assertEquals(2, disabled);
+    }
+
+    private static final String VERIFY_BODY = "{\"code\":\"123456\"}";
+
+    @Test
+    void verify2fa_validPreAuthTokenAndCorrectCode_returns200WithTokens() throws Exception {
+        User u = user("u@x.com", RoleUser.USER);
+        when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(u);
+        when(authService.verifyTwoFactorCode("123456", u))
+                .thenReturn(new com.example.financas.auth.domain.dto.LoginResponseDTO("acc", "ref"));
+        String token = preAuthTokenJwt.generatePreAuthToken("u@x.com");
+
+        mockMvc.perform(post("/auth/verify-2fa").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content(VERIFY_BODY))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.acessToken").value("acc"))
+                .andExpect(jsonPath("$.refreshToken").value("ref"));
+    }
+
+    @Test
+    void verify2fa_noToken_returns401() throws Exception {
+        mockMvc.perform(post("/auth/verify-2fa").contentType(MediaType.APPLICATION_JSON).content(VERIFY_BODY))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value("401 UNAUTHORIZED"));
+    }
+
+    @Test
+    void verify2fa_invalidPreAuthToken_returns401() throws Exception {
+        mockMvc.perform(post("/auth/verify-2fa").header("Authorization", "Bearer lixo")
+                        .contentType(MediaType.APPLICATION_JSON).content(VERIFY_BODY))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void verify2fa_expiredPreAuthToken_returns401() throws Exception {
+        var past = java.time.Clock.fixed(java.time.Instant.now().minusSeconds(3600), java.time.ZoneOffset.UTC);
+        String token = new PreAuthTokenJwt("test-preauth-secret-with-more-than-32-characters-03",
+                java.time.Duration.ofMinutes(10), past).generatePreAuthToken("u@x.com");
+
+        mockMvc.perform(post("/auth/verify-2fa").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content(VERIFY_BODY))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void verify2fa_preAuthTokenForDeletedUser_returns401() throws Exception {
+        when(userDetailsService.loadUserByUsername("gone@x.com"))
+                .thenThrow(new UsernameNotFoundException("Not found user"));
+        String token = preAuthTokenJwt.generatePreAuthToken("gone@x.com");
+
+        mockMvc.perform(post("/auth/verify-2fa").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content(VERIFY_BODY))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void verify2fa_accessToken_returns401() throws Exception {
+        when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(user("u@x.com", RoleUser.USER));
+        String token = acessTokenJwt.generateToken("u@x.com");
+
+        mockMvc.perform(post("/auth/verify-2fa").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content(VERIFY_BODY))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void getUser_preAuthToken_returns401() throws Exception {
+        when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(user("u@x.com", RoleUser.USER));
+        String token = preAuthTokenJwt.generatePreAuthToken("u@x.com");
+
+        mockMvc.perform(get("/users/" + UUID.randomUUID()).header("Authorization", "Bearer " + token))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void verify2fa_wrongCode_returns401WithGenericBody() throws Exception {
+        User u = user("u@x.com", RoleUser.USER);
+        when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(u);
+        when(authService.verifyTwoFactorCode(any(), any()))
+                .thenThrow(new BadCredentialsException("Invalid two-factor code"));
+        String token = preAuthTokenJwt.generatePreAuthToken("u@x.com");
+
+        mockMvc.perform(post("/auth/verify-2fa").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content(VERIFY_BODY))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value("Authentication required or invalid credentials"));
+    }
+}

@@ -268,6 +268,7 @@ public class UserControllerTest {
                         .file(mockFile)
                         .with(request -> { request.setMethod("PATCH"); return request; }))
                 .andExpect(status().isInternalServerError())
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Error processing photo")));
+                .andExpect(jsonPath("$.message").value("Internal server error"))
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("MinIO connection failed"))));
     }
 }

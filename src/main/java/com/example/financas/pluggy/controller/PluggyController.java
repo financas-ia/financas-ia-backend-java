@@ -4,7 +4,7 @@ import ai.pluggy.client.PluggyClient;
 import ai.pluggy.client.request.CreateConnectTokenRequest;
 import ai.pluggy.client.response.ConnectTokenResponse;
 import ai.pluggy.client.response.WebhookEventPayload;
-import com.example.financas.exceptions.ForbiddenException;
+import com.example.financas.exceptions.ExternalServiceException;
 import com.example.financas.pluggy.domain.dto.SaveItemDTO;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.service.PluggyService;
@@ -43,55 +43,41 @@ public class PluggyController {
     }
 
     @GetMapping("/connect-token")
-    public ResponseEntity<?> getConnectToken(@AuthenticationPrincipal User user) {
+    public ResponseEntity<ConnectTokenResponse> getConnectToken(@AuthenticationPrincipal User user) {
+        CreateConnectTokenRequest request = new CreateConnectTokenRequest(
+                webhookUrl + "?token=" + URLEncoder.encode(webhookSecret, StandardCharsets.UTF_8),
+                user.getId().toString());
+        Response<ConnectTokenResponse> response;
         try {
-            CreateConnectTokenRequest request = new CreateConnectTokenRequest(
-                    webhookUrl + "?token=" + URLEncoder.encode(webhookSecret, StandardCharsets.UTF_8),
-                    user.getId().toString());
             Call<ConnectTokenResponse> call = pluggyClient.service().createConnectToken(request);
-            Response<ConnectTokenResponse> response = call.execute();
-            if (response.isSuccessful() && response.body() != null) {
-                return ResponseEntity.ok(response.body());
-            } else {
-                return ResponseEntity.status(response.code())
-                        .body("Error generating token in Pluggy: " + response.message());
-            }
+            response = call.execute();
         } catch (IOException e) {
-            return ResponseEntity.status(500)
-                    .body(e.getMessage());
+            throw new ExternalServiceException("Error generating token in Pluggy", e);
         }
+        if (!response.isSuccessful() || response.body() == null) {
+            throw new ExternalServiceException("Error generating token in Pluggy");
+        }
+        return ResponseEntity.ok(response.body());
     }
 
     @PostMapping("/save-item")
-    public ResponseEntity<?> saveItem(
+    public ResponseEntity<Void> saveItem(
             @RequestBody @Valid SaveItemDTO data,
             @AuthenticationPrincipal User user
-            ) {
-        try {
-            pluggyService.startAccount(data, user);
-            return ResponseEntity.ok().build();
-        } catch (ForbiddenException e) {
-            throw e;
-        } catch (Exception e) {
-            e.printStackTrace();
-            return ResponseEntity.status(500).body(e.getMessage());
-        }
+            ) throws IOException {
+        pluggyService.startAccount(data, user);
+        return ResponseEntity.ok().build();
     }
 
     @PostMapping("/webhook")
-    public ResponseEntity<?> update(
+    public ResponseEntity<Void> update(
             @RequestParam(name = "token", required = false) String token,
-            @RequestBody @Valid WebhookEventPayload payload) {
+            @RequestBody @Valid WebhookEventPayload payload) throws IOException {
         if (!isValidWebhookToken(token)) {
             return ResponseEntity.status(401).build();
         }
-        try{
-            this.pluggyService.update(payload);
-            return ResponseEntity.ok().build();
-        } catch (Exception e) {
-            e.printStackTrace();
-            return ResponseEntity.status(500).body(e.getMessage());
-        }
+        this.pluggyService.update(payload);
+        return ResponseEntity.ok().build();
     }
 
     // Sem segredo configurado, nenhum webhook é aceito.

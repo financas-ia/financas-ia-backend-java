@@ -1,6 +1,7 @@
 package com.example.financas.config.security;
 
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -24,9 +25,31 @@ public class SecurityConfig {
     private final SecurityFilter securityFilter;
     private final PreAuthTokenFilter preAuthSecurityFilter;
 
-    public SecurityConfig(SecurityFilter securityFilter, PreAuthTokenFilter preAuthSecurityFilter) {
+    private final RestAuthenticationEntryPoint authenticationEntryPoint;
+    private final RestAccessDeniedHandler accessDeniedHandler;
+
+    public SecurityConfig(SecurityFilter securityFilter, PreAuthTokenFilter preAuthSecurityFilter,
+                          RestAuthenticationEntryPoint authenticationEntryPoint,
+                          RestAccessDeniedHandler accessDeniedHandler) {
         this.securityFilter = securityFilter;
         this.preAuthSecurityFilter = preAuthSecurityFilter;
+        this.authenticationEntryPoint = authenticationEntryPoint;
+        this.accessDeniedHandler = accessDeniedHandler;
+    }
+
+    // Os filtros são @Component: sem isto o Boot os registraria também como filtros de servlet globais.
+    @Bean
+    public FilterRegistrationBean<SecurityFilter> securityFilterRegistration(SecurityFilter filter) {
+        var registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
+    }
+
+    @Bean
+    public FilterRegistrationBean<PreAuthTokenFilter> preAuthTokenFilterRegistration(PreAuthTokenFilter filter) {
+        var registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
     }
 
     @Bean
@@ -36,7 +59,10 @@ public class SecurityConfig {
                 .securityMatcher("/auth/verify-2fa", "/auth/verify-2fa/**")
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
+                .authorizeHttpRequests(auth -> auth.anyRequest().hasRole("PRE_AUTH"))
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint(authenticationEntryPoint)
+                        .accessDeniedHandler(accessDeniedHandler))
                 .addFilterBefore(preAuthSecurityFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();
     }
@@ -59,6 +85,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/pluggy/webhook").permitAll()
                         .anyRequest().authenticated()
                 )
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint(authenticationEntryPoint)
+                        .accessDeniedHandler(accessDeniedHandler))
                 .addFilterBefore(securityFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();
     }

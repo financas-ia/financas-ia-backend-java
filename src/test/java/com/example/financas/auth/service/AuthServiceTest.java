@@ -105,7 +105,6 @@ class AuthServiceTest {
     void verifyTwoFactorCode_ValidCode_ShouldReturnLoginResponseDTO() {
         // Given
         User user = mock(User.class);
-        when(twoFactorCodeService.validTwoFactorCode(user, "validCode")).thenReturn(true);
         when(refreshTokenService.createRefreshToken(user.getEmail())).thenReturn("refreshToken");
         when(acessTokenJwt.generateToken(user.getEmail())).thenReturn("accessToken");
 
@@ -120,13 +119,16 @@ class AuthServiceTest {
     }
 
     @Test
-    void verifyTwoFactorCode_InvalidCode_ShouldThrowRuntimeException() {
+    void verifyTwoFactorCode_InvalidCode_ShouldThrowBadCredentialsAndNotIssueTokens() {
         // Given
         User user = mock(User.class);
-        when(twoFactorCodeService.validTwoFactorCode(user, "invalidCode")).thenReturn(false);
+        org.mockito.Mockito.doThrow(new org.springframework.security.authentication.BadCredentialsException("Invalid two-factor code"))
+                .when(twoFactorCodeService).validTwoFactorCode(user, "invalidCode");
 
         // When & Then
-        assertThrows(RuntimeException.class, () -> authService.verifyTwoFactorCode("invalidCode", user));
+        assertThrows(org.springframework.security.authentication.BadCredentialsException.class,
+                () -> authService.verifyTwoFactorCode("invalidCode", user));
+        verifyNoInteractions(refreshTokenService, acessTokenJwt);
     }
 
     @Test
