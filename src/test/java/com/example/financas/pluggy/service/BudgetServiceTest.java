@@ -11,19 +11,21 @@ import com.example.financas.pluggy.repository.BudgetRepository;
 import com.example.financas.pluggy.repository.TransactionsRepository;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.repository.UserRepository;
-import net.bytebuddy.asm.Advice;
+import com.example.financas.pluggy.domain.dto.UserExpenseDTO;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.when;
@@ -31,24 +33,26 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.times;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.any;
-
+import static org.mockito.ArgumentMatchers.anyList;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.time.YearMonth;
-import java.time.format.DateTimeFormatter;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @ExtendWith(MockitoExtension.class)
 public class BudgetServiceTest {
 
+    private static final ZoneId SP = ZoneId.of("America/Sao_Paulo");
+
     @Mock
     private UserRepository userRepository;
-
-    @InjectMocks
-    private BudgetService budgetService;
 
     @Mock
     private TransactionsRepository transactionsRepository;
@@ -59,60 +63,87 @@ public class BudgetServiceTest {
     @Mock
     private AuthService authService;
 
+    @Mock
+    private PlatformTransactionManager transactionManager;
 
     @Captor
     private ArgumentCaptor<List<Budget>> budgetCaptor;
 
-    @Test
-    void createSucessfullyBudgets() {
-        YearMonth monthYear = YearMonth.now();
-        DateTimeFormatter formatter = DateTimeFormatter.ofPattern("MM/yyyy");
-        String nowMonthYear = monthYear.format(formatter);
-        UUID idUser1 = UUID.randomUUID();
-        UUID idUser2 = UUID.randomUUID();
+    private BudgetService budgetService;
 
-        User user1 = new User();
-        user1.setId(idUser1);
+    @BeforeEach
+    void setUp() {
+        budgetService = serviceAt("2026-03-15T12:00:00Z");
+    }
 
-        User user2 = new User();
-        user2.setId(idUser2);
+    private BudgetService serviceAt(String instant) {
+        Clock clock = Clock.fixed(Instant.parse(instant), ZoneOffset.UTC);
+        return new BudgetService(userRepository, budgetRepository, transactionsRepository,
+                authService, clock, transactionManager, 500);
+    }
 
-        List<User> firstList = List.of(user1, user2);
+    private User userWithId(UUID id) {
+        User user = new User();
+        user.setId(id);
+        return user;
+    }
 
-        when(userRepository.find(eq(null), any(Pageable.class)))
-                .thenReturn(firstList);
-        when(userRepository.find(eq(idUser2), any(Pageable.class)))
-                .thenReturn(List.of());
-
-        CreateBudgetDTO dtoUser1 = new CreateBudgetDTO(user1, new BigDecimal("300.00"), new BigDecimal("1500.00"));
-        CreateBudgetDTO dtoUser2 = new CreateBudgetDTO(user2, new BigDecimal("300.00"), new BigDecimal("1500.00"));
-
-        when(transactionsRepository.calculateMedia(any(OffsetDateTime.class), eq(firstList)))
-                .thenReturn(List.of(dtoUser1, dtoUser2));
-
-
-        budgetService.createBudget();
-
-        verify(userRepository, times(2)).find(any(), any(Pageable.class));
-        verify(budgetRepository).saveAll(budgetCaptor.capture());
-        List<Budget> capturedBudgets = budgetCaptor.getValue();
-        assertEquals(2, capturedBudgets.size());
-
-        assertEquals(user1, capturedBudgets.get(0).getUser());
-        assertEquals(new BigDecimal("100.00"), capturedBudgets.get(0).getMonthForecast());
-        assertEquals(new BigDecimal("500.00"), capturedBudgets.get(0).getExpectedReturns());
-        assertEquals(nowMonthYear, capturedBudgets.get(0).getMonthYear());
-
-        assertEquals(user2, capturedBudgets.get(1).getUser());
-        assertEquals(new BigDecimal("100.00"), capturedBudgets.get(1).getMonthForecast());
-        assertEquals(new BigDecimal("500.00"), capturedBudgets.get(1).getExpectedReturns());
-        assertEquals(nowMonthYear, capturedBudgets.get(1).getMonthYear());
+    private Budget budgetOfUser(User user, String monthYear) {
+        Budget budget = new Budget();
+        budget.setUser(user);
+        budget.setMonthYear(monthYear);
+        budget.setMonthForecast(BigDecimal.ZERO);
+        budget.setMonthExpenses(BigDecimal.ZERO);
+        budget.setExpectedReturns(BigDecimal.ZERO);
+        return budget;
     }
 
     @Test
-    void noUsers() {
-        when(userRepository.find(eq(null), any(Pageable.class)))
-                .thenReturn(List.of());
+    void createBudget_usersWithTransactions_savesAverageOfThreeMonths() {
+        User user1 = userWithId(UUID.randomUUID());
+        User user2 = userWithId(UUID.randomUUID());
+        List<User> firstList = List.of(user1, user2);
+
+        when(userRepository.find(eq(null), any(Pageable.class))).thenReturn(firstList);
+        when(userRepository.find(eq(user2.getId()), any(Pageable.class))).thenReturn(List.of());
+        when(transactionsRepository.calculateMedia(any(OffsetDateTime.class), any(OffsetDateTime.class), eq(firstList)))
+                .thenReturn(List.of(
+                        new CreateBudgetDTO(user1, new BigDecimal("180.00"), new BigDecimal("1500.00")),
+                        new CreateBudgetDTO(user2, new BigDecimal("300.00"), new BigDecimal("1500.00"))));
+        when(budgetRepository.findByUserIdsAndMonthYear(anyList(), eq("03/2026"))).thenReturn(List.of());
+
+        budgetService.createBudget();
+
+        verify(budgetRepository).saveAll(budgetCaptor.capture());
+        List<Budget> saved = budgetCaptor.getValue();
+        assertEquals(2, saved.size());
+        assertEquals(user1, saved.get(0).getUser());
+        assertEquals(new BigDecimal("60.00"), saved.get(0).getMonthForecast());
+        assertEquals(new BigDecimal("500.00"), saved.get(0).getExpectedReturns());
+        assertEquals(BigDecimal.ZERO, saved.get(0).getMonthExpenses());
+        assertEquals("03/2026", saved.get(0).getMonthYear());
+        assertEquals(new BigDecimal("100.00"), saved.get(1).getMonthForecast());
+    }
+
+    @Test
+    void createBudget_calculatesPeriodOfThreeClosedMonthsInSaoPaulo() {
+        List<User> users = List.of(userWithId(UUID.randomUUID()));
+        when(userRepository.find(eq(null), any(Pageable.class))).thenReturn(users);
+        when(userRepository.find(eq(users.get(0).getId()), any(Pageable.class))).thenReturn(List.of());
+        when(transactionsRepository.calculateMedia(any(), any(), anyList())).thenReturn(List.of());
+
+        budgetService.createBudget();
+
+        ArgumentCaptor<OffsetDateTime> start = ArgumentCaptor.forClass(OffsetDateTime.class);
+        ArgumentCaptor<OffsetDateTime> end = ArgumentCaptor.forClass(OffsetDateTime.class);
+        verify(transactionsRepository).calculateMedia(start.capture(), end.capture(), anyList());
+        assertEquals(LocalDate.of(2025, 12, 1).atStartOfDay(SP).toInstant(), start.getValue().toInstant());
+        assertEquals(LocalDate.of(2026, 3, 1).atStartOfDay(SP).toInstant(), end.getValue().toInstant());
+    }
+
+    @Test
+    void createBudget_noUsers_doesNotSave() {
+        when(userRepository.find(eq(null), any(Pageable.class))).thenReturn(List.of());
 
         budgetService.createBudget();
 
@@ -121,128 +152,210 @@ public class BudgetServiceTest {
     }
 
     @Test
-    void usersWithoutTransactions() {
-        UUID idUser1 = UUID.randomUUID();
-        UUID idUser2 = UUID.randomUUID();
+    void createBudget_usersWithoutTransactions_createsZeroedBudgets() {
+        User user1 = userWithId(UUID.randomUUID());
+        User user2 = userWithId(UUID.randomUUID());
+        when(userRepository.find(eq(null), any(Pageable.class))).thenReturn(List.of(user1, user2));
+        when(userRepository.find(eq(user2.getId()), any(Pageable.class))).thenReturn(List.of());
+        when(transactionsRepository.calculateMedia(any(), any(), anyList())).thenReturn(List.of());
+        when(budgetRepository.findByUserIdsAndMonthYear(anyList(), eq("03/2026"))).thenReturn(List.of());
 
-        User user1 = new User();
-        user1.setId(idUser1);
+        budgetService.createBudget();
 
-        User user2 = new User();
-        user2.setId(idUser2);
+        verify(budgetRepository, times(1)).saveAll(budgetCaptor.capture());
+        List<Budget> saved = budgetCaptor.getValue();
+        assertEquals(2, saved.size());
+        for (Budget b : saved) {
+            assertEquals(new BigDecimal("0.00"), b.getMonthForecast());
+            assertEquals(new BigDecimal("0.00"), b.getExpectedReturns());
+            assertEquals(BigDecimal.ZERO, b.getMonthExpenses());
+        }
+        assertEquals(user1, saved.get(0).getUser());
+        assertEquals(user2, saved.get(1).getUser());
+    }
 
-        when(userRepository.find(eq(null), any(Pageable.class)))
-                .thenReturn(List.of(user1, user2));
-
-        when(userRepository.find(eq(idUser2), any(Pageable.class)))
-                .thenReturn(List.of());
-
-        CreateBudgetDTO dtoUser1 = new CreateBudgetDTO(user1, BigDecimal.ZERO, BigDecimal.ZERO);
-        CreateBudgetDTO dtoUser2 = new CreateBudgetDTO(user2, BigDecimal.ZERO, BigDecimal.ZERO);
-
-        when(transactionsRepository.calculateMedia(any(OffsetDateTime.class), eq(List.of(user1, user2))))
-                .thenReturn(List.of(dtoUser1, dtoUser2));
+    @Test
+    void createBudget_existingBudget_updatesInsteadOfDuplicating() {
+        User user = userWithId(UUID.randomUUID());
+        Budget existing = budgetOfUser(user, "03/2026");
+        existing.setMonthExpenses(new BigDecimal("42.00"));
+        when(userRepository.find(eq(null), any(Pageable.class))).thenReturn(List.of(user));
+        when(userRepository.find(eq(user.getId()), any(Pageable.class))).thenReturn(List.of());
+        when(transactionsRepository.calculateMedia(any(), any(), anyList()))
+                .thenReturn(List.of(new CreateBudgetDTO(user, new BigDecimal("90.00"), new BigDecimal("30.00"))));
+        when(budgetRepository.findByUserIdsAndMonthYear(anyList(), eq("03/2026"))).thenReturn(List.of(existing));
 
         budgetService.createBudget();
 
         verify(budgetRepository).saveAll(budgetCaptor.capture());
-        List<Budget> capturedBudgets = budgetCaptor.getValue();
-        verify(budgetRepository, times(1)).saveAll(any());
-        assertEquals(2, capturedBudgets.size());
-        assertEquals(user1, capturedBudgets.get(0).getUser());
-        assertEquals(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP), capturedBudgets.get(0).getMonthForecast());
-        assertEquals(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP), capturedBudgets.get(0).getExpectedReturns());
-        assertEquals(user2, capturedBudgets.get(1).getUser());
-        assertEquals(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP), capturedBudgets.get(1).getMonthForecast());
-        assertEquals(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP), capturedBudgets.get(1).getExpectedReturns());
-
+        List<Budget> saved = budgetCaptor.getValue();
+        assertEquals(1, saved.size());
+        assertSame(existing, saved.get(0));
+        assertEquals(new BigDecimal("30.00"), existing.getMonthForecast());
+        assertEquals(new BigDecimal("10.00"), existing.getExpectedReturns());
+        assertEquals(new BigDecimal("42.00"), existing.getMonthExpenses());
     }
 
     @Test
-    void updateExpenses() {
-        UUID idUser1 = UUID.randomUUID();
-        UUID idUser2 = UUID.randomUUID();
-        List<UUID> userIds = List.of(idUser1, idUser2);
+    void generateYearMonth_instantAfterMidnightUtcBeforeSaoPaulo_returnsPreviousMonth() {
+        BudgetService service = serviceAt("2026-01-01T02:00:00Z");
 
-        when(userRepository.findAllIds(eq(null), any(Pageable.class)))
-                .thenReturn(userIds);
-        when(userRepository.findAllIds(eq(idUser2), any(Pageable.class)))
-                .thenReturn(List.of());
+        assertEquals("12/2025", service.generateYearMonth());
+    }
 
-        ArgumentCaptor<List<UUID>> usersIdsCaptor = ArgumentCaptor.forClass(List.class);
-        ArgumentCaptor<String> monthYearCaptor = ArgumentCaptor.forClass(String.class);
-        ArgumentCaptor<OffsetDateTime> startDateCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
-        ArgumentCaptor<OffsetDateTime> endDateCaptor = ArgumentCaptor.forClass(OffsetDateTime.class);
+    @Test
+    void createBudgetByUser_withoutBudget_createsZeroedBudget() {
+        User user = userWithId(UUID.randomUUID());
+        when(budgetRepository.findBudgetByUserAndMonthYear(user.getId(), "03/2026")).thenReturn(Optional.empty());
+
+        budgetService.createBudgetByUser(user);
+
+        ArgumentCaptor<Budget> captor = ArgumentCaptor.forClass(Budget.class);
+        verify(budgetRepository).save(captor.capture());
+        assertEquals("03/2026", captor.getValue().getMonthYear());
+        assertEquals(BigDecimal.ZERO, captor.getValue().getMonthForecast());
+    }
+
+    @Test
+    void createBudgetByUser_withExistingBudget_doesNotDuplicate() {
+        User user = userWithId(UUID.randomUUID());
+        when(budgetRepository.findBudgetByUserAndMonthYear(user.getId(), "03/2026"))
+                .thenReturn(Optional.of(budgetOfUser(user, "03/2026")));
+
+        budgetService.createBudgetByUser(user);
+
+        verify(budgetRepository, times(0)).save(any());
+    }
+
+    @Test
+    void updateBudget_runsTwice_recalculatesWithoutAccumulating() {
+        User user = userWithId(UUID.randomUUID());
+        Budget budget = budgetOfUser(user, "03/2026");
+        List<UUID> ids = List.of(user.getId());
+        when(userRepository.findAllIds(eq(null), any(Pageable.class))).thenReturn(ids);
+        when(userRepository.findAllIds(eq(user.getId()), any(Pageable.class))).thenReturn(List.of());
+        when(transactionsRepository.sumExpensesByUser(eq(ids), any(), any()))
+                .thenReturn(List.of(new UserExpenseDTO(user.getId(), new BigDecimal("150.5"))));
+        when(budgetRepository.findByUserIdsAndMonthYear(eq(ids), eq("03/2026"))).thenReturn(List.of(budget));
+
+        budgetService.updateBudget();
+        assertEquals(new BigDecimal("150.50"), budget.getMonthExpenses());
+
+        budgetService.updateBudget();
+        assertEquals(new BigDecimal("150.50"), budget.getMonthExpenses());
+    }
+
+    @Test
+    void updateBudget_userWithoutExpenses_setsZero() {
+        User user = userWithId(UUID.randomUUID());
+        Budget budget = budgetOfUser(user, "03/2026");
+        budget.setMonthExpenses(new BigDecimal("99.00"));
+        List<UUID> ids = List.of(user.getId());
+        when(userRepository.findAllIds(eq(null), any(Pageable.class))).thenReturn(ids);
+        when(userRepository.findAllIds(eq(user.getId()), any(Pageable.class))).thenReturn(List.of());
+        when(transactionsRepository.sumExpensesByUser(eq(ids), any(), any())).thenReturn(List.of());
+        when(budgetRepository.findByUserIdsAndMonthYear(eq(ids), eq("03/2026"))).thenReturn(List.of(budget));
 
         budgetService.updateBudget();
 
-        verify(userRepository, times(2)).findAllIds(any(), any(Pageable.class));
-
-        verify(budgetRepository, times(1)).updateDayliExpensesForUsers(
-                usersIdsCaptor.capture(),
-                monthYearCaptor.capture(),
-                startDateCaptor.capture(),
-                endDateCaptor.capture()
-        );
-
-        assertEquals(userIds, usersIdsCaptor.getValue());
-
-        OffsetDateTime startDate = startDateCaptor.getValue();
-        OffsetDateTime endDate = endDateCaptor.getValue();
-
-        assertEquals(0, startDate.getHour());
-        assertEquals(0, startDate.getMinute());
-        assertEquals(0, endDate.getHour());
-        assertEquals(0, endDate.getMinute());
-
-        assertEquals(startDate.plusDays(1).toLocalDate(), endDate.toLocalDate());
+        assertEquals(new BigDecimal("0.00"), budget.getMonthExpenses());
     }
 
     @Test
-    void defineBudgetSuceffuly() {
-        UUID userId = UUID.randomUUID();
-        User user = new User();
-        user.setId(userId);
-        DefineBudgetDTO defineBudget = new DefineBudgetDTO(userId, new BigDecimal("500.00"));
+    void updateBudget_firstDayOfMonth_closesPreviousMonthUntilTodayMidnight() {
+        // 2026-04-01 04:00Z = 01:00 em Sao Paulo
+        BudgetService service = serviceAt("2026-04-01T04:00:00Z");
+        List<UUID> ids = List.of(UUID.randomUUID());
+        when(userRepository.findAllIds(eq(null), any(Pageable.class))).thenReturn(ids);
+        when(userRepository.findAllIds(eq(ids.get(0)), any(Pageable.class))).thenReturn(List.of());
+        when(transactionsRepository.sumExpensesByUser(eq(ids), any(), any())).thenReturn(List.of());
+        when(budgetRepository.findByUserIdsAndMonthYear(eq(ids), eq("03/2026"))).thenReturn(List.of());
 
-        Budget budget = new Budget();
-        budget.setId(UUID.randomUUID());
-        when(budgetRepository.findBudgetByUserAndMonthYear(eq(userId), any(String.class)))
-                .thenReturn(budget);
+        service.updateBudget();
 
-        when(authService.validateUserAndDefineUserId(eq(userId), eq(user)))
-                .thenReturn(userId);
-
-        when(budgetRepository.save(eq(budget)))
-                .thenReturn(budget);
-
-        ArgumentCaptor<Budget> budgetCaptor = ArgumentCaptor.forClass(Budget.class);
-
-        budgetService.defineBudget(defineBudget, user);
-
-        verify(budgetRepository).save(budgetCaptor.capture());
-        Budget savedBudget = budgetCaptor.getValue();
-        assertEquals(new BigDecimal("500.00"), savedBudget.getMonthBudget());
+        ArgumentCaptor<OffsetDateTime> start = ArgumentCaptor.forClass(OffsetDateTime.class);
+        ArgumentCaptor<OffsetDateTime> end = ArgumentCaptor.forClass(OffsetDateTime.class);
+        verify(transactionsRepository).sumExpensesByUser(eq(ids), start.capture(), end.capture());
+        assertEquals(LocalDate.of(2026, 3, 1).atStartOfDay(SP).toInstant(), start.getValue().toInstant());
+        assertEquals(LocalDate.of(2026, 4, 1).atStartOfDay(SP).toInstant(), end.getValue().toInstant());
     }
 
     @Test
-    void notFoundBudget() {
+    void defineBudget_existingBudget_setsMonthBudget() {
         UUID userId = UUID.randomUUID();
-        User user = new User();
-        user.setId(userId);
+        User user = userWithId(userId);
         DefineBudgetDTO defineBudget = new DefineBudgetDTO(userId, new BigDecimal("500.00"));
+        Budget budget = budgetOfUser(user, "03/2026");
+        when(authService.validateUserAndDefineUserId(eq(userId), eq(user))).thenReturn(userId);
+        when(budgetRepository.findBudgetByUserAndMonthYear(userId, "03/2026")).thenReturn(Optional.of(budget));
+        when(budgetRepository.saveAndFlush(budget)).thenReturn(budget);
 
-        when(authService.validateUserAndDefineUserId(eq(userId), eq(user)))
-                .thenReturn(userId);
+        BudgetResponseDTO result = budgetService.defineBudget(defineBudget, user);
 
+        assertEquals(new BigDecimal("500.00"), result.monthBudget());
+    }
 
-        when(budgetRepository.findBudgetByUserAndMonthYear(eq(userId), any(String.class)))
-                .thenReturn(null);
+    @Test
+    void defineBudget_withoutBudget_createsOnDemand() {
+        UUID userId = UUID.randomUUID();
+        User user = userWithId(userId);
+        DefineBudgetDTO defineBudget = new DefineBudgetDTO(userId, new BigDecimal("500.00"));
+        when(authService.validateUserAndDefineUserId(eq(userId), eq(user))).thenReturn(userId);
+        when(budgetRepository.findBudgetByUserAndMonthYear(userId, "03/2026")).thenReturn(Optional.empty());
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(budgetRepository.saveAndFlush(any(Budget.class))).thenAnswer(i -> i.getArgument(0));
 
-        NotFoundException exception = assertThrows(
-                NotFoundException.class,
-                () -> budgetService.defineBudget(defineBudget, user)
-        );
+        BudgetResponseDTO result = budgetService.defineBudget(defineBudget, user);
+
+        assertEquals(new BigDecimal("500.00"), result.monthBudget());
+        assertEquals("03/2026", result.monthYear());
+        assertEquals(BigDecimal.ZERO, result.monthExpenses());
+    }
+
+    @Test
+    void defineBudget_raceOnCreate_retriesOnceAndUpdatesExisting() {
+        UUID userId = UUID.randomUUID();
+        User user = userWithId(userId);
+        DefineBudgetDTO defineBudget = new DefineBudgetDTO(userId, new BigDecimal("500.00"));
+        Budget created = budgetOfUser(user, "03/2026");
+        when(authService.validateUserAndDefineUserId(eq(userId), eq(user))).thenReturn(userId);
+        when(budgetRepository.findBudgetByUserAndMonthYear(userId, "03/2026"))
+                .thenReturn(Optional.empty(), Optional.of(created));
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(budgetRepository.saveAndFlush(any(Budget.class)))
+                .thenThrow(new DataIntegrityViolationException("duplicate"))
+                .thenAnswer(i -> i.getArgument(0));
+
+        BudgetResponseDTO result = budgetService.defineBudget(defineBudget, user);
+
+        assertEquals(new BigDecimal("500.00"), result.monthBudget());
+        verify(budgetRepository, times(2)).saveAndFlush(any(Budget.class));
+    }
+
+    @Test
+    void defineBudget_raceKeepsFailing_propagatesException() {
+        UUID userId = UUID.randomUUID();
+        User user = userWithId(userId);
+        DefineBudgetDTO defineBudget = new DefineBudgetDTO(userId, new BigDecimal("500.00"));
+        when(authService.validateUserAndDefineUserId(eq(userId), eq(user))).thenReturn(userId);
+        when(budgetRepository.findBudgetByUserAndMonthYear(userId, "03/2026")).thenReturn(Optional.empty());
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(budgetRepository.saveAndFlush(any(Budget.class))).thenThrow(new DataIntegrityViolationException("duplicate"));
+
+        assertThrows(DataIntegrityViolationException.class, () -> budgetService.defineBudget(defineBudget, user));
+        verify(budgetRepository, times(2)).saveAndFlush(any(Budget.class));
+    }
+
+    @Test
+    void defineBudget_userMissing_throwsNotFound() {
+        UUID userId = UUID.randomUUID();
+        User user = userWithId(userId);
+        DefineBudgetDTO defineBudget = new DefineBudgetDTO(userId, new BigDecimal("500.00"));
+        when(authService.validateUserAndDefineUserId(eq(userId), eq(user))).thenReturn(userId);
+        when(budgetRepository.findBudgetByUserAndMonthYear(userId, "03/2026")).thenReturn(Optional.empty());
+        when(userRepository.findById(userId)).thenReturn(Optional.empty());
+
+        assertThrows(NotFoundException.class, () -> budgetService.defineBudget(defineBudget, user));
     }
 
     @Test

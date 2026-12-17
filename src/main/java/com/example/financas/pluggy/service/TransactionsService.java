@@ -20,10 +20,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.YearMonth;
 import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
@@ -36,10 +36,12 @@ public class TransactionsService {
 
     private final TransactionsRepository transactionsRepository;
     private final AuthService authService;
+    private final Clock clock;
 
-    public TransactionsService (TransactionsRepository transactionsRepository, AuthService authService) {
+    public TransactionsService (TransactionsRepository transactionsRepository, AuthService authService, Clock clock) {
         this.transactionsRepository = transactionsRepository;
         this.authService = authService;
+        this.clock = clock;
     }
 
     @Transactional(readOnly = true)
@@ -114,10 +116,10 @@ public class TransactionsService {
 
     @Transactional(readOnly = true)
     public List<Transactions> findTransactionsLast3Months(User user) {
-        OffsetDateTime threeYearMonth = YearMonth.now().minusMonths(3)
+        OffsetDateTime threeYearMonth = YearMonth.now(this.clock.withZone(SAO_PAULO)).minusMonths(3)
                 .atDay(1)
-                .atStartOfDay()
-                .atOffset(ZoneOffset.UTC);
+                .atStartOfDay(SAO_PAULO)
+                .toOffsetDateTime();
 
         return transactionsRepository.find3MonthsAgo(user, threeYearMonth);
     }
