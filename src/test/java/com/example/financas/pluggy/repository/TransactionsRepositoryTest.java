@@ -1,6 +1,8 @@
 package com.example.financas.pluggy.repository;
 
+import com.example.financas.pluggy.domain.dto.CreateBudgetDTO;
 import com.example.financas.pluggy.domain.dto.TransactionalCategoryAmountDTO;
+import com.example.financas.pluggy.domain.dto.UserExpenseDTO;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.domain.entity.Item;
 import com.example.financas.pluggy.domain.entity.Transactions;
@@ -160,5 +162,50 @@ class TransactionsRepositoryTest {
         assertEquals(1, result.size());
         assertEquals("Food", result.get(0).category());
         assertEquals(0, new BigDecimal("-30.50").compareTo(result.get(0).SUM()));
+    }
+
+    @Test
+    void calculateMedia_withPeriod_sumsPositiveExpensesAndIncomesWithinRange() {
+        saveTransaction(accountA1, "m1", "-30.00", "Food", day(1, 10));
+        saveTransaction(accountA2, "m2", "-60.00", "Food", day(2, 10));
+        saveTransaction(accountA1, "m3", "-90.00", "Food", day(3, 10));
+        saveTransaction(accountA1, "m4", "1000.00", "Salary", day(2, 5));
+        saveTransaction(accountA1, "m5", "-500.00", "Food", day(4, 1));     // fora (>= end)
+        saveTransaction(accountA1, "m6", "-700.00", "Food", day(1, 1).minusDays(5)); // fora (< start)
+        saveTransaction(accountB, "m7", "-999.00", "Food", day(2, 10));     // outro usuario
+
+        List<CreateBudgetDTO> result = transactionsRepository.calculateMedia(
+                day(1, 1), day(4, 1), List.of(userA, userB));
+
+        assertEquals(2, result.size());
+        CreateBudgetDTO dtoA = result.stream().filter(d -> d.user().getId().equals(userA.getId())).findFirst().orElseThrow();
+        assertEquals(0, new BigDecimal("180.00").compareTo(dtoA.amountMedia()));
+        assertEquals(0, new BigDecimal("1000.00").compareTo(dtoA.expectedReturn()));
+    }
+
+    @Test
+    void calculateMedia_userWithoutTransactionsInRange_isNotReturned() {
+        saveTransaction(accountA1, "m1", "-30.00", "Food", day(1, 10));
+
+        List<CreateBudgetDTO> result = transactionsRepository.calculateMedia(
+                day(2, 1), day(4, 1), List.of(userA, userB));
+
+        assertTrue(result.isEmpty());
+    }
+
+    @Test
+    void sumExpensesByUser_withRange_returnsPositiveTotalOnlyOfExpensesInRange() {
+        saveTransaction(accountA1, "e1", "-10.00", "Food", day(3, 1));
+        saveTransaction(accountA2, "e2", "-20.50", "Food", day(3, 15));
+        saveTransaction(accountA1, "e3", "100.00", "Salary", day(3, 10));  // receita
+        saveTransaction(accountA1, "e4", "-99.00", "Food", day(4, 1));     // fora (>= end)
+        saveTransaction(accountB, "e5", "-50.00", "Food", day(3, 5));
+
+        List<UserExpenseDTO> result = transactionsRepository.sumExpensesByUser(
+                List.of(userA.getId()), day(3, 1), day(4, 1));
+
+        assertEquals(1, result.size());
+        assertEquals(userA.getId(), result.get(0).userId());
+        assertEquals(0, new BigDecimal("30.50").compareTo(result.get(0).total()));
     }
 }

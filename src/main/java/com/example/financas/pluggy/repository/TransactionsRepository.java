@@ -2,6 +2,7 @@ package com.example.financas.pluggy.repository;
 
 import com.example.financas.pluggy.domain.dto.CreateBudgetDTO;
 import com.example.financas.pluggy.domain.dto.TransactionalCategoryAmountDTO;
+import com.example.financas.pluggy.domain.dto.UserExpenseDTO;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.domain.entity.Transactions;
 import com.example.financas.user.domain.entity.User;
@@ -23,16 +24,34 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
     @Query("""
             SELECT new com.example.financas.pluggy.domain.dto.CreateBudgetDTO(
              t.account.item.user,
-             COALESCE(SUM(CASE WHEN t.amount < 0 THEN t.amount ELSE 0 END), 0),
+             COALESCE(-SUM(CASE WHEN t.amount < 0 THEN t.amount ELSE 0 END), 0),
              COALESCE(SUM(CASE WHEN t.amount > 0 THEN t.amount ELSE 0 END), 0)
             )
             FROM Transactions t
-            WHERE t.date <= :date
+            WHERE t.date >= :start
+            AND t.date < :end
             AND t.account.item.user IN :users
             GROUP BY t.account.item.user
             """)
-    List<CreateBudgetDTO> calculateMedia(@Param("date") OffsetDateTime date,
+    List<CreateBudgetDTO> calculateMedia(@Param("start") OffsetDateTime start,
+                                         @Param("end") OffsetDateTime end,
                                          @Param("users")List<User> users);
+
+    @Query("""
+            SELECT new com.example.financas.pluggy.domain.dto.UserExpenseDTO(
+             t.account.item.user.id,
+             COALESCE(-SUM(t.amount), 0)
+            )
+            FROM Transactions t
+            WHERE t.date >= :start
+            AND t.date < :end
+            AND t.amount < 0
+            AND t.account.item.user.id IN :userIds
+            GROUP BY t.account.item.user.id
+            """)
+    List<UserExpenseDTO> sumExpensesByUser(@Param("userIds") List<UUID> userIds,
+                                           @Param("start") OffsetDateTime start,
+                                           @Param("end") OffsetDateTime end);
 
     @Query("""
             SELECT new com.example.financas.pluggy.domain.dto.TransactionalCategoryAmountDTO(

@@ -214,4 +214,21 @@ class TransactionsServiceTest {
 
         assertEquals(new BigDecimal("100.00"), result.get(0).AVG());
     }
+
+    @Test
+    void findTransactionsLast3Months_nearMonthBoundaryInSaoPaulo_usesSaoPauloMonth() {
+        // 2026-03-01T02:00Z ainda e 28/02 em Sao Paulo: mes atual = 02/2026, inicio = 01/11/2025 00:00 SP
+        java.time.Clock clock = java.time.Clock.fixed(java.time.Instant.parse("2026-03-01T02:00:00Z"), java.time.ZoneOffset.UTC);
+        TransactionsService service = new TransactionsService(transactionsRepository, authService, clock);
+        User user = new User();
+        user.setId(UUID.randomUUID());
+        when(transactionsRepository.find3MonthsAgo(any(), any())).thenReturn(List.of());
+
+        service.findTransactionsLast3Months(user);
+
+        org.mockito.ArgumentCaptor<OffsetDateTime> captor = org.mockito.ArgumentCaptor.forClass(OffsetDateTime.class);
+        verify(transactionsRepository).find3MonthsAgo(org.mockito.ArgumentMatchers.eq(user), captor.capture());
+        assertEquals(java.time.LocalDate.of(2025, 11, 1).atStartOfDay(java.time.ZoneId.of("America/Sao_Paulo")).toInstant(),
+                captor.getValue().toInstant());
+    }
 }

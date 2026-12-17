@@ -16,7 +16,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 @Entity
-@Table(name = "budget")
+@Table(name = "budget", uniqueConstraints = @UniqueConstraint(name = "uk_budget_user_month", columnNames = {"users_id", "month_year"}))
 @Getter
 @Setter
 @AllArgsConstructor
