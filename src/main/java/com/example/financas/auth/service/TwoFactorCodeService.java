@@ -2,19 +2,20 @@ package com.example.financas.auth.service;
 
 import com.example.financas.auth.domain.entity.TwoFactorCode;
 import com.example.financas.auth.repository.TwoFactorCodeRepository;
-import com.example.financas.exceptions.NotFoundException;
 import com.example.financas.mail.MailService;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.repository.UserRepository;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.stereotype.Service;
 
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
 
 @Service
 public class TwoFactorCodeService {
+
+    static final String INVALID_CODE_MESSAGE = "Invalid two-factor code";
 
     private final UserRepository userRepository;
     private final MailService mailService;
@@ -50,23 +51,14 @@ public class TwoFactorCodeService {
         this.twoFactorCodeRepository.save(twoFactorCode);
     }
 
-    public boolean validTwoFactorCode(User user, String code) {
-        Optional<TwoFactorCode>twoFactorCode = this.twoFactorCodeRepository.findByCodeAndUserAndValidTrue(code, user);
-        if (twoFactorCode.isEmpty()) {
-            throw new NotFoundException("Not Found or Invalid Two Factor Code");
-        }
+    // Codigo inexistente, ja usado ou expirado: mesma excecao e mesma mensagem (nao revela o motivo).
+    public void validTwoFactorCode(User user, String code) {
+        TwoFactorCode twoFactorCode = this.twoFactorCodeRepository.findByCodeAndUserAndValidTrue(code, user)
+                .filter(c -> !c.getExpirationTime().isBefore(Instant.now()))
+                .orElseThrow(() -> new BadCredentialsException(INVALID_CODE_MESSAGE));
 
-        if (twoFactorCode.get().getExpirationTime().isBefore(Instant.now())) {
-            throw new NotFoundException("Two Factor Code Expired");
-        }
-
-        if (!twoFactorCode.get().isValid()) {
-            throw new NotFoundException("Two Factor Code Invalid");
-        }
-
-        twoFactorCode.get().setValid(false);
-        this.twoFactorCodeRepository.save(twoFactorCode.get());
-        return true;
+        twoFactorCode.setValid(false);
+        this.twoFactorCodeRepository.save(twoFactorCode);
     }
 
     public Instant genExpirationTime() {

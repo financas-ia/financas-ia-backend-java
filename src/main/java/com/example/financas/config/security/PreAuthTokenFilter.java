@@ -5,18 +5,29 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.util.List;
 
 @Component
 public class PreAuthTokenFilter extends OncePerRequestFilter {
 
-    private final PreAuthTokenJwt preAuthTokenJwt;
+    public static final String PRE_AUTH_ROLE = "ROLE_PRE_AUTH";
 
-    public PreAuthTokenFilter(PreAuthTokenJwt preAuthTokenJwt) {
+    private final PreAuthTokenJwt preAuthTokenJwt;
+    private final UserDetailsService userDetailsService;
+
+    public PreAuthTokenFilter(PreAuthTokenJwt preAuthTokenJwt, UserDetailsService userDetailsService) {
         this.preAuthTokenJwt = preAuthTokenJwt;
+        this.userDetailsService = userDetailsService;
     }
 
     @Override
@@ -28,21 +39,20 @@ public class PreAuthTokenFilter extends OncePerRequestFilter {
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
-        var token = this.recoverToken(request);
+        var token = BearerTokenExtractor.extract(request);
         if (token != null) {
             var email = preAuthTokenJwt.validatePreAuthToken(token);
             if (email != null) {
-                request.setAttribute("preAuthEmail", email);
+                try {
+                    UserDetails user = userDetailsService.loadUserByUsername(email);
+                    var authentication = new UsernamePasswordAuthenticationToken(
+                            user, null, List.of(new SimpleGrantedAuthority(PRE_AUTH_ROLE)));
+                    SecurityContextHolder.getContext().setAuthentication(authentication);
+                } catch (UsernameNotFoundException e) {
+                    SecurityContextHolder.clearContext();
+                }
             }
         }
         filterChain.doFilter(request, response);
     }
-
-    public String recoverToken(HttpServletRequest request) {
-        var authHeader = request.getHeader("Authorization");
-        System.out.println("erro no preauth");
-        if (authHeader == null || !authHeader.startsWith("Bearer ")) return null;
-        return authHeader.replace("Bearer", "").trim();
-    }
-
 }

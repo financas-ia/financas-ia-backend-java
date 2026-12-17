@@ -74,11 +74,7 @@ public class AuthService {
 
     @Transactional
     public LoginResponseDTO verifyTwoFactorCode(String code, User user) {
-        boolean isValid = twoFactorCodeService.validTwoFactorCode(user, code);
-
-        if (!isValid) {
-            throw new BadRequestException("Invalid two-factor code");
-        }
+        twoFactorCodeService.validTwoFactorCode(user, code);
 
         this.refreshTokenService.invalidRefreshToken(user);
         var refreshToken = this.refreshTokenService.createRefreshToken(user.getEmail());

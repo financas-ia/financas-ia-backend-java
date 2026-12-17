@@ -6,23 +6,36 @@ import com.auth0.jwt.exceptions.JWTCreationException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
+import java.util.UUID;
 
 @Service
 public class RefreshTokenJwt {
 
-    @Value("${api.security.refresh-token.secret}")
-    private String secret;
+    private final String secret;
+    private final Duration ttl;
+    private final Clock clock;
+
+    public RefreshTokenJwt(@Value("${api.security.refresh-token.secret}") String secret,
+                           @Value("${api.security.refresh-token.ttl:P7D}") Duration ttl,
+                           Clock clock) {
+        this.secret = secret;
+        this.ttl = ttl;
+        this.clock = clock;
+    }
 
     public String generateToken(String email) {
         try {
             Algorithm algorithm = Algorithm.HMAC256(secret);
+            Instant now = Instant.now(clock);
             return JWT.create()
                     .withIssuer("financas-api")
                     .withSubject(email)
-                    .withExpiresAt(genExpirationDate())
+                    .withIssuedAt(now)
+                    .withExpiresAt(now.plus(ttl))
+                    .withJWTId(UUID.randomUUID().toString())
                     .sign(algorithm);
         } catch (JWTCreationException exception) {
             throw new RuntimeException("Error generating refresh token", exception);
@@ -32,17 +45,11 @@ public class RefreshTokenJwt {
     public String validadeToken(String token) {
         try {
             Algorithm algorithm = Algorithm.HMAC256(secret);
-            return JWT.require(algorithm)
-                    .withIssuer("financas-api")
-                    .build()
+            return JwtVerifiers.build(algorithm, clock)
                     .verify(token)
                     .getSubject();
         } catch (Exception exception) {
             return null;
         }
-    }
-
-    public Instant genExpirationDate() {
-        return LocalDateTime.now().plusDays(7).toInstant(ZoneOffset.of("-03:00"));
     }
 }

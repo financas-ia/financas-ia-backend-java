@@ -51,16 +51,11 @@ public class UserController {
     @Operation(summary = "Adiciona foto de perfil do usuario", description = "Recebe o id do usuario e adiciona a sua foto de perfil." +
             "Somente o dono da conta e um admin podem acessar")
     @ApiResponse(responseCode = "200", description = "Foto adicionada com sucesso")
-    @ApiResponse(responseCode = "401", description = "Usuario com o id repassado não foi encontrado")
+    @ApiResponse(responseCode = "404", description = "Usuario com o id repassado não foi encontrado")
     @ApiResponse(responseCode = "403", description = "Usuario não possui autorização para acessar a rota")
-    @ApiResponse(responseCode = "500", description = "Erro na API ou no serviço de bucket")
-    public ResponseEntity<String> uploadPhoto(@PathVariable @P("id") UUID id, @RequestParam("photo") MultipartFile photo) {
-        try {
-            String url = savePhotoService.updateUserPhoto(id, photo);
-            return ResponseEntity.ok().build();
-        } catch (Exception e) {
-            return ResponseEntity.status(500).body("Error processing photo" + e.getMessage());
-        }
+    public ResponseEntity<String> uploadPhoto(@PathVariable @P("id") UUID id, @RequestParam("photo") MultipartFile photo) throws Exception {
+        savePhotoService.updateUserPhoto(id, photo);
+        return ResponseEntity.ok().build();
     }
 
 
@@ -69,7 +64,7 @@ public class UserController {
             description = "Recebe o id do usuario e retorna suas informações," +
                         " somente o dono da conta e um admin podem acessar")
     @ApiResponse(responseCode = "200", description = "Usuario encontrado e retornado")
-    @ApiResponse(responseCode = "401", description = "Usuario não encontrado")
+    @ApiResponse(responseCode = "404", description = "Usuario não encontrado")
     @ApiResponse(responseCode = "403", description = "Usuario não possui autorização para acessar a rota")
     public ResponseEntity<UserResponseDTO> getUserById(@PathVariable UUID id, @AuthenticationPrincipal User user) {
         UserResponseDTO userResponse = this.userService.getUserById(id, user);
@@ -96,7 +91,7 @@ public class UserController {
             description = "Recebe o id do usuario e um DTO de update. " +
                         "Somente Admins e o dono da conta podem acessar.")
     @ApiResponse(responseCode = "200", description = "Usuario atualizado com sucesso")
-    @ApiResponse(responseCode = "401", description = "Usuario não encontrado")
+    @ApiResponse(responseCode = "404", description = "Usuario não encontrado")
     @ApiResponse(responseCode = "403", description = "Usuario não possui autorização para acessar a rota")
     public ResponseEntity<UserResponseDTO> updateUser(
             @RequestBody @Valid UpdateUserDTO updateUserDTO,
@@ -112,7 +107,7 @@ public class UserController {
                     " Somente um admin e um dono da conta podem acessar." +
                     " Não há retorno")
     @ApiResponse(responseCode = "204", description = "Usuario deletado com sucesso")
-    @ApiResponse(responseCode = "401", description = "Usuario não encontrado")
+    @ApiResponse(responseCode = "404", description = "Usuario não encontrado")
     @ApiResponse(responseCode = "403", description = "Usuario não possui autorização para acessar a rota")
     public ResponseEntity<Void> deleteUser(@PathVariable UUID id, @AuthenticationPrincipal User user){
         this.userService.deleteUser(id, user);

@@ -1,0 +1,71 @@
+package com.example.financas.config.jwt;
+
+import com.auth0.jwt.JWT;
+import com.auth0.jwt.interfaces.DecodedJWT;
+import org.junit.jupiter.api.Test;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class AcessTokenJwtTest {
+
+    private static final String SECRET = "test-secret-with-more-than-32-characters-xxxx";
+    private static final Instant NOW = Instant.parse("2026-01-10T12:00:00Z");
+
+    private AcessTokenJwt jwt(Clock clock, Duration ttl) {
+        return new AcessTokenJwt(SECRET, ttl, clock);
+    }
+
+    private Clock fixed(ZoneId zone) {
+        return Clock.fixed(NOW, zone);
+    }
+
+    @Test
+    void generate_fixedClock_expiresAfterDefaultTtlRegardlessOfZone() {
+        for (ZoneId zone : new ZoneId[]{ZoneOffset.UTC, ZoneId.of("Asia/Tokyo"), ZoneId.of("America/Sao_Paulo")}) {
+            DecodedJWT decoded = JWT.decode(jwt(fixed(zone), Duration.ofMinutes(10)).generateToken("a@x.com"));
+            assertEquals(NOW, decoded.getIssuedAtAsInstant());
+            assertEquals(NOW.plus(Duration.ofMinutes(10)), decoded.getExpiresAtAsInstant());
+        }
+    }
+
+    @Test
+    void generate_customTtl_expFollowsTtl() {
+        DecodedJWT decoded = JWT.decode(jwt(fixed(ZoneOffset.UTC), Duration.ofMinutes(3)).generateToken("a@x.com"));
+        assertEquals(NOW.plus(Duration.ofMinutes(3)), decoded.getExpiresAtAsInstant());
+    }
+
+    @Test
+    void validate_tokenWithinTtl_returnsSubject() {
+        AcessTokenJwt jwt = jwt(Clock.systemUTC(), Duration.ofMinutes(10));
+        assertEquals("a@x.com", jwt.validadeToken(jwt.generateToken("a@x.com")));
+    }
+
+    @Test
+    void validate_tokenGeneratedBeyondTtl_isInvalid() {
+        Duration ttl = Duration.ofMinutes(10);
+        Clock past = Clock.fixed(Instant.now().minus(ttl).minusSeconds(60), ZoneOffset.UTC);
+        String token = jwt(past, ttl).generateToken("a@x.com");
+        assertNull(jwt(Clock.systemUTC(), ttl).validadeToken(token));
+    }
+
+    @Test
+    void generate_twoTokensSameEmail_haveDifferentJti() {
+        AcessTokenJwt jwt = jwt(fixed(ZoneOffset.UTC), Duration.ofMinutes(10));
+        String a = JWT.decode(jwt.generateToken("a@x.com")).getId();
+        String b = JWT.decode(jwt.generateToken("a@x.com")).getId();
+        assertNotNull(a);
+        assertNotEquals(a, b);
+    }
+
+    @Test
+    void validate_tokenSignedWithOtherSecret_isInvalid() {
+        String token = new AcessTokenJwt("outro-segredo-com-mais-de-32-caracteres-1", Duration.ofMinutes(10), Clock.systemUTC()).generateToken("a@x.com");
+        assertNull(jwt(Clock.systemUTC(), Duration.ofMinutes(10)).validadeToken(token));
+    }
+}

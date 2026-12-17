@@ -77,6 +77,7 @@ class PluggyControllerTest {
         // 3. Registramos o resolver no MockMvc
         mockMvc = MockMvcBuilders.standaloneSetup(pluggyController)
                 .setCustomArgumentResolvers(userArgumentResolver)
+                .setControllerAdvice(new com.example.financas.exceptions.RestExceptionHandle())
                 .build();
 
         objectMapper = new ObjectMapper();
@@ -109,8 +110,9 @@ class PluggyControllerTest {
         when(callMock.execute()).thenThrow(new IOException("Connection error"));
 
         mockMvc.perform(get("/pluggy/connect-token"))
-                .andExpect(status().isInternalServerError())
-                .andExpect(content().string("Connection error"));
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.message").value("Error generating token in Pluggy"))
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("Connection error"))));
     }
 
     @Test
@@ -135,7 +137,42 @@ class PluggyControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(saveItemDTO)))
                 .andExpect(status().isInternalServerError())
-                .andExpect(content().string("Error saving item"));
+                .andExpect(jsonPath("$.message").value("Internal server error"))
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("Error saving item"))));
+    }
+
+    @Test
+    void saveItem_badRequestException_returns400() throws Exception {
+        doThrow(new com.example.financas.exceptions.dto.BadRequestException("Invalid item"))
+                .when(pluggyService).startAccount(any(SaveItemDTO.class), any(User.class));
+
+        mockMvc.perform(post("/pluggy/save-item")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new SaveItemDTO("itemId"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Invalid item"));
+    }
+
+    @Test
+    void saveItem_notFoundException_returns404() throws Exception {
+        doThrow(new com.example.financas.exceptions.NotFoundException("Item not found"))
+                .when(pluggyService).startAccount(any(SaveItemDTO.class), any(User.class));
+
+        mockMvc.perform(post("/pluggy/save-item")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new SaveItemDTO("itemId"))))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void saveItem_forbiddenException_returns403() throws Exception {
+        doThrow(new com.example.financas.exceptions.ForbiddenException("Acess denied"))
+                .when(pluggyService).startAccount(any(SaveItemDTO.class), any(User.class));
+
+        mockMvc.perform(post("/pluggy/save-item")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new SaveItemDTO("itemId"))))
+                .andExpect(status().isForbidden());
     }
 
     @Test
@@ -173,7 +210,8 @@ class PluggyControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(payload)))
                 .andExpect(status().isInternalServerError())
-                .andExpect(content().string("Error updating"));
+                .andExpect(jsonPath("$.message").value("Internal server error"))
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("Error updating"))));
     }
 
 }

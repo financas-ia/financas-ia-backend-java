@@ -1,6 +1,5 @@
 package com.example.financas.auth.service;
 
-import com.example.financas.exceptions.NotFoundException;
 import com.example.financas.user.repository.UserRepository;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -19,6 +18,6 @@ public class AuthorizationService implements UserDetailsService {
     @Override
     public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
         return userRepository.findByEmail(username)
-                .orElseThrow(() -> new NotFoundException("Not found user"));
+                .orElseThrow(() -> new UsernameNotFoundException("Not found user"));
     }
 }
