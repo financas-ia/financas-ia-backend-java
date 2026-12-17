@@ -227,46 +227,59 @@ public class UserControllerTest {
                 .andExpect(status().isNoContent());
     }
 
+    private static final byte[] PNG_BYTES = new byte[]{(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0};
+
+    private org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder patchPhoto(UUID id) {
+        org.springframework.mock.web.MockMultipartFile file = new org.springframework.mock.web.MockMultipartFile(
+                "photo", "avatar.png", MediaType.IMAGE_PNG_VALUE, PNG_BYTES);
+        return multipart("/users/" + id + "/photo")
+                .file(file)
+                .with(request -> { request.setMethod("PATCH"); return request; });
+    }
+
     @Test
     public void uploadPhoto_withValidUserAndFile_shouldReturnOk() throws Exception {
         UUID userId = UUID.randomUUID();
-        String fakeUrl = "http://localhost:9000/financas-archives/profile-pictures/user_" + userId + "/photo.jpg";
+        when(savePhotoService.updateUserPhoto(eq(userId), any(org.springframework.web.multipart.MultipartFile.class), any()))
+                .thenReturn("http://localhost:9000/financas-archives/x.png");
 
-        // Criamos o arquivo fake que simula o upload do Postman
-        org.springframework.mock.web.MockMultipartFile mockFile = new org.springframework.mock.web.MockMultipartFile(
-                "photo",
-                "avatar.jpg",
-                MediaType.IMAGE_JPEG_VALUE,
-                "image-content".getBytes()
-        );
+        mockMvc.perform(patchPhoto(userId)).andExpect(status().isOk());
+    }
 
-        // Quando o service for chamado, finge que deu bom e retorna a URL
-        when(savePhotoService.updateUserPhoto(eq(userId), any(org.springframework.web.multipart.MultipartFile.class)))
-                .thenReturn(fakeUrl);
+    @Test
+    public void uploadPhoto_whenForbidden_shouldReturnForbidden() throws Exception {
+        UUID userId = UUID.randomUUID();
+        when(savePhotoService.updateUserPhoto(eq(userId), any(org.springframework.web.multipart.MultipartFile.class), any()))
+                .thenThrow(new com.example.financas.exceptions.ForbiddenException("Acess denied"));
 
-        // No Spring, para enviar arquivos em PATCH/PUT via MockMvc, usamos multipart() e setamos o método na requisição
-        mockMvc.perform(multipart("/users/" + userId + "/photo")
-                        .file(mockFile)
-                        .with(request -> { request.setMethod("PATCH"); return request; }))
-                .andExpect(status().isOk());
+        mockMvc.perform(patchPhoto(userId)).andExpect(status().isForbidden());
+    }
+
+    @Test
+    public void uploadPhoto_whenInvalidFile_shouldReturnBadRequest() throws Exception {
+        UUID userId = UUID.randomUUID();
+        when(savePhotoService.updateUserPhoto(eq(userId), any(org.springframework.web.multipart.MultipartFile.class), any()))
+                .thenThrow(new com.example.financas.exceptions.dto.BadRequestException("Unsupported file type"));
+
+        mockMvc.perform(patchPhoto(userId)).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    public void uploadPhoto_whenUserNotFound_shouldReturnNotFound() throws Exception {
+        UUID userId = UUID.randomUUID();
+        when(savePhotoService.updateUserPhoto(eq(userId), any(org.springframework.web.multipart.MultipartFile.class), any()))
+                .thenThrow(new com.example.financas.exceptions.NotFoundException("Not found User"));
+
+        mockMvc.perform(patchPhoto(userId)).andExpect(status().isNotFound());
     }
 
     @Test
     public void uploadPhoto_whenServiceThrowsException_shouldReturnInternalServerError() throws Exception {
         UUID userId = UUID.randomUUID();
-        org.springframework.mock.web.MockMultipartFile mockFile = new org.springframework.mock.web.MockMultipartFile(
-                "photo",
-                "avatar.jpg",
-                MediaType.IMAGE_JPEG_VALUE,
-                "image-content".getBytes()
-        );
-
-        when(savePhotoService.updateUserPhoto(eq(userId), any(org.springframework.web.multipart.MultipartFile.class)))
+        when(savePhotoService.updateUserPhoto(eq(userId), any(org.springframework.web.multipart.MultipartFile.class), any()))
                 .thenThrow(new RuntimeException("MinIO connection failed"));
 
-        mockMvc.perform(multipart("/users/" + userId + "/photo")
-                        .file(mockFile)
-                        .with(request -> { request.setMethod("PATCH"); return request; }))
+        mockMvc.perform(patchPhoto(userId))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.message").value("Internal server error"))
                 .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("MinIO connection failed"))));
