@@ -317,4 +317,59 @@ public class BudgetServiceTest {
         assertTrue(responsePage.isEmpty());
         assertEquals(0, responsePage.getTotalElements());
     }
+
+    private Budget budgetOf(UUID id, User owner) {
+        Budget budget = new Budget();
+        budget.setId(id);
+        budget.setUser(owner);
+        budget.setMonthYear("03/2026");
+        return budget;
+    }
+
+    @Test
+    void findById_owner_returnsBudget() {
+        User owner = new User();
+        owner.setId(UUID.randomUUID());
+        UUID budgetId = UUID.randomUUID();
+        when(budgetRepository.findById(budgetId)).thenReturn(java.util.Optional.of(budgetOf(budgetId, owner)));
+
+        BudgetResponseDTO result = budgetService.findById(budgetId, owner);
+
+        assertEquals(budgetId, result.id());
+    }
+
+    @Test
+    void findById_otherUser_throwsNotFound() {
+        User owner = new User();
+        owner.setId(UUID.randomUUID());
+        User other = new User();
+        other.setId(UUID.randomUUID());
+        UUID budgetId = UUID.randomUUID();
+        when(budgetRepository.findById(budgetId)).thenReturn(java.util.Optional.of(budgetOf(budgetId, owner)));
+
+        assertThrows(NotFoundException.class, () -> budgetService.findById(budgetId, other));
+    }
+
+    @Test
+    void findById_admin_throwsNotFound() {
+        User owner = new User();
+        owner.setId(UUID.randomUUID());
+        User admin = new User();
+        admin.setId(UUID.randomUUID());
+        admin.setRole(com.example.financas.user.domain.enums.RoleUser.ADMIN);
+        UUID budgetId = UUID.randomUUID();
+        when(budgetRepository.findById(budgetId)).thenReturn(java.util.Optional.of(budgetOf(budgetId, owner)));
+
+        assertThrows(NotFoundException.class, () -> budgetService.findById(budgetId, admin));
+    }
+
+    @Test
+    void findById_missing_throwsNotFound() {
+        User user = new User();
+        user.setId(UUID.randomUUID());
+        UUID budgetId = UUID.randomUUID();
+        when(budgetRepository.findById(budgetId)).thenReturn(java.util.Optional.empty());
+
+        assertThrows(NotFoundException.class, () -> budgetService.findById(budgetId, user));
+    }
 }

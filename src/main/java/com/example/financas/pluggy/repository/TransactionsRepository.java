@@ -17,11 +17,8 @@ import java.util.Set;
 import java.util.UUID;
 
 public interface TransactionsRepository extends JpaRepository<Transactions, UUID>, JpaSpecificationExecutor<Transactions> {
-    @Query("SELECT t FROM Transactions t WHERE t.pluggyTransactionsId IN :ids")
-    List<String> findByIds(@Param("ids") List<String> ids);
-
     @Query("SELECT t.pluggyTransactionsId FROM Transactions t WHERE t.account IN :accounts")
-    Set<String> findByAccount(@Param("account") List<AccountEntity> accounts);
+    Set<String> findByAccount(@Param("accounts") List<AccountEntity> accounts);
 
     @Query("""
             SELECT new com.example.financas.pluggy.domain.dto.CreateBudgetDTO(
@@ -44,8 +41,8 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
             )
             FROM Transactions t
             WHERE t.category IN :categorys
-            AND (:startDate IS NULL OR t.date >= :startDate)
-            AND (:endDate IS NULL OR t.date <= :endDate)
+            AND t.date >= :startDate
+            AND t.date <= :endDate
             AND t.account.item.user.id = :userId
             AND t.amount < 0
             GROUP BY t.category

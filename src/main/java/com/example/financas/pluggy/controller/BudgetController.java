@@ -6,6 +6,9 @@ import com.example.financas.pluggy.domain.dto.DefineBudgetDTO;
 import com.example.financas.pluggy.domain.dto.TransactionalCategoryAmountDTO;
 import com.example.financas.pluggy.service.BudgetService;
 import com.example.financas.user.domain.entity.User;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -19,6 +22,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/budget")
+@Tag(name = "Endpoints para gerenciamento de orçamentos", description = "Endpoints que gerenciam os orçamentos mensais")
 public class BudgetController {
 
     private final BudgetService budgetService;
@@ -44,6 +48,12 @@ public class BudgetController {
     }
 
     @GetMapping("/{id}")
+    @Operation(summary = "Retorna um orçamento pelo id",
+            description = "Retorna o orçamento somente se ele pertencer ao usuário autenticado. " +
+                    "Orçamentos de outros usuários (inclusive para ADMIN) retornam 404")
+    @ApiResponse(responseCode = "200", description = "Orçamento retornado com sucesso")
+    @ApiResponse(responseCode = "401", description = "Usuário não autenticado")
+    @ApiResponse(responseCode = "404", description = "Orçamento não encontrado para o usuário")
     public ResponseEntity<BudgetResponseDTO> findById(@PathVariable UUID id, @AuthenticationPrincipal User user) {
         BudgetResponseDTO budget = this.budgetService.findById(id, user);
         return ResponseEntity.ok().body(budget);

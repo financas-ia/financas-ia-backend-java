@@ -163,9 +163,8 @@ public class BudgetService {
 
     @Transactional(readOnly = true)
     public BudgetResponseDTO findById(UUID id, User currentUser) {
-        this.authService.validateUser(id, currentUser);
-
         Budget budget = this.budgetRepository.findById(id)
+                .filter(b -> b.getUser() != null && currentUser.getId().equals(b.getUser().getId()))
                 .orElseThrow(() -> new NotFoundException("Not Found budget"));
 
         return new BudgetResponseDTO(budget);
