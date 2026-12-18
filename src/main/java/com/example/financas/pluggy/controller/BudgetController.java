@@ -32,12 +32,23 @@ public class BudgetController {
     }
 
     @PostMapping()
+    @Operation(summary = "Define o orçamento do mês atual",
+            description = "Define o valor do orçamento do mês corrente do usuário autenticado. " +
+                    "O dono é sempre o usuário autenticado; um id de usuário enviado no corpo é ignorado")
+    @ApiResponse(responseCode = "200", description = "Orçamento definido com sucesso")
+    @ApiResponse(responseCode = "400", description = "Corpo inválido (budget obrigatório)")
+    @ApiResponse(responseCode = "401", description = "Usuário não autenticado")
     public ResponseEntity<BudgetResponseDTO> defineBudget(@RequestBody @Valid DefineBudgetDTO data, @AuthenticationPrincipal User user) {
         BudgetResponseDTO budget = this.budgetService.defineBudget(data, user);
         return ResponseEntity.ok().body(budget);
     }
 
     @GetMapping
+    @Operation(summary = "Lista os orçamentos do usuário autenticado",
+            description = "Retorna de forma paginada somente os orçamentos do usuário autenticado (inclusive para ADMIN). " +
+                    "Um userId enviado como filtro é ignorado")
+    @ApiResponse(responseCode = "200", description = "Orçamentos retornados com sucesso")
+    @ApiResponse(responseCode = "401", description = "Usuário não autenticado")
     public ResponseEntity<Page<BudgetResponseDTO>> findBudgets(
             BudgetFilterDTO data,
             @PageableDefault(size = 10, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable,

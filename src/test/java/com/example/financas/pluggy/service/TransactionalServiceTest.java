@@ -1,6 +1,5 @@
 package com.example.financas.pluggy.service;
 
-import com.example.financas.auth.service.AuthService;
 import com.example.financas.pluggy.domain.dto.TransactionsFilterDTO;
 import com.example.financas.pluggy.domain.dto.TransactionsResponseDTO;
 import com.example.financas.pluggy.domain.entity.Transactions;
@@ -39,9 +38,6 @@ class TransactionsServiceTest {
     @Mock
     private TransactionsRepository transactionsRepository;
 
-    @Mock
-    private AuthService authService;
-
     @InjectMocks
     private TransactionsService transactionsService;
 
@@ -63,7 +59,6 @@ class TransactionsServiceTest {
                 null,
                 null,
                 null,
-                null,
                 null);
         Transactions transaction = new Transactions();
         transaction.setId(UUID.randomUUID());
@@ -71,7 +66,6 @@ class TransactionsServiceTest {
         TransactionsResponseDTO responseDTO = new TransactionsResponseDTO(transaction);
         Page<TransactionsResponseDTO> expectedPage = new PageImpl<>(List.of(responseDTO));
 
-        when(authService.validateUserAndDefineUserId(any(), any(User.class))).thenReturn(user.getId());
         when(transactionsRepository.findAll(any(Specification.class), any(PageRequest.class)))
                 .thenReturn(new PageImpl<>(List.of(transaction)));
 
@@ -197,7 +191,6 @@ class TransactionsServiceTest {
         transactionsService.calculateAvgAndSUM(request(start, end), admin);
 
         verify(transactionsRepository).calculateAVGAndSUM(List.of("Food"), start, end, admin.getId());
-        verify(authService, never()).validateUserAndDefineUserId(any(), any());
     }
 
     @Test
@@ -219,7 +212,7 @@ class TransactionsServiceTest {
     void findTransactionsLast3Months_nearMonthBoundaryInSaoPaulo_usesSaoPauloMonth() {
         // 2026-03-01T02:00Z ainda e 28/02 em Sao Paulo: mes atual = 02/2026, inicio = 01/11/2025 00:00 SP
         java.time.Clock clock = java.time.Clock.fixed(java.time.Instant.parse("2026-03-01T02:00:00Z"), java.time.ZoneOffset.UTC);
-        TransactionsService service = new TransactionsService(transactionsRepository, authService, clock);
+        TransactionsService service = new TransactionsService(transactionsRepository, clock);
         User user = new User();
         user.setId(UUID.randomUUID());
         when(transactionsRepository.find3MonthsAgo(any(), any())).thenReturn(List.of());
