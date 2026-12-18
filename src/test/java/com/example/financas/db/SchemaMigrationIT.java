@@ -1,0 +1,143 @@
+package com.example.financas.db;
+
+import com.example.financas.support.PostgresIT;
+import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.output.MigrateResult;
+import org.springframework.boot.flyway.autoconfigure.FlywayMigrationStrategy;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/**
+ * Prova que as migrations casam com as entidades: Flyway migra um Postgres vazio e o Hibernate
+ * sobe com {@code ddl-auto=validate} (qualquer divergencia de tabela, coluna ou tipo reprova o contexto).
+ */
+@DataJpaTest(properties = {
+        "spring.jpa.hibernate.ddl-auto=validate",
+        "spring.flyway.enabled=true",
+        "spring.flyway.locations=classpath:db/migration",
+        "spring.flyway.clean-disabled=true"
+})
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@ImportAutoConfiguration(FlywayAutoConfiguration.class)
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
+class SchemaMigrationIT extends PostgresIT {
+
+    private static final AtomicReference<MigrateResult> MIGRATE_RESULT = new AtomicReference<>();
+
+    @TestConfiguration
+    static class MigrateRecorder {
+        @Bean
+        FlywayMigrationStrategy flywayMigrationStrategy() {
+            return flyway -> MIGRATE_RESULT.set(flyway.migrate());
+        }
+    }
+
+    private static final List<String> TABLES = List.of(
+            "users", "refresh_tokens", "password_recovery", "two_factor_codes",
+            "tb_items", "account", "tb_transactions", "budget", "forecast", "tb_ia");
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private Flyway flyway;
+
+    @Value("${spring.flyway.clean-disabled}")
+    private boolean cleanDisabled;
+
+    @Test
+    void contexto_comMigrationsEValidate_sobeSemDivergenciaComAsEntidades() {
+        // Se chegou aqui, o Hibernate validou o schema criado pelo Flyway.
+        // O resultado vem do migrate() feito no boot (nenhuma conexao nova do dono; o app nao le o historico).
+        assertThat(MIGRATE_RESULT.get()).isNotNull();
+        assertThat(MIGRATE_RESULT.get().migrationsExecuted).isEqualTo(2);
+        assertThat(MIGRATE_RESULT.get().targetSchemaVersion).isEqualTo("2");
+    }
+
+    @Test
+    void flyway_cleanDisabled_ehTrue() {
+        assertThat(cleanDisabled).isTrue();
+        assertThat(flyway.getConfiguration().isCleanDisabled()).isTrue();
+    }
+
+    @Test
+    void pool_conectaComoPapelDaAplicacao() {
+        assertThat(jdbc.queryForObject("SELECT current_user", String.class)).isEqualTo(APP_ROLE);
+    }
+
+    @Test
+    void schema_contemAsDezTabelasEOsIndexesEsperados() {
+        List<String> tables = jdbc.queryForList(
+                "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'flyway_schema_history'",
+                String.class);
+        assertThat(tables).containsExactlyInAnyOrderElementsOf(TABLES);
+
+        List<String> indexes = jdbc.queryForList(
+                "SELECT indexname FROM pg_indexes WHERE schemaname = 'public'", String.class);
+        assertThat(indexes).contains("idx_account_item_id", "idx_transaction_account_id",
+                "idx_transaction_date", "idx_items_users_id");
+
+        List<String> uniques = jdbc.queryForList(
+                "SELECT conname FROM pg_constraint WHERE contype = 'u'", String.class);
+        assertThat(uniques).contains("uk_budget_user_month", "uk_users_email", "uk_users_cpf");
+    }
+
+    @Test
+    void papelDaAplicacao_naoEhSuperusuarioNemBypassRlsNemDono() {
+        Boolean superuser = jdbc.queryForObject(
+                "SELECT rolsuper FROM pg_roles WHERE rolname = 'financas_app'", Boolean.class);
+        Boolean bypassRls = jdbc.queryForObject(
+                "SELECT rolbypassrls FROM pg_roles WHERE rolname = 'financas_app'", Boolean.class);
+        Integer ownedTables = jdbc.queryForObject(
+                "SELECT count(*) FROM pg_tables WHERE tableowner = 'financas_app'", Integer.class);
+
+        assertThat(superuser).isFalse();
+        assertThat(bypassRls).isFalse();
+        assertThat(ownedTables).isZero();
+    }
+
+    @Test
+    void papelDeSistema_existeSemLoginESemBypassRls() {
+        assertThat(jdbc.queryForObject(
+                "SELECT rolcanlogin FROM pg_roles WHERE rolname = 'financas_system'", Boolean.class)).isFalse();
+        assertThat(jdbc.queryForObject(
+                "SELECT rolbypassrls FROM pg_roles WHERE rolname = 'financas_system'", Boolean.class)).isFalse();
+    }
+
+    @Test
+    void papelDaAplicacao_naoAlteraNemApagaTabelas() {
+        assertThatThrownBy(() -> jdbc.execute("ALTER TABLE users DISABLE ROW LEVEL SECURITY"))
+                .isInstanceOf(DataAccessException.class)
+                .rootCause().hasMessageContaining("must be owner");
+        assertThatThrownBy(() -> jdbc.execute("DROP TABLE users"))
+                .isInstanceOf(DataAccessException.class)
+                .rootCause().hasMessageContaining("must be owner");
+        assertThatThrownBy(() -> jdbc.execute("TRUNCATE users"))
+                .isInstanceOf(DataAccessException.class)
+                .rootCause().hasMessageContaining("permission denied");
+    }
+
+    @Test
+    void papelDaAplicacao_naoLeOHistoricoDoFlyway() {
+        assertThatThrownBy(() -> jdbc.queryForList("SELECT * FROM flyway_schema_history"))
+                .isInstanceOf(DataAccessException.class)
+                .rootCause().hasMessageContaining("permission denied");
+    }
+}

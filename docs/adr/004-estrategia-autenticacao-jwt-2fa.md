@@ -16,6 +16,8 @@ A autenticação do sistema seguirá o modelo JWT stateless com três tipos de t
 
 A recuperação de senha segue um fluxo próprio, com token de recuperação persistido (`PasswordRecovery` entity) e envio por e-mail via `MailService`/`spring-boot-starter-mail`.
 
+Com o Row Level Security no PostgreSQL (ADR-010), a carga do usuário por e-mail (filtros JWT, login, refresh, recuperação de senha) e o cadastro executam em contexto de sistema do banco, pois ainda não há usuário autenticado nesses pontos. O `PreAuthTokenFilter` define o usuário (mas não o papel ADMIN) para o contexto de `/auth/verify-2fa`.
+
 ## Consequências
 **Ganhos:**
 - Superfície de ataque reduzida: tokens de curta duração e de propósito único (pre-auth vs. access) limitam o impacto de um token vazado em cada etapa do fluxo.
@@ -23,6 +25,7 @@ A recuperação de senha segue um fluxo próprio, com token de recuperação per
 - Revogação de sessão viabilizada pela persistência do refresh token em banco (ao contrário de um JWT refresh puramente stateless).
 
 **Custos e limitações aceitas:**
+- O subject do JWT é o e-mail do usuário (não o id): a carga do usuário na autenticação roda em contexto de sistema do banco a cada requisição (ADR-010).
 - Maior complexidade de implementação e de testes em relação ao fluxo simples previsto no PDF original (login direto após e-mail/senha).
 - Necessidade de gerenciar expiração e rotação de três segredos distintos (`acess_jwt_secret`, `refresh_jwt_secret`, `pre_auth_token`), configurados via variáveis de ambiente — exige disciplina operacional de gestão de segredos em produção.
 - O 2FA é um campo opcional por usuário (`twoFactorEnabled`), portanto a maior parte dos critérios de aceite do RF-01 original (login simples, redirecionamento por perfil) continua válida e deve ser testada também no caminho sem 2FA.

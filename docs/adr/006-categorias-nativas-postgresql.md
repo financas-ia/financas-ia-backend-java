@@ -11,8 +11,8 @@ Em 16/12/2026, o back-end não possui entidade `Category`/`Categoria`: a categor
 ## Decisão
 As categorias de gastos e receitas serão modeladas de forma nativa no banco PostgreSQL já utilizado pelo back-end Java, sem dependência do Prismic CMS, da seguinte forma:
 
-1. **Categorias padrão do sistema:** um conjunto inicial de categorias (ex.: Alimentação, Transporte, Moradia, Salário, Lazer) é inserido via script de seed/migration, disponível para todos os usuários, sem necessidade de cadastro manual.
-2. **Categorias customizadas por usuário:** cada usuário pode criar, editar e inativar suas próprias categorias (nome e ícone), isoladas por `owner`/usuário, conforme já especificado nas Tasks Técnicas e Edge Cases da US-01 do Marco 1 (Núcleo de Transações e Categorias).
+1. **Categorias padrão do sistema:** um conjunto inicial de categorias (ex.: Alimentação, Transporte, Moradia, Salário, Lazer) é inserido via script de seed/migration (migration Flyway, ADR-010), disponível para todos os usuários, sem necessidade de cadastro manual.
+2. **Categorias customizadas por usuário:** cada usuário pode criar, editar e inativar suas próprias categorias (nome e ícone), isoladas por `owner`/usuário, conforme já especificado nas Tasks Técnicas e Edge Cases da US-01 do Marco 1 (Núcleo de Transações e Categorias). A tabela de categorias terá Row Level Security por dono (ADR-010): `SELECT` permitido para linhas com `owner_id IS NULL` (categorias do sistema) ou `owner_id = app.current_user_id()`; `INSERT`/`UPDATE`/`DELETE` apenas para linhas do próprio usuário; categorias do sistema só são alteradas por migration.
 3. O ícone é armazenado como uma referência textual (nome do ícone em uma biblioteca já utilizada pelo front-end, por exemplo um ícone de um pacote como Lucide/Heroicons), e não como upload de arquivo, evitando a necessidade de um serviço de mídia dedicado para este domínio.
 4. A integração com Prismic CMS prevista no escopo original permanece restrita exclusivamente ao módulo de Educação Financeira/Blog (RF-08), caso essa decisão seja mantida para conteúdo editorial — tema fora do escopo deste ADR.
 
