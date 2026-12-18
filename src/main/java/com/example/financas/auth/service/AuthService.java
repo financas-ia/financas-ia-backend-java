@@ -138,15 +138,4 @@ public class AuthService {
             throw new ForbiddenException("Acess denied");
         }
     }
-
-    public UUID validateUserAndDefineUserId(UUID featId, User authenticatedUser) {
-        boolean isAdmin = authenticatedUser.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
-        boolean isEqual = authenticatedUser.getId().equals(featId);
-
-        if (!isAdmin && !isEqual) {
-            return authenticatedUser.getId();
-        }
-
-        return featId;
-    }
 }

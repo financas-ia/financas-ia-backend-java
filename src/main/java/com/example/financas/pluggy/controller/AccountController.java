@@ -11,15 +11,11 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
-import java.util.UUID;
 
 @RestController
 @RequestMapping("/account")
@@ -32,27 +28,17 @@ public class AccountController {
         this.accountService = accountService;
     }
 
-    @GetMapping("/{id}")
-    @Operation(summary = "Rota para busca de conta por usuario",
-            description = "Recebe o id do usuario e retorna todas as contas em banco do usuario. " +
-                    "Somente admins e o dono da conta podem acessar a rota")
+    @GetMapping
+    @Operation(summary = "Lista as contas do usuario autenticado",
+            description = "Retorna de forma paginada somente as contas em banco do usuario autenticado. " +
+                    "Contas de outros usuarios (inclusive para ADMIN) nunca sao retornadas. " +
+                    "Se nao houver contas, uma pagina vazia e retornada")
     @ApiResponse(responseCode = "200", description = "Contas retornadas com sucesso")
-    @ApiResponse(responseCode = "401", description = "Usuario não possui autorização para acessar a rota")
-    public ResponseEntity<List<AccountResponseDTO>> findByUserId (@PathVariable("id") UUID id, @AuthenticationPrincipal User user) {
-        List<AccountResponseDTO> accounts = this.accountService.findById(id, user);
-        return ResponseEntity.ok().body(accounts);
-    }
-
-    @GetMapping()
-    @PreAuthorize("hasRole('ADMIN')")
-    @Operation(summary = "Rota para busca de todas as contas. " +
-            "Retorna todas as contas do sistema de forma paginada. " +
-            "Somenta admins podem acessar. Se não houverem contas, uma lista vazia é retornada.")
-    @ApiResponse(responseCode = "200", description = "Contas retornadas com sucesso")
-    @ApiResponse(responseCode = "401", description = "Usuario não possui autorização para acessar a rota")
-    public ResponseEntity<Page<AccountResponseDTO>> findAllAccounts(
-            @PageableDefault(size = 10, sort = "created_at", direction = Sort.Direction.DESC) Pageable pageable) {
-        Page<AccountResponseDTO> accounts = this.accountService.findAllAccounts(pageable);
+    @ApiResponse(responseCode = "401", description = "Usuario nao autenticado")
+    public ResponseEntity<Page<AccountResponseDTO>> findMyAccounts(
+            @PageableDefault(size = 10, sort = "created_at", direction = Sort.Direction.DESC) Pageable pageable,
+            @AuthenticationPrincipal User user) {
+        Page<AccountResponseDTO> accounts = this.accountService.findMyAccounts(user, pageable);
         return ResponseEntity.ok().body(accounts);
     }
 }

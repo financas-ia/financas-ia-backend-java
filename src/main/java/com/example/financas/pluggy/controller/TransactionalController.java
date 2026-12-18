@@ -34,11 +34,11 @@ public class TransactionalController {
 
     @GetMapping()
     @Operation(summary = "Retorna todas as transações do banco de dados",
-            description = "Recebe um DTO de filtros e retorna todas as transações compativeis. " +
-                    "Se o usuario for um admin ele pode acessar todas as transações ou passar o id de um user especifico, " +
-                    "se o usuario não for um admin ele so pode acessar suas transações (não importa o id que ele passar no filtro)")
+            description = "Recebe um DTO de filtros e retorna as transações compativeis do usuario autenticado. " +
+                    "O filtro sempre usa o usuario autenticado (inclusive para ADMIN); " +
+                    "transações de outros usuarios nunca sao retornadas e um userId enviado e ignorado")
     @ApiResponse(responseCode = "200", description = "Transações retornadas com sucesso")
-    @ApiResponse(responseCode = "403", description = "Usuario não possui autorização para acessar essa rota")
+    @ApiResponse(responseCode = "401", description = "Usuario não autenticado")
     public ResponseEntity<Page<TransactionsResponseDTO>> findAllTransactions(
             @PageableDefault(size = 10, sort = "date", direction = Sort.Direction.DESC) Pageable pageable,
             TransactionsFilterDTO transactionsFilter,

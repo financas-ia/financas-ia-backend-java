@@ -1,7 +1,11 @@
 package com.example.financas.pluggy.repository;
 
 import com.example.financas.pluggy.domain.entity.Budget;
+import com.example.financas.pluggy.repository.spec.BudgetSpec;
 import com.example.financas.user.domain.entity.User;
+import com.example.financas.user.domain.enums.RoleUser;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.jpa.domain.Specification;
 import com.example.financas.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -98,5 +102,19 @@ class BudgetRepositoryTest {
         budgetRepository.saveAndFlush(newBudget(userA, "03/2026"));
 
         assertDoesNotThrow(() -> budgetRepository.saveAndFlush(newBudget(userB, "03/2026")));
+    }
+
+    @Test
+    void findAll_adminWithUserSpec_returnsOnlyOwnBudgets() {
+        userA.setRole(RoleUser.ADMIN);
+        userRepository.saveAndFlush(userA);
+        budgetRepository.saveAndFlush(newBudget(userA, "03/2026"));
+        budgetRepository.saveAndFlush(newBudget(userB, "03/2026"));
+
+        Specification<Budget> spec = Specification.where(BudgetSpec.hasUserId(userA.getId()));
+        var result = budgetRepository.findAll(spec, PageRequest.of(0, 10));
+
+        assertEquals(1, result.getTotalElements());
+        assertEquals(userA.getId(), result.getContent().get(0).getUser().getId());
     }
 }

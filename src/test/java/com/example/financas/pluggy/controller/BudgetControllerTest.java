@@ -2,7 +2,9 @@ package com.example.financas.pluggy.controller;
 
 import com.example.financas.exceptions.NotFoundException;
 import com.example.financas.exceptions.RestExceptionHandle;
+import com.example.financas.pluggy.domain.dto.BudgetFilterDTO;
 import com.example.financas.pluggy.domain.dto.BudgetResponseDTO;
+import com.example.financas.pluggy.domain.dto.DefineBudgetDTO;
 import com.example.financas.pluggy.domain.entity.Budget;
 import com.example.financas.pluggy.service.BudgetService;
 import com.example.financas.user.domain.entity.User;
@@ -23,8 +25,12 @@ import org.springframework.web.method.support.ModelAndViewContainer;
 import java.math.BigDecimal;
 import java.util.UUID;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -95,5 +101,43 @@ class BudgetControllerTest {
     void findById_invalidUuid_returnsBadRequest() throws Exception {
         mockMvc.perform(get("/budget/{id}", "nao-e-uuid"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void defineBudget_idInBody_isIgnoredAndUsesAuthenticatedUser() throws Exception {
+        Budget budget = new Budget();
+        budget.setId(UUID.randomUUID());
+        budget.setMonthYear("03/2026");
+        budget.setMonthBudget(new BigDecimal("500.00"));
+        budget.setMonthForecast(BigDecimal.ZERO);
+        budget.setMonthExpenses(BigDecimal.ZERO);
+        budget.setExpectedReturns(BigDecimal.ZERO);
+        when(budgetService.defineBudget(any(DefineBudgetDTO.class), eq(user))).thenReturn(new BudgetResponseDTO(budget));
+
+        mockMvc.perform(post("/budget")
+                        .contentType("application/json")
+                        .content("{\"id\":\"" + UUID.randomUUID() + "\",\"budget\":500.00}"))
+                .andExpect(status().isOk());
+
+        verify(budgetService).defineBudget(any(DefineBudgetDTO.class), eq(user));
+    }
+
+    @Test
+    void defineBudget_missingBudget_returnsBadRequest() throws Exception {
+        mockMvc.perform(post("/budget")
+                        .contentType("application/json")
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void findBudgets_userIdParam_isIgnored() throws Exception {
+        when(budgetService.findBudgets(any(BudgetFilterDTO.class), eq(user), any()))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(java.util.List.of(), org.springframework.data.domain.PageRequest.of(0, 10), 0));
+
+        mockMvc.perform(get("/budget").param("userId", UUID.randomUUID().toString()))
+                .andExpect(status().isOk());
+
+        verify(budgetService).findBudgets(any(BudgetFilterDTO.class), eq(user), any());
     }
 }

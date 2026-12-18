@@ -1,33 +1,38 @@
 package com.example.financas.pluggy.controller;
 
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.example.financas.exceptions.ForbiddenException;
+import com.example.financas.exceptions.RestExceptionHandle;
 import com.example.financas.pluggy.domain.dto.AccountResponseDTO;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.service.AccountService;
 import com.example.financas.user.domain.entity.User;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
-import org.springframework.http.MediaType;
-import org.springframework.security.access.AccessDeniedException;
+import org.springframework.core.MethodParameter;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.web.PageableHandlerMethodArgumentResolver;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.bind.support.WebDataBinderFactory;
+import org.springframework.web.context.request.NativeWebRequest;
+import org.springframework.web.method.support.HandlerMethodArgumentResolver;
+import org.springframework.web.method.support.ModelAndViewContainer;
 
 import java.math.BigDecimal;
-import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 
-public class AccountControllerTest {
+class AccountControllerTest {
 
     @Mock
     private AccountService accountService;
@@ -36,26 +41,35 @@ public class AccountControllerTest {
     private AccountController accountController;
 
     private MockMvc mockMvc;
-
-    private ObjectMapper objectMapper;
+    private User user;
 
     @BeforeEach
-    public void setup() {
+    void setup() {
         MockitoAnnotations.openMocks(this);
+        user = new User();
+        user.setId(UUID.randomUUID());
+
+        HandlerMethodArgumentResolver userResolver = new HandlerMethodArgumentResolver() {
+            @Override
+            public boolean supportsParameter(MethodParameter parameter) {
+                return User.class.equals(parameter.getParameterType());
+            }
+
+            @Override
+            public Object resolveArgument(MethodParameter parameter, ModelAndViewContainer mavContainer,
+                                          NativeWebRequest webRequest, WebDataBinderFactory binderFactory) {
+                return user;
+            }
+        };
 
         mockMvc = MockMvcBuilders.standaloneSetup(accountController)
-                .setControllerAdvice(new com.example.financas.exceptions.RestExceptionHandle())
+                .setControllerAdvice(new RestExceptionHandle())
+                .setCustomArgumentResolvers(new PageableHandlerMethodArgumentResolver(), userResolver)
                 .build();
-
-        objectMapper = new ObjectMapper();
     }
 
     @Test
-    public void findByUserId_withValidId_shouldReturnAccounts() throws Exception {
-        UUID userId = UUID.randomUUID();
-        User user = new User();
-        user.setId(userId);
-
+    void findMyAccounts_authenticatedUser_returnsOk() throws Exception {
         AccountEntity accountEntity = new AccountEntity();
         accountEntity.setId(UUID.randomUUID());
         accountEntity.setPluggyAcountId("pluggy123");
@@ -66,30 +80,31 @@ public class AccountControllerTest {
         accountEntity.setCurrencyCode("BRL");
         accountEntity.setName("Conta Principal");
 
-        AccountResponseDTO accountResponseDTO = new AccountResponseDTO(accountEntity);
-        List<AccountResponseDTO> accounts = Collections.singletonList(accountResponseDTO);
+        when(accountService.findMyAccounts(any(User.class), any()))
+                .thenReturn(new PageImpl<>(List.of(new AccountResponseDTO(accountEntity)), org.springframework.data.domain.PageRequest.of(0, 10), 1));
 
-        when(accountService.findById(eq(userId), any(User.class))).thenReturn(accounts);
-
-        mockMvc.perform(get("/account/{id}", userId)
-                        .principal(() -> userId.toString())
-                        .contentType(MediaType.APPLICATION_JSON))
+        mockMvc.perform(get("/account"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].number").value("12345-6"))
-                .andExpect(jsonPath("$[0].type").value("Corrente"))
-                .andExpect(jsonPath("$[0].balance").value(1000.0));
+                .andExpect(jsonPath("$.content[0].number").value("12345-6"))
+                .andExpect(jsonPath("$.content[0].type").value("Corrente"))
+                .andExpect(jsonPath("$.content[0].balance").value(1000.0));
     }
 
     @Test
-    public void findByUserId_withInvalidId_shouldReturnUnauthorized() throws Exception {
-        UUID userId = UUID.randomUUID();
+    void findMyAccounts_userIdParam_isIgnored() throws Exception {
+        when(accountService.findMyAccounts(any(User.class), any())).thenReturn(new PageImpl<>(List.of(), org.springframework.data.domain.PageRequest.of(0, 10), 0));
 
-        when(accountService.findById(eq(userId), any(User.class)))
-                .thenThrow(new ForbiddenException("Acess denied"));
+        mockMvc.perform(get("/account").param("userId", UUID.randomUUID().toString()))
+                .andExpect(status().isOk());
 
-        mockMvc.perform(get("/account/{id}", userId)
-                        .contentType(MediaType.APPLICATION_JSON))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.message").value("Acess denied"));
+        verify(accountService).findMyAccounts(org.mockito.ArgumentMatchers.eq(user), any());
+    }
+
+    @Test
+    void findByUserId_otherUsersId_returnsNotFound() throws Exception {
+        mockMvc.perform(get("/account/{id}", UUID.randomUUID()))
+                .andExpect(status().isNotFound());
+
+        verify(accountService, never()).findMyAccounts(any(), any());
     }
 }

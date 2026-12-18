@@ -6,7 +6,16 @@ import com.example.financas.pluggy.domain.dto.UserExpenseDTO;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.domain.entity.Item;
 import com.example.financas.pluggy.domain.entity.Transactions;
+import com.example.financas.pluggy.domain.dto.TransactionsFilterDTO;
+import com.example.financas.pluggy.domain.dto.TransactionsResponseDTO;
+import com.example.financas.pluggy.service.TransactionsService;
 import com.example.financas.user.domain.entity.User;
+import com.example.financas.user.domain.enums.RoleUser;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import com.example.financas.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,7 +36,19 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @DataJpaTest
 @ActiveProfiles("test")
+@Import({TransactionsService.class, TransactionsRepositoryTest.ClockConfig.class})
 class TransactionsRepositoryTest {
+
+    @TestConfiguration
+    static class ClockConfig {
+        @Bean
+        java.time.Clock clock() {
+            return java.time.Clock.fixed(java.time.Instant.parse("2026-03-15T12:00:00Z"), ZoneOffset.UTC);
+        }
+    }
+
+    @Autowired
+    private TransactionsService transactionsService;
 
     @Autowired
     private TransactionsRepository transactionsRepository;
@@ -207,5 +228,31 @@ class TransactionsRepositoryTest {
         assertEquals(1, result.size());
         assertEquals(userA.getId(), result.get(0).userId());
         assertEquals(0, new BigDecimal("30.50").compareTo(result.get(0).total()));
+    }
+
+    @Test
+    void findAllTransactions_adminWithOwnTransactions_returnsOnlyOwnNeverOthers() {
+        userA.setRole(RoleUser.ADMIN);
+        userRepository.saveAndFlush(userA);
+        saveTransaction(accountA1, "a1", "-10.00", "Food", day(3, 1));
+        saveTransaction(accountB, "b1", "-20.00", "Food", day(3, 2));
+        TransactionsFilterDTO filter = new TransactionsFilterDTO(null, null, null, null, null, null, null, null);
+
+        Page<TransactionsResponseDTO> result =
+                transactionsService.findAllTransactions(PageRequest.of(0, 10), filter, userA);
+
+        assertEquals(1, result.getTotalElements());
+        assertEquals("a1", result.getContent().get(0).pluggyTransactionsId());
+    }
+
+    @Test
+    void findAllTransactions_accountIdOfOtherUser_returnsEmpty() {
+        saveTransaction(accountB, "b1", "-20.00", "Food", day(3, 2));
+        TransactionsFilterDTO filter = new TransactionsFilterDTO(accountB.getId(), null, null, null, null, null, null, null);
+
+        Page<TransactionsResponseDTO> result =
+                transactionsService.findAllTransactions(PageRequest.of(0, 10), filter, userA);
+
+        assertTrue(result.isEmpty());
     }
 }

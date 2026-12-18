@@ -1,6 +1,5 @@
 package com.example.financas.pluggy.service;
 
-import com.example.financas.auth.service.AuthService;
 import com.example.financas.exceptions.ForbiddenException;
 import com.example.financas.exceptions.NotFoundException;
 import com.example.financas.exceptions.dto.BadRequestException;
@@ -35,18 +34,16 @@ public class TransactionsService {
     private static final ZoneId SAO_PAULO = ZoneId.of("America/Sao_Paulo");
 
     private final TransactionsRepository transactionsRepository;
-    private final AuthService authService;
     private final Clock clock;
 
-    public TransactionsService (TransactionsRepository transactionsRepository, AuthService authService, Clock clock) {
+    public TransactionsService (TransactionsRepository transactionsRepository, Clock clock) {
         this.transactionsRepository = transactionsRepository;
-        this.authService = authService;
         this.clock = clock;
     }
 
     @Transactional(readOnly = true)
     public Page<TransactionsResponseDTO> findAllTransactions(Pageable pageable, TransactionsFilterDTO filter, User user){
-        UUID userId = this.authService.validateUserAndDefineUserId(filter.userId(), user);
+        UUID userId = user.getId();
 
         Specification<Transactions> spec = Specification
                 .where(TransactionSpec.hasUserId(userId))

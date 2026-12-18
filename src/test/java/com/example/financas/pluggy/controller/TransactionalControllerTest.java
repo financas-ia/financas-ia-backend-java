@@ -5,6 +5,7 @@ import com.example.financas.exceptions.RestExceptionHandle;
 import com.example.financas.exceptions.dto.BadRequestException;
 import com.example.financas.pluggy.domain.dto.TransactionalCategoryAmountDTO;
 import com.example.financas.pluggy.domain.dto.TransactionalCategoryAmountRequestDTO;
+import com.example.financas.pluggy.domain.dto.TransactionsFilterDTO;
 import com.example.financas.pluggy.domain.dto.TransactionsResponseDTO;
 import com.example.financas.pluggy.service.TransactionsService;
 import com.example.financas.user.domain.entity.User;
@@ -164,5 +165,16 @@ class TransactionalControllerTest {
                         .param("startDate", "2026-04-01T00:00:00Z")
                         .param("endDate", "2026-03-31T00:00:00Z"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void findAllTransactions_userIdParam_isIgnored() throws Exception {
+        when(transactionsService.findAllTransactions(any(), any(TransactionsFilterDTO.class), eq(user)))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(), org.springframework.data.domain.PageRequest.of(0, 10), 0));
+
+        mockMvc.perform(get("/transactional").param("userId", UUID.randomUUID().toString()))
+                .andExpect(status().isOk());
+
+        verify(transactionsService).findAllTransactions(any(), any(TransactionsFilterDTO.class), eq(user));
     }
 }

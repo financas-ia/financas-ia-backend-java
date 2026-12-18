@@ -1,6 +1,5 @@
 package com.example.financas.pluggy.service;
 
-import com.example.financas.auth.service.AuthService;
 import com.example.financas.pluggy.domain.dto.BudgetResponseDTO;
 import com.example.financas.pluggy.domain.dto.DefineBudgetDTO;
 import com.example.financas.pluggy.domain.entity.Budget;
@@ -61,9 +60,6 @@ class BudgetServiceTransactionTest {
             return Clock.fixed(Instant.parse("2026-03-15T12:00:00Z"), ZoneOffset.UTC);
         }
     }
-
-    @MockitoBean
-    private AuthService authService;
 
     @MockitoSpyBean
     private BudgetRepository budgetRepository;
@@ -144,7 +140,6 @@ class BudgetServiceTransactionTest {
     @Test
     void defineBudget_budgetInsertedBetweenFindAndSave_retryUpdatesExistingWithoutConflict() {
         User user = saveUser(1);
-        when(authService.validateUserAndDefineUserId(any(), any())).thenReturn(user.getId());
 
         AtomicInteger calls = new AtomicInteger();
         doAnswer(inv -> {
@@ -169,7 +164,7 @@ class BudgetServiceTransactionTest {
         }).when(budgetRepository).saveAndFlush(any(Budget.class));
 
         BudgetResponseDTO result = budgetService.defineBudget(
-                new DefineBudgetDTO(user.getId(), new BigDecimal("500.00")), user);
+                new DefineBudgetDTO(new BigDecimal("500.00")), user);
 
         assertEquals(0, new BigDecimal("500.00").compareTo(result.monthBudget()));
         List<Budget> all = budgetRepository.findAll();

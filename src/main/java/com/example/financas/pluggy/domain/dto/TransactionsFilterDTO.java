@@ -5,7 +5,6 @@ import java.time.OffsetDateTime;
 import java.util.UUID;
 
 public record TransactionsFilterDTO(
-        UUID userId,
         UUID accountId,
         String pluggyTransactionsId,
         String description,

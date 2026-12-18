@@ -1,6 +1,5 @@
 package com.example.financas.pluggy.service;
 
-import com.example.financas.auth.service.AuthService;
 import com.example.financas.exceptions.NotFoundException;
 import com.example.financas.pluggy.domain.dto.*;
 import com.example.financas.pluggy.domain.entity.Budget;
@@ -45,7 +44,6 @@ public class BudgetService {
     private final UserRepository userRepository;
     private final BudgetRepository budgetRepository;
     private final TransactionsRepository transactionsRepository;
-    private final AuthService authService;
     private final Clock clock;
     private final TransactionTemplate transactionTemplate;
     private final int tamanhoLote;
@@ -54,14 +52,12 @@ public class BudgetService {
             UserRepository userRepository,
             BudgetRepository budgetRepository,
             TransactionsRepository transactionsRepository,
-            AuthService authService,
             Clock clock,
             PlatformTransactionManager transactionManager,
             @Value("${financas.budget.batch-size:500}") int tamanhoLote){
         this.userRepository = userRepository;
         this.budgetRepository = budgetRepository;
         this.transactionsRepository = transactionsRepository;
-        this.authService = authService;
         this.clock = clock;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.tamanhoLote = tamanhoLote;
@@ -186,7 +182,7 @@ public class BudgetService {
     }
 
     public BudgetResponseDTO defineBudget(DefineBudgetDTO data, User user) {
-        UUID userId = this.authService.validateUserAndDefineUserId(data.id(), user);
+        UUID userId = user.getId();
 
         try {
             return this.transactionTemplate.execute(status -> this.defineBudgetInTransaction(userId, data));
@@ -221,7 +217,7 @@ public class BudgetService {
 
     @Transactional(readOnly = true)
     public Page<BudgetResponseDTO> findBudgets(BudgetFilterDTO data, User currentUser, Pageable pageable) {
-        UUID userId = this.authService.validateUserAndDefineUserId(data.userId(), currentUser);
+        UUID userId = currentUser.getId();
 
         Specification<Budget> spec = Specification
                 .where(BudgetSpec.hasUserId(userId))

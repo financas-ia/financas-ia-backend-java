@@ -1,6 +1,5 @@
 package com.example.financas.pluggy.service;
 
-import com.example.financas.auth.service.AuthService;
 import com.example.financas.exceptions.NotFoundException;
 import com.example.financas.pluggy.domain.dto.BudgetFilterDTO;
 import com.example.financas.pluggy.domain.dto.BudgetResponseDTO;
@@ -61,9 +60,6 @@ public class BudgetServiceTest {
     private BudgetRepository budgetRepository;
 
     @Mock
-    private AuthService authService;
-
-    @Mock
     private PlatformTransactionManager transactionManager;
 
     @Captor
@@ -79,7 +75,7 @@ public class BudgetServiceTest {
     private BudgetService serviceAt(String instant) {
         Clock clock = Clock.fixed(Instant.parse(instant), ZoneOffset.UTC);
         return new BudgetService(userRepository, budgetRepository, transactionsRepository,
-                authService, clock, transactionManager, 500);
+                clock, transactionManager, 500);
     }
 
     private User userWithId(UUID id) {
@@ -284,9 +280,8 @@ public class BudgetServiceTest {
     void defineBudget_existingBudget_setsMonthBudget() {
         UUID userId = UUID.randomUUID();
         User user = userWithId(userId);
-        DefineBudgetDTO defineBudget = new DefineBudgetDTO(userId, new BigDecimal("500.00"));
+        DefineBudgetDTO defineBudget = new DefineBudgetDTO(new BigDecimal("500.00"));
         Budget budget = budgetOfUser(user, "03/2026");
-        when(authService.validateUserAndDefineUserId(eq(userId), eq(user))).thenReturn(userId);
         when(budgetRepository.findBudgetByUserAndMonthYear(userId, "03/2026")).thenReturn(Optional.of(budget));
         when(budgetRepository.saveAndFlush(budget)).thenReturn(budget);
 
@@ -299,8 +294,7 @@ public class BudgetServiceTest {
     void defineBudget_withoutBudget_createsOnDemand() {
         UUID userId = UUID.randomUUID();
         User user = userWithId(userId);
-        DefineBudgetDTO defineBudget = new DefineBudgetDTO(userId, new BigDecimal("500.00"));
-        when(authService.validateUserAndDefineUserId(eq(userId), eq(user))).thenReturn(userId);
+        DefineBudgetDTO defineBudget = new DefineBudgetDTO(new BigDecimal("500.00"));
         when(budgetRepository.findBudgetByUserAndMonthYear(userId, "03/2026")).thenReturn(Optional.empty());
         when(userRepository.findById(userId)).thenReturn(Optional.of(user));
         when(budgetRepository.saveAndFlush(any(Budget.class))).thenAnswer(i -> i.getArgument(0));
@@ -316,9 +310,8 @@ public class BudgetServiceTest {
     void defineBudget_raceOnCreate_retriesOnceAndUpdatesExisting() {
         UUID userId = UUID.randomUUID();
         User user = userWithId(userId);
-        DefineBudgetDTO defineBudget = new DefineBudgetDTO(userId, new BigDecimal("500.00"));
+        DefineBudgetDTO defineBudget = new DefineBudgetDTO(new BigDecimal("500.00"));
         Budget created = budgetOfUser(user, "03/2026");
-        when(authService.validateUserAndDefineUserId(eq(userId), eq(user))).thenReturn(userId);
         when(budgetRepository.findBudgetByUserAndMonthYear(userId, "03/2026"))
                 .thenReturn(Optional.empty(), Optional.of(created));
         when(userRepository.findById(userId)).thenReturn(Optional.of(user));
@@ -336,8 +329,7 @@ public class BudgetServiceTest {
     void defineBudget_raceKeepsFailing_propagatesException() {
         UUID userId = UUID.randomUUID();
         User user = userWithId(userId);
-        DefineBudgetDTO defineBudget = new DefineBudgetDTO(userId, new BigDecimal("500.00"));
-        when(authService.validateUserAndDefineUserId(eq(userId), eq(user))).thenReturn(userId);
+        DefineBudgetDTO defineBudget = new DefineBudgetDTO(new BigDecimal("500.00"));
         when(budgetRepository.findBudgetByUserAndMonthYear(userId, "03/2026")).thenReturn(Optional.empty());
         when(userRepository.findById(userId)).thenReturn(Optional.of(user));
         when(budgetRepository.saveAndFlush(any(Budget.class))).thenThrow(new DataIntegrityViolationException("duplicate"));
@@ -350,8 +342,7 @@ public class BudgetServiceTest {
     void defineBudget_userMissing_throwsNotFound() {
         UUID userId = UUID.randomUUID();
         User user = userWithId(userId);
-        DefineBudgetDTO defineBudget = new DefineBudgetDTO(userId, new BigDecimal("500.00"));
-        when(authService.validateUserAndDefineUserId(eq(userId), eq(user))).thenReturn(userId);
+        DefineBudgetDTO defineBudget = new DefineBudgetDTO(new BigDecimal("500.00"));
         when(budgetRepository.findBudgetByUserAndMonthYear(userId, "03/2026")).thenReturn(Optional.empty());
         when(userRepository.findById(userId)).thenReturn(Optional.empty());
 
@@ -365,7 +356,6 @@ public class BudgetServiceTest {
         currentUser.setId(userId);
 
         BudgetFilterDTO filterDTO = new BudgetFilterDTO(
-                userId,
                 new BigDecimal("100.00"),
                 new BigDecimal("1000.00"),
                 null, null, null, null,
@@ -380,9 +370,6 @@ public class BudgetServiceTest {
 
         Page<Budget> pageMock = new PageImpl<>(List.of(budgetMock), pageable, 1);
 
-        when(authService.validateUserAndDefineUserId(eq(filterDTO.userId()), eq(currentUser)))
-                .thenReturn(userId);
-
         when(budgetRepository.findAll(any(Specification.class), eq(pageable)))
                 .thenReturn(pageMock);
 
@@ -396,7 +383,6 @@ public class BudgetServiceTest {
         assertEquals(budgetMock.getMonthBudget(), dto.monthBudget());
         assertEquals("08/2026", dto.monthYear());
 
-        verify(authService, times(1)).validateUserAndDefineUserId(eq(filterDTO.userId()), eq(currentUser));
         verify(budgetRepository, times(1)).findAll(any(Specification.class), eq(pageable));
     }
 
@@ -407,7 +393,6 @@ public class BudgetServiceTest {
         currentUser.setId(userId);
 
         BudgetFilterDTO filterDTO = new BudgetFilterDTO(
-                userId,
                 new BigDecimal("100.00"),
                 new BigDecimal("1000.00"),
                 null, null, null, null,
@@ -417,9 +402,6 @@ public class BudgetServiceTest {
         Pageable pageable = PageRequest.of(0, 10);
 
         Page<Budget> pageMock = new PageImpl<>(List.of(), pageable, 0);
-
-        when(authService.validateUserAndDefineUserId(eq(filterDTO.userId()), eq(currentUser)))
-                .thenReturn(userId);
 
         when(budgetRepository.findAll(any(Specification.class), eq(pageable)))
                 .thenReturn(pageMock);
