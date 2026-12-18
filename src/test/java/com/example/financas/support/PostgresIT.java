@@ -63,7 +63,8 @@ public abstract class PostgresIT {
         registry.add("spring.datasource.url", () -> postgres.getJdbcUrl());
         registry.add("spring.datasource.username", () -> APP_ROLE);
         registry.add("spring.datasource.password", () -> APP_PASS);
-        registry.add("spring.flyway.url", () -> postgres.getJdbcUrl());
+        // Timeouts folgados (segundos) para a conexao do dono: o Docker Desktop as vezes demora a responder.
+        registry.add("spring.flyway.url", () -> postgres.getJdbcUrl() + "&connectTimeout=60&socketTimeout=120");
         registry.add("spring.flyway.user", () -> OWNER_USER);
         registry.add("spring.flyway.password", () -> OWNER_PASS);
     }

@@ -2,12 +2,9 @@ package com.example.financas.db;
 
 import com.example.financas.support.PostgresIT;
 import org.flywaydb.core.Flyway;
-import org.flywaydb.core.api.output.MigrateResult;
-import org.springframework.boot.flyway.autoconfigure.FlywayMigrationStrategy;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
-import java.util.concurrent.atomic.AtomicReference;
+import com.example.financas.config.db.DbContextConfig;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Import;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
@@ -32,22 +29,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         "spring.jpa.hibernate.ddl-auto=validate",
         "spring.flyway.enabled=true",
         "spring.flyway.locations=classpath:db/migration",
-        "spring.flyway.clean-disabled=true"
+        "spring.flyway.clean-disabled=true",
+        "spring.datasource.hikari.maximum-pool-size=1"
 })
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ImportAutoConfiguration(FlywayAutoConfiguration.class)
+@Import(DbContextConfig.class)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class SchemaMigrationIT extends PostgresIT {
-
-    private static final AtomicReference<MigrateResult> MIGRATE_RESULT = new AtomicReference<>();
-
-    @TestConfiguration
-    static class MigrateRecorder {
-        @Bean
-        FlywayMigrationStrategy flywayMigrationStrategy() {
-            return flyway -> MIGRATE_RESULT.set(flyway.migrate());
-        }
-    }
 
     private static final List<String> TABLES = List.of(
             "users", "refresh_tokens", "password_recovery", "two_factor_codes",
@@ -65,10 +54,16 @@ class SchemaMigrationIT extends PostgresIT {
     @Test
     void contexto_comMigrationsEValidate_sobeSemDivergenciaComAsEntidades() {
         // Se chegou aqui, o Hibernate validou o schema criado pelo Flyway.
-        // O resultado vem do migrate() feito no boot (nenhuma conexao nova do dono; o app nao le o historico).
-        assertThat(MIGRATE_RESULT.get()).isNotNull();
-        assertThat(MIGRATE_RESULT.get().migrationsExecuted).isEqualTo(2);
-        assertThat(MIGRATE_RESULT.get().targetSchemaVersion).isEqualTo("2");
+        // Se chegou aqui, o Hibernate validou o schema criado pelo Flyway. O container e compartilhado
+        // entre os ITs, entao a versao final e provada pelos objetos da V3, vistos pela conexao do app.
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
+                        + "WHERE n.nspname = 'app' AND p.proname IN ('current_user_id', 'is_admin')", Integer.class))
+                .isEqualTo(2);
+        assertThat(jdbc.queryForObject(
+                "SELECT has_function_privilege('financas_app', 'app.current_user_id()', 'EXECUTE')", Boolean.class)).isTrue();
+        assertThat(jdbc.queryForObject(
+                "SELECT has_function_privilege('financas_app', 'app.is_admin()', 'EXECUTE')", Boolean.class)).isTrue();
     }
 
     @Test
