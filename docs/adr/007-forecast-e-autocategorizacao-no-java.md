@@ -43,6 +43,7 @@ A autocategorização (RF-06) e o forecasting (RF-07) serão implementados no pr
 - A autocategorização depende de um modelo de categorias nativo (ADR-006) ainda não implementado; até lá, a sugestão só pode operar sobre o campo textual `category` existente, e o forecast por categoria fica fora do escopo inicial.
 
 ## Relação com outras ADRs
+- **ADR-010:** as tabelas do forecast/budget estão sob RLS; os jobs que calculam previsões rodam em contexto de sistema e a leitura pelo usuário segue o RLS.
 - **ADR-003:** substituída parcialmente por esta ADR nos itens RF-06 e RF-07 (decisões 2 e 3 da ADR-003, relativas ao microsserviço Python). A decisão 1 (chatbot RF-09 no back-end Java via Spring AI) permanece válida. Quando esta ADR for aceita, o status da ADR-003 deve passar a: "Aceito, parcialmente substituído pela ADR-007 nos itens RF-06 (autocategorização) e RF-07 (forecast): as decisões 2 e 3 deste ADR (microsserviço Python) deixam de valer. A decisão 1 (chatbot RF-09 no back-end Java via Spring AI) permanece vigente."
 - **ADR-006:** define as categorias nativas (padrão do sistema e customizadas por usuário) que restringem a saída da autocategorização e viabilizam o forecast por categoria.
 - **ADR-001:** a decisão reforça a adoção de Java/Spring Boot como back-end principal e a familiaridade da equipe com o ecossistema Spring.
