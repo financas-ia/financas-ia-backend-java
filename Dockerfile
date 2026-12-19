@@ -21,7 +21,7 @@ RUN --mount=type=secret,id=github_actor \
     trap 'rm -f "$settings"' EXIT; \
     printf '<settings><servers><server><id>github</id><username>%s</username><password>%s</password></server></servers></settings>' \
       "$(cat /run/secrets/github_actor)" "$(cat /run/secrets/github_token)" > "$settings"; \
-    ./mvnw -B -s "$settings" clean package -DskipTests
+    sh ./mvnw -B -s "$settings" clean package -DskipTests
 
 FROM eclipse-temurin:21-jre-alpine
 

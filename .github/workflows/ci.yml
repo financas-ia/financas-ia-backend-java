@@ -1,9 +1,20 @@
 name: Pipeline-financas-ia-backend-java
 
 on:
+  push:
+    branches:
+      - main
   pull_request:
     branches:
       - main
+
+permissions:
+  contents: read
+
+# Em PR, um run novo no mesmo ref cancela o anterior; na main todos os runs vao ate o fim.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -18,6 +29,7 @@ jobs:
 
       # Migration ja mergeada em main e imutavel (ADR-010): o PR so pode adicionar arquivos novos.
       - name: Check migrations are immutable
+        if: github.event_name == 'pull_request'
         run: |
           set -euo pipefail
           git fetch origin main
@@ -53,4 +65,81 @@ jobs:
           CI: "true"
           GH_PACKAGES_USER: ${{ github.actor }}
           GH_PACKAGES_TOKEN: ${{ secrets.GH_PACKAGES_TOKEN }}
-        run: ./mvnw clean verify -e
+        run: ./mvnw clean verify -e -Pcoverage
+
+      # Relatorio de cobertura (JaCoCo), sem limite minimo.
+      - name: Coverage summary
+        if: always()
+        run: |
+          report=target/site/jacoco/jacoco.csv
+          if [ -f "$report" ]; then
+            python3 - "$report" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import csv, sys
+          mi = ci = ml = cl = 0
+          for r in csv.DictReader(open(sys.argv[1])):
+              mi += int(r["INSTRUCTION_MISSED"]); ci += int(r["INSTRUCTION_COVERED"])
+              ml += int(r["LINE_MISSED"]); cl += int(r["LINE_COVERED"])
+          pct = lambda c, m: 100.0 * c / (c + m) if c + m else 0.0
+          print("### Cobertura (JaCoCo)")
+          print(f"- Linhas: {pct(cl, ml):.1f}% ({cl} de {cl + ml})")
+          print(f"- Instrucoes: {pct(ci, mi):.1f}%")
+          PY
+          else
+            echo "Relatorio JaCoCo nao encontrado." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload JaCoCo report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-report
+          path: target/site/jacoco
+          if-no-files-found: warn
+
+  compose-config:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # Env-file gerado das chaves de .env.example (valores ficticios): so valida a sintaxe do compose.
+      - name: Validate docker compose config
+        run: |
+          set -euo pipefail
+          grep -E '^[A-Za-z_][A-Za-z0-9_]*=' .env.example | sed -E 's/^([^=]+)=.*/\1=ci-placeholder/' > "$RUNNER_TEMP/ci.env"
+          docker compose --env-file "$RUNNER_TEMP/ci.env" config -q
+
+  docker-image:
+    runs-on: ubuntu-latest
+    # PRs de fork e do Dependabot nao recebem segredos: o build da imagem exige o token do GitHub Packages.
+    if: >-
+      github.actor != 'dependabot[bot]' &&
+      (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # Sem push. Os secrets do BuildKit (ids github_actor e github_token do Dockerfile) vem dos segredos ja existentes.
+      - name: Build image (BuildKit secrets)
+        env:
+          GITHUB_ACTOR_SECRET: ${{ github.actor }}
+          GITHUB_TOKEN_SECRET: ${{ secrets.GH_PACKAGES_TOKEN }}
+        run: |
+          docker buildx build --load -t financas-api:ci \
+            --secret id=github_actor,env=GITHUB_ACTOR_SECRET \
+            --secret id=github_token,env=GITHUB_TOKEN_SECRET .
+
+      - name: Check image history has no token
+        env:
+          GITHUB_TOKEN_SECRET: ${{ secrets.GH_PACKAGES_TOKEN }}
+        run: |
+          history="$(docker history --no-trunc financas-api:ci)"
+          if printf '%s' "$history" | grep -qi 'GITHUB_TOKEN'; then
+            echo "docker history contem GITHUB_TOKEN"; exit 1
+          fi
+          if [ -n "$GITHUB_TOKEN_SECRET" ] && printf '%s' "$history" | grep -qF -- "$GITHUB_TOKEN_SECRET"; then
+            echo "docker history contem o valor do token"; exit 1
+          fi
