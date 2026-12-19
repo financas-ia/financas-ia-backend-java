@@ -24,5 +24,6 @@ O refresh token era o JWT em claro numa coluna `varchar(255)` (e-mails longos es
 ## Consequências
 - Vazamento do banco não expõe refresh tokens utilizáveis.
 - O reuso detectado derruba só a sessão comprometida; as demais continuam.
+- Decisão consciente: um refresh duplicado de um cliente legítimo (duplo clique, retry de rede) cai no caminho de reuso e desloga aquele dispositivo. Preferimos segurança a tolerância; o front deve serializar as chamadas de refresh.
 - Atrás de proxy reverso o IP vem de `getRemoteAddr()`; sem `forward-headers-strategy` correto todos parecem o mesmo IP.
 - Alternativa descartada: JWT sem estado e sem tabela (não permite logout nem detecção de reuso).
