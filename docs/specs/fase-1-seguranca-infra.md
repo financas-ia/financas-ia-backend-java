@@ -107,7 +107,8 @@ Hoje na main: V1, V2, V3. `out-of-order=false` (`application.properties:17`): n�
 | **V5, V6** | A2 (bloco I, onda 2) | V5 = `rls_financial_tables`, V6 = `rls_users_and_auth_tables` (a spec do RLS já foi atualizada); V6 também revoga o `INSERT` provisório em `users` |
 | **V7** | B4 (#51, onda 3) | `refresh_tokens`: `token_hash`, `family_id`, `expires_at`, `revoked_at`, `last_used_at`, `user_agent`; remove `token` e `valid`; índices; apaga as linhas existentes. Sem tabela nova |
 | V8 | reserva da A (ajustes pós-`EXPLAIN`) | |
-| V9 em diante | Fase 2 | |
+| **Próximo livre** | Bloco normalização de e-mail e CPF (`docs/specs/normalizacao-email-cpf.md`), **depois de B3 e do bloco I** | Normaliza `users.email` e `users.cpf`, verifica duplicatas e DV (falha se houver) e cria CHECKs. Sem tabela nova. Número definido no merge, provavelmente após V7/V8 |
+| Seguintes | Fase 2 | |
 
 **Regra geral:** quem mergear primeiro fica com o número menor. Se a ordem de merge mudar, o dev renumera a migration ainda não mergeada antes do merge. Isso é permitido porque ela ainda não está na main (a imutabilidade vale só para o que já foi mergeado). Em PR aberto com migration renumerada, rodar `./mvnw clean verify` de novo. O comentário da V3 que cita "V4/V5" é de arquivo mergeado e não é editado.
 
@@ -322,6 +323,7 @@ P = pequeno, M = médio, G = grande (relativo). Três devs; as ondas indicam a o
 | 2 | A1 J-b (M); A2 (I, G, **V5, V6**) | B3 (#49, P/M, depois de J-a e C1.1) | C2.1 (#56, P); C2.2 (#55, P) | V5, V6 (A2) |
 | 3 | A3 (K, P) | B4 (#51, G, **V7**, depois de A2) | C2.3 (#57, M); C1.3 (#52, M); C1.4 (#59, M, depois de A2) | V7 (B4) |
 | 4 | #95 (opcional) | B5 (#60b, P) | consolidação de `CLAUDE.md` | |
+| Depois da onda 2 | bloco normalização de e-mail e CPF (`docs/specs/normalizacao-email-cpf.md`), depois de B3 e do bloco I | | | próximo livre no merge |
 
 Caminho crítico: A1 -> A2 -> B4 -> B5. B1 precisa mergear antes de A2 (V4 < V5); se A2 ficar pronta antes, vale a regra geral de renumeração.
 

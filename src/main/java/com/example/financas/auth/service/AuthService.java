@@ -8,6 +8,7 @@ import com.example.financas.config.db.SystemContext;
 import com.example.financas.config.jwt.AcessTokenJwt;
 import com.example.financas.config.jwt.PreAuthTokenJwt;
 import com.example.financas.shared.exception.ForbiddenException;
+import com.example.financas.shared.normalization.IdentityNormalizer;
 import com.example.financas.shared.exception.NotFoundException;
 import com.example.financas.shared.exception.dto.BadRequestException;
 import com.example.financas.user.domain.entity.User;
@@ -69,7 +70,7 @@ public class AuthService {
     @SuppressWarnings("unchecked")
     public <T> T login(LoginDTO data) {
         // authenticate carrega o usuario via AuthorizationService (contexto de sistema proprio, sem transacao ativa).
-        var usernamePassword = new UsernamePasswordAuthenticationToken(data.email(), data.password());
+        var usernamePassword = new UsernamePasswordAuthenticationToken(IdentityNormalizer.normalizeEmail(data.email()), data.password());
         var auth = this.authenticationManager.authenticate(usernamePassword);
 
         User user = (User) auth.getPrincipal();
@@ -117,10 +118,11 @@ public class AuthService {
 
     public LoginResponseDTO refreshToken(String refreshToken) {
         return inSystemTransaction("auth:refresh", () -> {
-            String email = this.refreshTokenService.validateRefreshToken(refreshToken);
-            if (email == null) {
+            String subject = this.refreshTokenService.validateRefreshToken(refreshToken);
+            if (subject == null) {
                 throw new BadRequestException("Invalid Token");
             }
+            String email = IdentityNormalizer.normalizeEmail(subject);
 
             Optional<User> auxUser = this.userRepository.findByEmail(email);
 
@@ -138,7 +140,8 @@ public class AuthService {
         });
     }
 
-    public void forgorPassword(String email) {
+    public void forgorPassword(String rawEmail) {
+        String email = IdentityNormalizer.normalizeEmail(rawEmail);
         PendingRecovery pending = inSystemTransaction("auth:forgot-password", () -> {
             Optional<User> user = this.userRepository.findByEmail(email);
             if (user.isEmpty()) {

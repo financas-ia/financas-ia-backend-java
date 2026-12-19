@@ -155,7 +155,7 @@ class RlsIsolationIT extends PostgresIT {
         asSystem(() -> {
             jdbc.update("INSERT INTO users (id, email, cpf, name, password, date_of_birth, phone_number, role, two_factor_enabled, created_at) "
                     + "VALUES (?, ?, ?, 'Nome', 'hash', '1990-01-01', '11999999999', ?, false, now())",
-                    user, suffix + "@teste.com", suffix.substring(0, 11), role.name());
+                    user, suffix + "@teste.com", cpfDigits(suffix), role.name());
             jdbc.update("INSERT INTO tb_items (id, pluggy_item_id, status, institution_name, institution_image_url, users_id) "
                     + "VALUES (?, ?, 'UPDATED', 'Banco', 'http://img', ?)", item, "pl-" + suffix, user);
             jdbc.update("INSERT INTO account (id, pluggy_account_id, type, subtype, number, balance, currency_code, name, item_id, created_at, updated_at) "
@@ -364,7 +364,7 @@ class RlsIsolationIT extends PostgresIT {
         String s = novo.toString().replace("-", "");
         assertThat(asSystem(() -> jdbc.update(
                 "INSERT INTO users (id, email, cpf, name, password, date_of_birth, phone_number, role, two_factor_enabled, created_at) "
-                        + "VALUES (?, ?, ?, 'n', 'p', '1990-01-01', '1', 'USER', false, now())", novo, s + "@t.com", s.substring(0, 11)))).isEqualTo(1);
+                        + "VALUES (?, ?, ?, 'n', 'p', '1990-01-01', '1', 'USER', false, now())", novo, s + "@t.com", cpfDigits(s)))).isEqualTo(1);
     }
 
     @Test
@@ -421,5 +421,14 @@ class RlsIsolationIT extends PostgresIT {
                         + "VALUES (?, 'LOGIN_IP', ?, 1, now(), now())", id, id.toString().replace("-", "") + "00000000000000000000000000000000")))).isEqualTo(1);
         assertThat(SystemContext.run("auth:rate-limit", () -> inTx(() -> jdbc.queryForObject(
                 "SELECT count(*) FROM auth_attempts WHERE id = ?", Integer.class, id)))).isEqualTo(1);
+    }
+
+    /** 11 digitos derivados do sufixo hexadecimal (a V7 exige CPF so com digitos; DV e validado na aplicacao). */
+    private static String cpfDigits(String hex) {
+        StringBuilder sb = new StringBuilder(11);
+        for (int i = 0; i < 11; i++) {
+            sb.append(Character.digit(hex.charAt(i), 16) % 10);
+        }
+        return sb.toString();
     }
 }

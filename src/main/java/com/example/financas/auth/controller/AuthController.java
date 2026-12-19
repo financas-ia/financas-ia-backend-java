@@ -37,7 +37,7 @@ public class AuthController {
     @PostMapping("/login")
     @Operation(summary = "Rota para login de usuarios",
             description = "Recebe o dto de login e realiza o login no sistema. " +
-                    "Retorna o acessToken curto e o RefreshToken.")
+                    "Retorna o acessToken curto e o RefreshToken. O e-mail e case-insensitive e ignora espacos nas pontas.")
     @ApiResponse(responseCode = "200", description = "Login Realizado com sucesso")
     @ApiResponse(responseCode = "401", description = "Usuario não encontrado")
     @ApiResponse(responseCode = "403", description = "Acesso negado")

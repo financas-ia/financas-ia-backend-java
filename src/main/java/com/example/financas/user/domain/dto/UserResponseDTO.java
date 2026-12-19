@@ -1,5 +1,6 @@
 package com.example.financas.user.domain.dto;
 
+import com.example.financas.shared.normalization.IdentityNormalizer;
 import com.example.financas.user.domain.entity.User;
 
 import java.time.LocalDate;
@@ -20,7 +21,7 @@ public record UserResponseDTO(
                 user.getEmail(),
                 user.getName(),
                 user.getRole().name(),
-                user.getCpf(),
+                IdentityNormalizer.maskCpf(user.getCpf()),
                 user.getPhoneNumber(),
                 user.getDateOfBirth()
         );

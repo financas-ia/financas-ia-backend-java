@@ -1,5 +1,6 @@
 package com.example.financas.auth.security;
 
+import com.example.financas.shared.normalization.IdentityNormalizer;
 import com.example.financas.config.db.SystemContext;
 import com.example.financas.shared.exception.TooManyRequestsException;
 import com.github.f4b6a3.uuid.UuidCreator;
@@ -16,7 +17,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Locale;
 import java.util.UUID;
 
 /**
@@ -166,7 +166,8 @@ public class AuthAttemptService {
     }
 
     private static String normalize(String email) {
-        return email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
+        String normalized = IdentityNormalizer.normalizeEmail(email);
+        return normalized == null ? "" : normalized;
     }
 
     static String hash(String value) {

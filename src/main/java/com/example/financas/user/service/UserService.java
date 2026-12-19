@@ -4,6 +4,8 @@ import com.example.financas.auth.service.AuthService;
 import com.example.financas.config.db.SystemContext;
 import com.example.financas.shared.exception.ConflictException;
 import com.example.financas.shared.exception.NotFoundException;
+import com.example.financas.shared.exception.dto.BadRequestException;
+import com.example.financas.shared.normalization.IdentityNormalizer;
 import com.example.financas.pluggy.service.BudgetService;
 import com.example.financas.user.domain.dto.CreateUserDTO;
 import com.example.financas.user.domain.dto.UpdateUserDTO;
@@ -46,7 +48,14 @@ public class UserService {
      * Cadastro publico (sem usuario logado): unicidade, insert e budget do mes rodam em contexto de sistema
      * (ADR-010), com a transacao aberta dentro do bloco. Corrida entre dois cadastros iguais vira 409 pela constraint.
      */
-    public UserResponseDTO createUser(CreateUserDTO createUserDTO) {
+    public UserResponseDTO createUser(CreateUserDTO input) {
+        String cpf = IdentityNormalizer.normalizeCpf(input.cpf());
+        String email = IdentityNormalizer.normalizeEmail(input.email());
+        if (!IdentityNormalizer.isValidCpf(cpf)) {
+            throw new BadRequestException("CPF invalido");
+        }
+        CreateUserDTO createUserDTO = new CreateUserDTO(email, cpf, input.name(), input.password(),
+                input.dateOfBirth(), input.phoneNumber());
         try {
             return SystemContext.run("auth:signup", () -> transactionTemplate.execute(status -> {
                 if (this.userRepository.existsByCpf(createUserDTO.cpf())) {
@@ -87,7 +96,9 @@ public class UserService {
     }
 
     @Transactional(readOnly = true)
-    public Page<UserResponseDTO> findAllUsers(Pageable pageable, UserFilterDTO filter) {
+    public Page<UserResponseDTO> findAllUsers(Pageable pageable, UserFilterDTO rawFilter) {
+        UserFilterDTO filter = new UserFilterDTO(rawFilter.userId(), rawFilter.email(), rawFilter.cpf(), rawFilter.name(),
+                rawFilter.minDateOfBirth(), rawFilter.maxDateOfBirth(), rawFilter.role());
         Specification<User> spec = Specification
                 .where(UserSpec.hasUserId(filter.userId()))
                 .and(UserSpec.hasEmail(filter.email()))
@@ -99,7 +110,9 @@ public class UserService {
         return users.map(UserResponseDTO::new);
     }
 
-    public UserResponseDTO updateUser(UUID id, UpdateUserDTO data, User authenticatedUser) {
+    public UserResponseDTO updateUser(UUID id, UpdateUserDTO input, User authenticatedUser) {
+        UpdateUserDTO data = new UpdateUserDTO(IdentityNormalizer.normalizeEmail(input.email()), input.name(),
+                input.dateOfBirth(), input.phoneNumber());
         this.authService.validateUser(id, authenticatedUser);
 
         // O RLS esconde linhas de outros usuarios: a unicidade do e-mail so e visivel em contexto de sistema.

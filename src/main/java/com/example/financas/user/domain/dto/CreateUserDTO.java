@@ -1,12 +1,14 @@
 package com.example.financas.user.domain.dto;
 
 import java.time.LocalDate;
+import com.example.financas.shared.normalization.IdentityNormalizer;
 import jakarta.validation.constraints.*;
 import org.hibernate.validator.constraints.br.CPF;
 
 public record CreateUserDTO (
         @NotBlank(message = "Email não pode ser nulo ou vazio")
         @Email(message = "Email inválido")
+        @Size(max = 254, message = "Email deve ter no máximo 254 caracteres")
         String email,
 
         @NotBlank(message = "CPF não pode ser nulo ou vazio")
@@ -29,4 +31,8 @@ public record CreateUserDTO (
         @NotBlank(message = "Telefone não pode ser nulo ou vazio")
         String phoneNumber
 ) {
+    public CreateUserDTO {
+        email = IdentityNormalizer.normalizeEmail(email);
+        cpf = IdentityNormalizer.normalizeCpf(cpf);
+    }
 }

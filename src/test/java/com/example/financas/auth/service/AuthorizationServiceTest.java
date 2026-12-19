@@ -57,4 +57,12 @@ class AuthorizationServiceTest {
                 () -> provider.authenticate(new UsernamePasswordAuthenticationToken("a@x.com", "wrong")));
         assertEquals(unknown.getMessage(), wrong.getMessage());
     }
+
+    @Test
+    void loadUserByUsername_oldSubjectWithUppercase_normalizesBeforeLookup() {
+        User user = new User();
+        user.setEmail("ana@x.com");
+        when(userRepository.findByEmail("ana@x.com")).thenReturn(Optional.of(user));
+        assertSame(user, authorizationService.loadUserByUsername(" Ana@X.com"));
+    }
 }
