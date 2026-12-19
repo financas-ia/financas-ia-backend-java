@@ -237,6 +237,36 @@ class AuthServiceTest {
         verify(user).setPassword("hashedPassword");
         verify(userRepository).save(user);
         verify(passwordRecoveryService).completeRecovery(passwordRecovery);
+        verify(refreshTokenService).invalidRefreshToken(user);
+        verify(passwordRecoveryService).invalidAllTokens(user);
+    }
+
+    @Test
+    void resetPassword_invalidToken_revokesNothing() {
+        when(passwordRecoveryService.validateAndGetToken("bad")).thenThrow(new NotFoundException("x"));
+
+        assertThrows(NotFoundException.class, () -> authService.resetPassword("bad", "newPassword123"));
+
+        verifyNoInteractions(refreshTokenService);
+        verify(passwordRecoveryService, never()).invalidAllTokens(any());
+    }
+
+    @Test
+    void login_twoFactorEmailFails_invalidatesCodeAndPropagates() {
+        LoginDTO loginDTO = new LoginDTO("test@example.com", "password");
+        User user = mock(User.class);
+        when(user.getEmail()).thenReturn("test@example.com");
+        when(user.isTwoFactorEnabled()).thenReturn(true);
+        when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
+                .thenReturn(new UsernamePasswordAuthenticationToken(user, null));
+        when(twoFactorCodeService.genareteTwoFactorCode()).thenReturn("123456");
+        doThrow(new RuntimeException("smtp down")).when(twoFactorCodeService)
+                .sendTwoFactorCode("test@example.com", "123456");
+
+        assertThrows(RuntimeException.class, () -> authService.login(loginDTO));
+
+        verify(twoFactorCodeService).invalidateCodes(user);
+        verifyNoInteractions(preAuthTokenJwt);
     }
 
     @Test

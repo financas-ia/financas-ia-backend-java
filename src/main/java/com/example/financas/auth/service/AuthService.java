@@ -90,7 +90,16 @@ public class AuthService {
             twoFactorCodeService.SaveTwoFactorCode(user, code);
             return null;
         });
-        twoFactorCodeService.sendTwoFactorCode(user.getEmail(), code);
+        try {
+            twoFactorCodeService.sendTwoFactorCode(user.getEmail(), code);
+        } catch (RuntimeException e) {
+            // O codigo ja foi commitado: se o e-mail nao saiu, ele nao pode continuar valido.
+            inSystemTransaction("auth:login", () -> {
+                twoFactorCodeService.invalidateCodes(user);
+                return null;
+            });
+            throw e;
+        }
         var twoFactorToken = preAuthTokenJwt.generatePreAuthToken(user.getEmail());
         return (T) new TwoFactorDTO(twoFactorToken);
     }
@@ -160,6 +169,9 @@ public class AuthService {
             String hashPassword = this.bCryptPasswordEncoder.encode(newPassword);
             user.setPassword(hashPassword);
             userRepository.save(user);
+            // Mesma transacao: senha nova, todos os refresh tokens revogados e demais tokens de recuperacao invalidos.
+            this.refreshTokenService.invalidRefreshToken(user);
+            this.passwordRecoveryService.invalidAllTokens(user);
             this.passwordRecoveryService.completeRecovery(passwordRecovery);
             return null;
         });
