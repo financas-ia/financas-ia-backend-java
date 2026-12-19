@@ -1,0 +1,146 @@
+package com.example.financas.pluggy.repository;
+
+import com.example.financas.config.db.UserContext;
+import com.example.financas.pluggy.PluggyPostgresBase;
+import com.example.financas.pluggy.domain.dto.CreateBudgetDTO;
+import com.example.financas.pluggy.domain.dto.TransactionalCategoryAmountDTO;
+import com.example.financas.pluggy.domain.dto.UserExpenseDTO;
+import com.example.financas.user.domain.entity.User;
+import com.example.financas.user.repository.UserRepository;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * Consultas de {@link TransactionsRepository} que dependem da semantica do PostgreSQL
+ * (timestamptz, numeric(38,2), fuso America/Sao_Paulo), com RLS ligado e pool como financas_app.
+ */
+class TransactionsRepositoryIT extends PluggyPostgresBase {
+
+    @Autowired
+    private TransactionsRepository transactionsRepository;
+    @Autowired
+    private UserRepository userRepository;
+
+    private Person a;
+    private Person b;
+
+    @BeforeEach
+    void seed() {
+        a = seedPerson();
+        b = seedPerson();
+    }
+
+    @AfterEach
+    void clean() {
+        cleanSeed();
+    }
+
+    private static OffsetDateTime at(String iso) {
+        return OffsetDateTime.parse(iso);
+    }
+
+    @Test
+    void calculateAVGAndSUM_withPeriod_sumsOnlyExpensesOfUserInRange() {
+        seedTransaction(a.account1(), "-10.00", "Food", "2026-03-01T12:00:00Z");
+        seedTransaction(a.account2(), "-20.50", "Food", "2026-03-15T12:00:00Z");
+        seedTransaction(a.account1(), "100.00", "Food", "2026-03-10T12:00:00Z");   // receita
+        seedTransaction(a.account1(), "-99.00", "Food", "2026-05-01T12:00:00Z");   // fora do periodo
+        seedTransaction(a.account1(), "-7.00", "Other", "2026-03-05T12:00:00Z");   // outra categoria
+        seedTransaction(b.account1(), "-50.00", "Food", "2026-03-05T12:00:00Z");   // outro usuario
+
+        List<TransactionalCategoryAmountDTO> result = UserContext.runAs(a.userId(), () -> inTx(() ->
+                transactionsRepository.calculateAVGAndSUM(List.of("Food"),
+                        at("2026-02-28T12:00:00Z"), at("2026-03-31T12:00:00Z"), a.userId())));
+
+        assertThat(result).hasSize(1);
+        assertThat(result.get(0).category()).isEqualTo("Food");
+        assertThat(result.get(0).SUM()).isEqualByComparingTo("-30.50");
+    }
+
+    @Test
+    void calculateAVGAndSUM_userBAsksForUserAId_returnsEmptyByRls() {
+        seedTransaction(a.account1(), "-10.00", "Food", "2026-03-01T12:00:00Z");
+
+        List<TransactionalCategoryAmountDTO> result = UserContext.runAs(b.userId(), () -> inTx(() ->
+                transactionsRepository.calculateAVGAndSUM(List.of("Food"),
+                        at("2026-02-28T12:00:00Z"), at("2026-03-31T12:00:00Z"), a.userId())));
+
+        assertThat(result).isEmpty();
+    }
+
+    @Test
+    void calculateMedia_withPeriod_sumsExpensesAndIncomesWithinRange() {
+        seedTransaction(a.account1(), "-30.00", "Food", "2026-01-10T12:00:00Z");
+        seedTransaction(a.account2(), "-60.00", "Food", "2026-02-10T12:00:00Z");
+        seedTransaction(a.account1(), "-90.00", "Food", "2026-03-10T12:00:00Z");
+        seedTransaction(a.account1(), "1000.00", "Salary", "2026-02-05T12:00:00Z");
+        seedTransaction(a.account1(), "-500.00", "Food", "2026-04-01T12:00:00Z");  // fora (>= end)
+        seedTransaction(a.account1(), "-700.00", "Food", "2025-12-27T12:00:00Z");  // fora (< start)
+        seedTransaction(b.account1(), "-999.00", "Food", "2026-02-10T12:00:00Z");  // outro usuario
+
+        List<CreateBudgetDTO> result = asSystem(() -> {
+            List<User> users = List.of(userRepository.findById(a.userId()).orElseThrow(),
+                    userRepository.findById(b.userId()).orElseThrow());
+            return transactionsRepository.calculateMedia(
+                    at("2026-01-01T00:00:00Z"), at("2026-04-01T00:00:00Z"), users);
+        });
+
+        assertThat(result).hasSize(2);
+        CreateBudgetDTO dtoA = result.stream().filter(d -> d.user().getId().equals(a.userId())).findFirst().orElseThrow();
+        assertThat(dtoA.amountMedia()).isEqualByComparingTo("180.00");
+        assertThat(dtoA.expectedReturn()).isEqualByComparingTo("1000.00");
+        CreateBudgetDTO dtoB = result.stream().filter(d -> d.user().getId().equals(b.userId())).findFirst().orElseThrow();
+        assertThat(dtoB.amountMedia()).isEqualByComparingTo("999.00");
+    }
+
+    @Test
+    void calculateMedia_userWithoutTransactionsInRange_isNotReturned() {
+        seedTransaction(a.account1(), "-30.00", "Food", "2026-01-10T12:00:00Z");
+
+        List<CreateBudgetDTO> result = asSystem(() -> {
+            List<User> users = List.of(userRepository.findById(a.userId()).orElseThrow(),
+                    userRepository.findById(b.userId()).orElseThrow());
+            return transactionsRepository.calculateMedia(
+                    at("2026-02-01T00:00:00Z"), at("2026-04-01T00:00:00Z"), users);
+        });
+
+        assertThat(result).isEmpty();
+    }
+
+    @Test
+    void sumExpensesByUser_withRange_returnsPositiveTotalOnlyOfExpensesInRange() {
+        seedTransaction(a.account1(), "-10.00", "Food", "2026-03-01T12:00:00Z");
+        seedTransaction(a.account2(), "-20.50", "Food", "2026-03-15T12:00:00Z");
+        seedTransaction(a.account1(), "100.00", "Salary", "2026-03-10T12:00:00Z");  // receita
+        seedTransaction(a.account1(), "-99.00", "Food", "2026-04-01T12:00:00Z");    // fora (>= end)
+        seedTransaction(b.account1(), "-50.00", "Food", "2026-03-05T12:00:00Z");
+
+        List<UserExpenseDTO> result = asSystem(() -> transactionsRepository.sumExpensesByUser(
+                List.of(a.userId()), at("2026-03-01T00:00:00Z"), at("2026-04-01T00:00:00Z")));
+
+        assertThat(result).hasSize(1);
+        assertThat(result.get(0).userId()).isEqualTo(a.userId());
+        assertThat(result.get(0).total()).isEqualByComparingTo("30.50");
+    }
+
+    @Test
+    void sumExpensesByUser_asUser_seesOnlyOwnRowsEvenAskingForOthers() {
+        seedTransaction(a.account1(), "-10.00", "Food", "2026-03-01T12:00:00Z");
+        seedTransaction(b.account1(), "-50.00", "Food", "2026-03-05T12:00:00Z");
+
+        List<UserExpenseDTO> result = UserContext.runAs(a.userId(), () -> inTx(() ->
+                transactionsRepository.sumExpensesByUser(List.of(a.userId(), b.userId()),
+                        at("2026-03-01T00:00:00Z"), at("2026-04-01T00:00:00Z"))));
+
+        assertThat(result).extracting(UserExpenseDTO::userId).containsExactly(a.userId());
+        assertThat(result.get(0).total()).isEqualByComparingTo(new BigDecimal("10.00"));
+    }
+}
