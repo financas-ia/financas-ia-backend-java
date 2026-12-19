@@ -1,5 +1,6 @@
 package com.example.financas.pluggy.service;
 
+import com.example.financas.config.db.SystemContext;
 import com.example.financas.shared.exception.NotFoundException;
 import com.example.financas.pluggy.domain.dto.*;
 import com.example.financas.pluggy.domain.entity.Budget;
@@ -8,6 +9,8 @@ import com.example.financas.pluggy.repository.TransactionsRepository;
 import com.example.financas.pluggy.repository.spec.BudgetSpec;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.repository.UserRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
@@ -37,6 +40,7 @@ import java.util.UUID;
 @Service
 public class BudgetService {
 
+    private static final Logger log = LoggerFactory.getLogger(BudgetService.class);
     private static final ZoneId SAO_PAULO = ZoneId.of("America/Sao_Paulo");
     private static final DateTimeFormatter MONTH_YEAR_FORMAT = DateTimeFormatter.ofPattern("MM/yyyy");
     private static final BigDecimal MESES_MEDIA = BigDecimal.valueOf(3);
@@ -73,17 +77,24 @@ public class BudgetService {
         OffsetDateTime end = current.atDay(1).atStartOfDay(SAO_PAULO).toOffsetDateTime();
         String monthYear = current.format(MONTH_YEAR_FORMAT);
 
-        UUID lastId = null;
-        List<User> users;
+        // Job sem usuario logado: contexto de sistema (ADR-010). O bloco abre antes; cada lote abre a propria transacao.
+        SystemContext.run("job:budget-monthly", () -> {
+            log.info("Job mensal de budgets iniciado: {}", monthYear);
+            int total = 0;
+            UUID lastId = null;
+            List<User> users;
 
-        do {
-            users = this.userRepository.find(lastId, Pageable.ofSize(this.tamanhoLote));
-            if (!users.isEmpty()) {
-                List<User> batch = users;
-                this.transactionTemplate.executeWithoutResult(status -> this.saveBudgets(batch, start, end, monthYear));
-                lastId = users.get(users.size() - 1).getId();
-            }
-        } while (!users.isEmpty());
+            do {
+                users = this.userRepository.find(lastId, Pageable.ofSize(this.tamanhoLote));
+                if (!users.isEmpty()) {
+                    List<User> batch = users;
+                    this.transactionTemplate.executeWithoutResult(status -> this.saveBudgets(batch, start, end, monthYear));
+                    lastId = users.get(users.size() - 1).getId();
+                    total += users.size();
+                }
+            } while (!users.isEmpty());
+            log.info("Job mensal de budgets concluido: {} usuarios", total);
+        });
     }
 
     void saveBudgets(List<User> users, OffsetDateTime start, OffsetDateTime end, String monthYear) {
@@ -153,18 +164,24 @@ public class BudgetService {
         OffsetDateTime endDate = today.atStartOfDay(SAO_PAULO).toOffsetDateTime();
         String targetMonthYear = YearMonth.from(yesterday).format(MONTH_YEAR_FORMAT);
 
-        UUID lastId = null;
-        List<UUID> users;
+        SystemContext.run("job:budget-daily", () -> {
+            log.info("Job diario de budgets iniciado: {}", targetMonthYear);
+            int total = 0;
+            UUID lastId = null;
+            List<UUID> users;
 
-        do {
-            users = this.userRepository.findAllIds(lastId, Pageable.ofSize(this.tamanhoLote));
-            if (!users.isEmpty()) {
-                List<UUID> batch = users;
-                this.transactionTemplate.executeWithoutResult(
-                        status -> this.updateExpenses(batch, targetMonthYear, startDate, endDate));
-                lastId = users.get(users.size() - 1);
-            }
-        } while (!users.isEmpty());
+            do {
+                users = this.userRepository.findAllIds(lastId, Pageable.ofSize(this.tamanhoLote));
+                if (!users.isEmpty()) {
+                    List<UUID> batch = users;
+                    this.transactionTemplate.executeWithoutResult(
+                            status -> this.updateExpenses(batch, targetMonthYear, startDate, endDate));
+                    lastId = users.get(users.size() - 1);
+                    total += users.size();
+                }
+            } while (!users.isEmpty());
+            log.info("Job diario de budgets concluido: {} usuarios", total);
+        });
     }
 
     void updateExpenses(List<UUID> userIds, String monthYear, OffsetDateTime start, OffsetDateTime end) {

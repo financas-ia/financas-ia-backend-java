@@ -242,6 +242,38 @@ public class BudgetServiceTest {
     }
 
     @Test
+    void updateBudget_runsInSystemContextWithDailyReason() {
+        java.util.concurrent.atomic.AtomicReference<com.example.financas.config.db.DbContext.Resolved> seen =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        when(userRepository.findAllIds(eq(null), any(Pageable.class))).thenAnswer(inv -> {
+            seen.set(com.example.financas.config.db.DbContext.resolve().orElse(null));
+            return List.of();
+        });
+
+        budgetService.updateBudget();
+
+        assertNotNull(seen.get());
+        assertTrue(seen.get().system());
+        assertEquals("job:budget-daily", seen.get().reason());
+    }
+
+    @Test
+    void createBudget_runsInSystemContextWithMonthlyReason() {
+        java.util.concurrent.atomic.AtomicReference<com.example.financas.config.db.DbContext.Resolved> seen =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        when(userRepository.find(eq(null), any(Pageable.class))).thenAnswer(inv -> {
+            seen.set(com.example.financas.config.db.DbContext.resolve().orElse(null));
+            return List.of();
+        });
+
+        budgetService.createBudget();
+
+        assertNotNull(seen.get());
+        assertTrue(seen.get().system());
+        assertEquals("job:budget-monthly", seen.get().reason());
+    }
+
+    @Test
     void updateBudget_userWithoutExpenses_setsZero() {
         User user = userWithId(UUID.randomUUID());
         Budget budget = budgetOfUser(user, "03/2026");
