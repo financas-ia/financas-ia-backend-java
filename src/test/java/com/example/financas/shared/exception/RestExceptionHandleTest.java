@@ -46,6 +46,12 @@ class RestExceptionHandleTest {
         void badRequest() { throw new BadRequestException("bad"); }
         @GetMapping("/t/external")
         void external() { throw new ExternalServiceException("upstream down"); }
+        @GetMapping("/t/too-many")
+        void tooMany() { throw new TooManyRequestsException("Too many attempts. Try again later", 120); }
+        @GetMapping("/t/no-resource")
+        void noResource() throws Exception { throw new org.springframework.web.servlet.resource.NoResourceFoundException(org.springframework.http.HttpMethod.GET, "/x", "x"); }
+        @GetMapping("/t/no-handler")
+        void noHandler() throws Exception { throw new org.springframework.web.servlet.NoHandlerFoundException("GET", "/x", new org.springframework.http.HttpHeaders()); }
         @GetMapping("/t/runtime")
         void runtime() { throw new RuntimeException("segredo interno"); }
         @GetMapping("/t/access-denied")
@@ -92,6 +98,33 @@ class RestExceptionHandleTest {
     void badRequest_returns400() throws Exception {
         mockMvc.perform(get("/t/bad-request")).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("bad"));
+    }
+
+    @Test
+    void tooManyRequests_returns429WithRetryAfterHeader() throws Exception {
+        mockMvc.perform(get("/t/too-many")).andExpect(status().isTooManyRequests())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Retry-After", "120"))
+                .andExpect(jsonPath("$.status").value("429 TOO_MANY_REQUESTS"))
+                .andExpect(jsonPath("$.message").value("Too many attempts. Try again later"));
+    }
+
+    @Test
+    void noResourceFound_returns404WithStandardBody() throws Exception {
+        mockMvc.perform(get("/t/no-resource")).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value("404 NOT_FOUND"))
+                .andExpect(jsonPath("$.message").exists());
+    }
+
+    @Test
+    void noHandlerFound_returns404WithStandardBody() throws Exception {
+        mockMvc.perform(get("/t/no-handler")).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value("404 NOT_FOUND"));
+    }
+
+    @Test
+    void unknownRoute_returns404NotInternalError() throws Exception {
+        mockMvc.perform(get("/rota/que/nao/existe")).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value("404 NOT_FOUND"));
     }
 
     @Test

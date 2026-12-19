@@ -1,0 +1,56 @@
+package com.example.financas.auth.security;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+import java.time.Duration;
+
+/** Limites do limitador de tentativas (chaves {@code auth.rate-limit.*}); defaults no codigo, sem variavel de ambiente. */
+@Component
+public class AuthRateLimitProperties {
+
+    private final int loginMaxPerEmailIp;
+    private final int loginMaxPerIp;
+    private final Duration loginWindow;
+    private final int recoveryMaxPerEmail;
+    private final int recoveryMaxPerIp;
+    private final Duration recoveryWindow;
+    private final int twoFactorInvalidateAfter;
+    private final int twoFactorBlockAfter;
+    private final Duration twoFactorWindow;
+    private final Duration cleanupGrace;
+
+    public AuthRateLimitProperties(
+            @Value("${auth.rate-limit.login.max-per-email-ip:5}") int loginMaxPerEmailIp,
+            @Value("${auth.rate-limit.login.max-per-ip:20}") int loginMaxPerIp,
+            @Value("${auth.rate-limit.login.window:PT15M}") Duration loginWindow,
+            @Value("${auth.rate-limit.recovery.max-per-email:3}") int recoveryMaxPerEmail,
+            @Value("${auth.rate-limit.recovery.max-per-ip:10}") int recoveryMaxPerIp,
+            @Value("${auth.rate-limit.recovery.window:PT1H}") Duration recoveryWindow,
+            @Value("${auth.rate-limit.two-factor.invalidate-after:5}") int twoFactorInvalidateAfter,
+            @Value("${auth.rate-limit.two-factor.block-after:10}") int twoFactorBlockAfter,
+            @Value("${auth.rate-limit.two-factor.window:PT1H}") Duration twoFactorWindow,
+            @Value("${auth.rate-limit.cleanup-grace:PT1H}") Duration cleanupGrace) {
+        this.loginMaxPerEmailIp = loginMaxPerEmailIp;
+        this.loginMaxPerIp = loginMaxPerIp;
+        this.loginWindow = loginWindow;
+        this.recoveryMaxPerEmail = recoveryMaxPerEmail;
+        this.recoveryMaxPerIp = recoveryMaxPerIp;
+        this.recoveryWindow = recoveryWindow;
+        this.twoFactorInvalidateAfter = twoFactorInvalidateAfter;
+        this.twoFactorBlockAfter = twoFactorBlockAfter;
+        this.twoFactorWindow = twoFactorWindow;
+        this.cleanupGrace = cleanupGrace;
+    }
+
+    public int loginMaxPerEmailIp() { return loginMaxPerEmailIp; }
+    public int loginMaxPerIp() { return loginMaxPerIp; }
+    public Duration loginWindow() { return loginWindow; }
+    public int recoveryMaxPerEmail() { return recoveryMaxPerEmail; }
+    public int recoveryMaxPerIp() { return recoveryMaxPerIp; }
+    public Duration recoveryWindow() { return recoveryWindow; }
+    public int twoFactorInvalidateAfter() { return twoFactorInvalidateAfter; }
+    public int twoFactorBlockAfter() { return twoFactorBlockAfter; }
+    public Duration twoFactorWindow() { return twoFactorWindow; }
+    public Duration cleanupGrace() { return cleanupGrace; }
+}

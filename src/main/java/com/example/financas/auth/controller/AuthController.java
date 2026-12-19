@@ -1,14 +1,19 @@
 package com.example.financas.auth.controller;
 
 import com.example.financas.auth.domain.dto.*;
+import com.example.financas.auth.security.AuthAttemptService;
 import com.example.financas.auth.service.AuthService;
+import com.example.financas.auth.service.TwoFactorCodeService;
 import com.example.financas.user.domain.entity.User;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
-import org.intellij.lang.annotations.JdkConstants;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.AuthenticationServiceException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -19,8 +24,14 @@ public class AuthController {
 
     private final AuthService authService;
 
-    public AuthController(AuthService authService) {
+    private final AuthAttemptService authAttemptService;
+    private final TwoFactorCodeService twoFactorCodeService;
+
+    public AuthController(AuthService authService, AuthAttemptService authAttemptService,
+                          TwoFactorCodeService twoFactorCodeService) {
         this.authService = authService;
+        this.authAttemptService = authAttemptService;
+        this.twoFactorCodeService = twoFactorCodeService;
     }
 
     @PostMapping("/login")
@@ -30,8 +41,24 @@ public class AuthController {
     @ApiResponse(responseCode = "200", description = "Login Realizado com sucesso")
     @ApiResponse(responseCode = "401", description = "Usuario não encontrado")
     @ApiResponse(responseCode = "403", description = "Acesso negado")
-    public ResponseEntity<?> login(@RequestBody @Valid LoginDTO data) {
-        Object newLogin = this.authService.login(data);
+    @ApiResponse(responseCode = "429", description = "Muitas tentativas; veja o cabecalho Retry-After")
+    public ResponseEntity<?> login(@RequestBody @Valid LoginDTO data, HttpServletRequest request) {
+        String ip = request.getRemoteAddr();
+        // O limitador roda aqui, fora da transacao do login (que faz rollback na falha).
+        this.authAttemptService.assertLoginAllowed(data.email(), ip);
+        // 2FA bloqueado: o login nao pode gerar codigo novo (senao o limite acumulado seria contornado).
+        this.authAttemptService.assertTwoFactorAllowed(data.email());
+        Object newLogin;
+        try {
+            newLogin = this.authService.login(data);
+        } catch (AuthenticationServiceException e) {
+            // Falha interna (nao e erro de credencial): nao conta como tentativa.
+            throw e;
+        } catch (AuthenticationException e) {
+            this.authAttemptService.recordLoginFailure(data.email(), ip);
+            throw e;
+        }
+        this.authAttemptService.resetLoginFailures(data.email(), ip);
         return ResponseEntity.ok(newLogin);
     }
 
@@ -41,9 +68,20 @@ public class AuthController {
                     " e verifica se ele esta correto.")
     @ApiResponse(responseCode = "200", description = "Codigo validado com sucesso")
     @ApiResponse(responseCode = "401", description = "Codigo invalido")
+    @ApiResponse(responseCode = "429", description = "2FA bloqueado por excesso de erros; veja o cabecalho Retry-After")
     public ResponseEntity<LoginResponseDTO> verifyTwoFactorCode(@RequestBody @Valid TwoFactorDTO data, @AuthenticationPrincipal User user) {
-        LoginResponseDTO newLogin = this.authService.verifyTwoFactorCode(data.code(), user);
-        return ResponseEntity.ok(newLogin);
+        this.authAttemptService.assertTwoFactorAllowed(user.getEmail());
+        try {
+            LoginResponseDTO newLogin = this.authService.verifyTwoFactorCode(data.code(), user);
+            return ResponseEntity.ok(newLogin);
+        } catch (BadCredentialsException e) {
+            // Contador acumulado por usuario: a cada 5 erros o codigo vigente e invalidado; 10 bloqueiam (429).
+            int failures = this.authAttemptService.recordTwoFactorFailure(user.getEmail());
+            if (this.authAttemptService.shouldInvalidateCode(failures)) {
+                this.twoFactorCodeService.invalidateCodes(user);
+            }
+            throw e;
+        }
     }
 
     @PostMapping("/refresh-token")
@@ -61,7 +99,10 @@ public class AuthController {
     @Operation(summary = "Rota para solicitar recuperação de senha",
             description = "Usuario solicita recuperação de senha e um email é disparado")
     @ApiResponse(responseCode = "200", description = "Rota realizada com sucesso")
-    public ResponseEntity<String> requestPasswordRecovery(@RequestBody @Valid RecoveryPasswordDTO data) {
+    @ApiResponse(responseCode = "429", description = "Muitas tentativas; veja o cabecalho Retry-After")
+    public ResponseEntity<String> requestPasswordRecovery(@RequestBody @Valid RecoveryPasswordDTO data, HttpServletRequest request) {
+        // Conta o pedido exista o e-mail ou nao: a resposta nao revela se o usuario existe.
+        this.authAttemptService.checkAndRecordRecovery(data.email(), request.getRemoteAddr());
         this.authService.forgorPassword(data.email());
         return ResponseEntity.ok("Password recovery email sent");
     }

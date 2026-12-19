@@ -40,7 +40,7 @@ class SchemaMigrationIT extends PostgresIT {
 
     private static final List<String> TABLES = List.of(
             "users", "refresh_tokens", "password_recovery", "two_factor_codes",
-            "tb_items", "account", "tb_transactions", "budget", "forecast", "tb_ia");
+            "tb_items", "account", "tb_transactions", "budget", "forecast", "tb_ia", "auth_attempts");
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -78,7 +78,7 @@ class SchemaMigrationIT extends PostgresIT {
     }
 
     @Test
-    void schema_contemAsDezTabelasEOsIndexesEsperados() {
+    void schema_contemAsTabelasEOsIndexesEsperados() {
         List<String> tables = jdbc.queryForList(
                 "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> 'flyway_schema_history'",
                 String.class);
@@ -87,11 +87,12 @@ class SchemaMigrationIT extends PostgresIT {
         List<String> indexes = jdbc.queryForList(
                 "SELECT indexname FROM pg_indexes WHERE schemaname = 'public'", String.class);
         assertThat(indexes).contains("idx_account_item_id", "idx_transaction_account_id",
-                "idx_transaction_date", "idx_items_users_id");
+                "idx_transaction_date", "idx_items_users_id", "idx_auth_attempts_window_started_at");
 
         List<String> uniques = jdbc.queryForList(
                 "SELECT conname FROM pg_constraint WHERE contype = 'u'", String.class);
-        assertThat(uniques).contains("uk_budget_user_month", "uk_users_email", "uk_users_cpf");
+        assertThat(uniques).contains("uk_budget_user_month", "uk_users_email", "uk_users_cpf",
+                "uk_auth_attempts_scope_key");
     }
 
     @Test
@@ -132,6 +133,29 @@ class SchemaMigrationIT extends PostgresIT {
     @Test
     void papelDaAplicacao_naoLeOHistoricoDoFlyway() {
         assertThatThrownBy(() -> jdbc.queryForList("SELECT * FROM flyway_schema_history"))
+                .isInstanceOf(DataAccessException.class)
+                .rootCause().hasMessageContaining("permission denied");
+    }
+
+    @Test
+    void authAttempts_v4_rlsLigadoPolicyUnicaSoDoSistemaEAppSemAcesso() {
+        assertThat(jdbc.queryForObject(
+                "SELECT relrowsecurity FROM pg_class WHERE oid = 'public.auth_attempts'::regclass", Boolean.class)).isTrue();
+
+        List<String> policyRoles = jdbc.queryForList(
+                "SELECT roles::text FROM pg_policies WHERE schemaname = 'public' AND tablename = 'auth_attempts'",
+                String.class);
+        assertThat(policyRoles).containsExactly("{financas_system}");
+
+        assertThat(jdbc.queryForObject(
+                "SELECT has_table_privilege('financas_system', 'auth_attempts', 'SELECT, INSERT, UPDATE, DELETE')",
+                Boolean.class)).isTrue();
+        for (String privilege : List.of("SELECT", "INSERT", "UPDATE", "DELETE")) {
+            assertThat(jdbc.queryForObject(
+                    "SELECT has_table_privilege('financas_app', 'auth_attempts', '" + privilege + "')", Boolean.class))
+                    .as("financas_app nao pode %s em auth_attempts", privilege).isFalse();
+        }
+        assertThatThrownBy(() -> jdbc.queryForList("SELECT * FROM auth_attempts"))
                 .isInstanceOf(DataAccessException.class)
                 .rootCause().hasMessageContaining("permission denied");
     }
