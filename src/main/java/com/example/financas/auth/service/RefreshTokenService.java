@@ -74,7 +74,9 @@ public class RefreshTokenService {
             this.refreshTokenRepository.revokeFamily(familyId, now);
             return null;
         }
-        return new Rotation(user, store(user, familyId, userAgent));
+        // Sem User-Agent na requisicao de refresh, a sessao mantem o do login.
+        String agent = userAgent == null || userAgent.isBlank() ? current.getUserAgent() : userAgent;
+        return new Rotation(user, store(user, familyId, agent));
     }
 
     /** Logout: revoga a familia do token enviado, desde que seja do usuario. De outro usuario ou desconhecido: 400. */
