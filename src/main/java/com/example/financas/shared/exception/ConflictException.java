@@ -1,4 +1,4 @@
-package com.example.financas.exceptions;
+package com.example.financas.shared.exception;
 
 public class ConflictException extends RuntimeException {
     public ConflictException(String message) {

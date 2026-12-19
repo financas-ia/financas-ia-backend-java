@@ -1,6 +1,6 @@
 package com.example.financas.pluggy.service;
 
-import com.example.financas.exceptions.NotFoundException;
+import com.example.financas.shared.exception.NotFoundException;
 import com.example.financas.pluggy.domain.dto.BudgetFilterDTO;
 import com.example.financas.pluggy.domain.dto.BudgetResponseDTO;
 import com.example.financas.pluggy.domain.dto.CreateBudgetDTO;

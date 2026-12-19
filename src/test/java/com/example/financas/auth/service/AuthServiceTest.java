@@ -6,7 +6,7 @@ import com.example.financas.auth.domain.dto.TwoFactorDTO;
 import com.example.financas.auth.domain.entity.PasswordRecovery;
 import com.example.financas.config.jwt.AcessTokenJwt;
 import com.example.financas.config.jwt.PreAuthTokenJwt;
-import com.example.financas.exceptions.NotFoundException;
+import com.example.financas.shared.exception.NotFoundException;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;

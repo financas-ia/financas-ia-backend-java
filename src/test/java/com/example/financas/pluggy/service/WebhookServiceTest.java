@@ -3,7 +3,7 @@ package com.example.financas.pluggy.service;
 import ai.pluggy.client.PluggyApiService;
 import ai.pluggy.client.PluggyClient;
 import ai.pluggy.client.response.*;
-import com.example.financas.exceptions.dto.BadRequestException;
+import com.example.financas.shared.exception.dto.BadRequestException;
 import com.example.financas.pluggy.domain.PluggyCustomV2Api;
 import com.example.financas.pluggy.domain.dto.SaveItemDTO;
 import com.example.financas.pluggy.domain.entity.Transactions;
@@ -114,7 +114,7 @@ class WebhookServiceTest {
         User other = new User();
         other.setId(UUID.randomUUID());
 
-        assertThrows(com.example.financas.exceptions.ForbiddenException.class,
+        assertThrows(com.example.financas.shared.exception.ForbiddenException.class,
                 () -> webhookService.saveItem(new SaveItemDTO("item-123"), other));
         verify(itemRepository, never()).save(any());
     }

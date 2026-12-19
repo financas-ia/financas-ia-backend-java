@@ -34,7 +34,7 @@ public class AuthControllerTest {
     public void setup() {
         MockitoAnnotations.openMocks(this);
         mockMvc = MockMvcBuilders.standaloneSetup(authController)
-                .setControllerAdvice(new com.example.financas.exceptions.RestExceptionHandle())
+                .setControllerAdvice(new com.example.financas.shared.exception.RestExceptionHandle())
                 .build();
         objectMapper = new ObjectMapper();
         objectMapper.registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule());
@@ -137,7 +137,7 @@ public class AuthControllerTest {
         ResetPasswordDTO resetPasswordDTO = new ResetPasswordDTO("newPassword123");
         String token = "invalidToken";
 
-        Mockito.doThrow(new com.example.financas.exceptions.NotFoundException("Invalid or expired password recovery token"))
+        Mockito.doThrow(new com.example.financas.shared.exception.NotFoundException("Invalid or expired password recovery token"))
                 .when(authService).resetPassword(token, resetPasswordDTO.newPassword());
 
         mockMvc.perform(post("/auth/reset-password")

@@ -1,9 +1,9 @@
-package com.example.financas.exceptions;
+package com.example.financas.shared.exception;
 
-import com.example.financas.exceptions.dto.BadRequestException;
-import com.example.financas.exceptions.dto.FieldErrorDTO;
-import com.example.financas.exceptions.dto.RestErrorMessage;
-import com.example.financas.exceptions.dto.RestValidationErrorMessage;
+import com.example.financas.shared.exception.dto.BadRequestException;
+import com.example.financas.shared.exception.dto.FieldErrorDTO;
+import com.example.financas.shared.exception.dto.RestErrorMessage;
+import com.example.financas.shared.exception.dto.RestValidationErrorMessage;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

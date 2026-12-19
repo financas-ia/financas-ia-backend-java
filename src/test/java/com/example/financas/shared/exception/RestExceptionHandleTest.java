@@ -1,6 +1,6 @@
-package com.example.financas.exceptions;
+package com.example.financas.shared.exception;
 
-import com.example.financas.exceptions.dto.BadRequestException;
+import com.example.financas.shared.exception.dto.BadRequestException;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;

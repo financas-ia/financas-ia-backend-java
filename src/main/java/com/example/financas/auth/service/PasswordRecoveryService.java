@@ -3,9 +3,9 @@ package com.example.financas.auth.service;
 
 import com.example.financas.auth.domain.entity.PasswordRecovery;
 import com.example.financas.auth.repository.PasswordRecoveryRepository;
-import com.example.financas.exceptions.NotFoundException;
-import com.example.financas.exceptions.ForbiddenException;
-import com.example.financas.mail.MailService;
+import com.example.financas.shared.exception.NotFoundException;
+import com.example.financas.shared.exception.ForbiddenException;
+import com.example.financas.shared.mail.MailService;
 import com.example.financas.user.domain.entity.User;
 import org.apache.commons.codec.digest.DigestUtils;
 import org.springframework.stereotype.Service;

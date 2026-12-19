@@ -1,4 +1,4 @@
-package com.example.financas.exceptions;
+package com.example.financas.shared.exception;
 
 public class ForbiddenException extends RuntimeException {
     public ForbiddenException(String message) {

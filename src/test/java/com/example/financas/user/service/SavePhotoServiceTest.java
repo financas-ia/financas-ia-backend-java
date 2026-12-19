@@ -1,9 +1,9 @@
 package com.example.financas.user.service;
 
 import com.example.financas.auth.service.AuthService;
-import com.example.financas.exceptions.ForbiddenException;
-import com.example.financas.exceptions.NotFoundException;
-import com.example.financas.exceptions.dto.BadRequestException;
+import com.example.financas.shared.exception.ForbiddenException;
+import com.example.financas.shared.exception.NotFoundException;
+import com.example.financas.shared.exception.dto.BadRequestException;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.repository.UserRepository;
 import io.minio.BucketExistsArgs;
@@ -170,7 +170,7 @@ class SavePhotoServiceTest {
         when(userRepository.findById(userId)).thenReturn(Optional.of(user));
         when(minioClient.bucketExists(any(BucketExistsArgs.class))).thenThrow(new RuntimeException("down"));
 
-        assertThrows(com.example.financas.exceptions.ExternalServiceException.class,
+        assertThrows(com.example.financas.shared.exception.ExternalServiceException.class,
                 () -> service.updateUserPhoto(userId, file("a.png", "image/png", PNG), user));
         verify(userRepository, never()).save(any());
     }

@@ -6,8 +6,8 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-import com.example.financas.exceptions.ConflictException;
-import com.example.financas.exceptions.NotFoundException;
+import com.example.financas.shared.exception.ConflictException;
+import com.example.financas.shared.exception.NotFoundException;
 import com.example.financas.user.domain.dto.CreateUserDTO;
 import com.example.financas.user.domain.dto.UpdateUserDTO;
 import com.example.financas.user.domain.dto.UserFilterDTO;
@@ -52,7 +52,7 @@ public class UserControllerTest {
         MockitoAnnotations.openMocks(this);
 
         mockMvc = MockMvcBuilders.standaloneSetup(userController)
-                .setControllerAdvice(new com.example.financas.exceptions.RestExceptionHandle())
+                .setControllerAdvice(new com.example.financas.shared.exception.RestExceptionHandle())
                 .setCustomArgumentResolvers(new org.springframework.data.web.PageableHandlerMethodArgumentResolver())
                 .build();
 
@@ -250,7 +250,7 @@ public class UserControllerTest {
     public void uploadPhoto_whenForbidden_shouldReturnForbidden() throws Exception {
         UUID userId = UUID.randomUUID();
         when(savePhotoService.updateUserPhoto(eq(userId), any(org.springframework.web.multipart.MultipartFile.class), any()))
-                .thenThrow(new com.example.financas.exceptions.ForbiddenException("Acess denied"));
+                .thenThrow(new com.example.financas.shared.exception.ForbiddenException("Acess denied"));
 
         mockMvc.perform(patchPhoto(userId)).andExpect(status().isForbidden());
     }
@@ -259,7 +259,7 @@ public class UserControllerTest {
     public void uploadPhoto_whenInvalidFile_shouldReturnBadRequest() throws Exception {
         UUID userId = UUID.randomUUID();
         when(savePhotoService.updateUserPhoto(eq(userId), any(org.springframework.web.multipart.MultipartFile.class), any()))
-                .thenThrow(new com.example.financas.exceptions.dto.BadRequestException("Unsupported file type"));
+                .thenThrow(new com.example.financas.shared.exception.dto.BadRequestException("Unsupported file type"));
 
         mockMvc.perform(patchPhoto(userId)).andExpect(status().isBadRequest());
     }
@@ -268,7 +268,7 @@ public class UserControllerTest {
     public void uploadPhoto_whenUserNotFound_shouldReturnNotFound() throws Exception {
         UUID userId = UUID.randomUUID();
         when(savePhotoService.updateUserPhoto(eq(userId), any(org.springframework.web.multipart.MultipartFile.class), any()))
-                .thenThrow(new com.example.financas.exceptions.NotFoundException("Not found User"));
+                .thenThrow(new com.example.financas.shared.exception.NotFoundException("Not found User"));
 
         mockMvc.perform(patchPhoto(userId)).andExpect(status().isNotFound());
     }

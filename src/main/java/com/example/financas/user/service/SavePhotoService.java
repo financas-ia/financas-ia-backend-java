@@ -1,9 +1,9 @@
 package com.example.financas.user.service;
 
 import com.example.financas.auth.service.AuthService;
-import com.example.financas.exceptions.ExternalServiceException;
-import com.example.financas.exceptions.NotFoundException;
-import com.example.financas.exceptions.dto.BadRequestException;
+import com.example.financas.shared.exception.ExternalServiceException;
+import com.example.financas.shared.exception.NotFoundException;
+import com.example.financas.shared.exception.dto.BadRequestException;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.repository.UserRepository;
 import io.minio.BucketExistsArgs;

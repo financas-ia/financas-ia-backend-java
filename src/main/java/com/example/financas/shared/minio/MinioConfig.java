@@ -1,4 +1,4 @@
-package com.example.financas.minio;
+package com.example.financas.shared.minio;
 
 import io.minio.MinioClient;
 import org.springframework.beans.factory.annotation.Value;
