@@ -10,6 +10,7 @@ import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.service.PluggyService;
 import com.example.financas.user.domain.entity.User;
 import jakarta.validation.Valid;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -23,6 +24,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.List;
 
+@Slf4j
 @RestController
 @RequestMapping("/pluggy")
 public class PluggyController {
@@ -40,12 +42,18 @@ public class PluggyController {
         this.pluggyService = pluggyService;
         this.webhookUrl = webhookUrl;
         this.webhookSecret = webhookSecret;
+        if (webhookUrl == null || webhookUrl.isBlank()) {
+            log.warn("PLUGGY_WEBHOOK_URL vazia: o webhook da Pluggy nao sera registrado nos connect tokens.");
+        }
     }
 
     @GetMapping("/connect-token")
     public ResponseEntity<ConnectTokenResponse> getConnectToken(@AuthenticationPrincipal User user) {
+        String webhook = (webhookUrl == null || webhookUrl.isBlank())
+                ? null
+                : webhookUrl + "?token=" + URLEncoder.encode(webhookSecret, StandardCharsets.UTF_8);
         CreateConnectTokenRequest request = new CreateConnectTokenRequest(
-                webhookUrl + "?token=" + URLEncoder.encode(webhookSecret, StandardCharsets.UTF_8),
+                webhook,
                 user.getId().toString());
         Response<ConnectTokenResponse> response;
         try {

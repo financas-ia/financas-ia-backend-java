@@ -101,6 +101,47 @@ class PluggyControllerTest {
     }
 
     @Test
+    void getConnectToken_webhookUrlVazia_enviaRequestSemWebhook() throws Exception {
+        PluggyController semWebhook = new PluggyController(pluggyClient, pluggyService, "", "segredo-de-teste");
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(semWebhook)
+                .setCustomArgumentResolvers(new HandlerMethodArgumentResolver() {
+                    @Override
+                    public boolean supportsParameter(MethodParameter parameter) {
+                        return parameter.getParameterType().isAssignableFrom(User.class);
+                    }
+
+                    @Override
+                    public Object resolveArgument(MethodParameter parameter, ModelAndViewContainer mavContainer,
+                                                  NativeWebRequest webRequest, WebDataBinderFactory binderFactory) {
+                        return mockUser;
+                    }
+                })
+                .build();
+        PluggyApiService apiServiceMock = mock(PluggyApiService.class);
+        ConnectTokenResponse tokenResponse = mock(ConnectTokenResponse.class);
+        when(tokenResponse.getAccessToken()).thenReturn("token");
+        Call<ConnectTokenResponse> callMock = mock(Call.class);
+        when(pluggyClient.service()).thenReturn(apiServiceMock);
+        when(apiServiceMock.createConnectToken(any(CreateConnectTokenRequest.class))).thenReturn(callMock);
+        when(callMock.execute()).thenReturn(Response.success(tokenResponse));
+
+        mvc.perform(get("/pluggy/connect-token")).andExpect(status().isOk());
+
+        org.mockito.ArgumentCaptor<CreateConnectTokenRequest> captor =
+                org.mockito.ArgumentCaptor.forClass(CreateConnectTokenRequest.class);
+        verify(apiServiceMock).createConnectToken(captor.capture());
+        // Sem webhook configurado, nenhum campo do request carrega a URL nem o segredo.
+        for (java.lang.reflect.Field campo : CreateConnectTokenRequest.class.getDeclaredFields()) {
+            campo.setAccessible(true);
+            Object valor = campo.get(captor.getValue());
+            if (valor instanceof String texto) {
+                org.junit.jupiter.api.Assertions.assertFalse(texto.contains("token=") || texto.contains("segredo-de-teste"),
+                        "campo " + campo.getName() + " nao deveria carregar webhook");
+            }
+        }
+    }
+
+    @Test
     void getConnectToken_Error() throws Exception {
         PluggyApiService apiServiceMock = mock(PluggyApiService.class);
         Call<ConnectTokenResponse> callMock = mock(Call.class);
