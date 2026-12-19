@@ -38,12 +38,12 @@ class SystemContextCallersTest {
             "AuthAttemptCleanupJob",  // job:auth-attempts-cleanup
             "RefreshTokenCleanupJob", // job:refresh-token-cleanup
             // bloco J-b: webhook e jobs de budget
-            "PluggyService",          // webhook (passo 1)
+            "PluggyService",          // pluggy:webhook-lookup (passo 1; o passo 2 usa UserContext.runAs)
             "BudgetService"           // job:budget-monthly, job:budget-daily
     );
 
     /** Classes de J-a que precisam usar o contexto (garante que a adocao nao foi desfeita sem querer). */
-    private static final Set<String> MUST_USE = Set.of("AuthorizationService", "AuthService", "UserService");
+    private static final Set<String> MUST_USE = Set.of("AuthorizationService", "AuthService", "UserService", "PluggyService", "BudgetService");
 
     private static final Pattern CALL = Pattern.compile("\\b(SystemContext\\s*(\\.|::)\\s*run|UserContext\\s*(\\.|::)\\s*runAs)\\b");
     private static final Pattern SYSTEM_CALL = Pattern.compile("\\bSystemContext\\s*(\\.|::)\\s*run\\b");
