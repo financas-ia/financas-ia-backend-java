@@ -56,7 +56,7 @@ public class AuthControllerTest {
     void login_ShouldReturnLoginResponseDTO_WhenTwoFactorDisabled() throws Exception {
         LoginDTO loginDTO = new LoginDTO("test@example.com", "password");
         LoginResponseDTO loginResponse = new LoginResponseDTO("accessToken", "refreshToken");
-        Mockito.when(authService.login(any(LoginDTO.class))).thenReturn(loginResponse);
+        Mockito.when(authService.login(any(LoginDTO.class), any())).thenReturn(loginResponse);
 
         mockMvc.perform(post("/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -69,7 +69,7 @@ public class AuthControllerTest {
     void login_ShouldReturnTwoFactorDTO_WhenTwoFactorEnabled() throws Exception {
         LoginDTO loginDTO = new LoginDTO("test@example.com", "password");
         TwoFactorDTO twoFactorResponse = new TwoFactorDTO("preAuthToken");
-        Mockito.when(authService.login(any(LoginDTO.class))).thenReturn(twoFactorResponse);
+        Mockito.when(authService.login(any(LoginDTO.class), any())).thenReturn(twoFactorResponse);
 
         mockMvc.perform(post("/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -82,7 +82,7 @@ public class AuthControllerTest {
     void verifyTwoFactorCode_ShouldReturnLoginResponseDTO() throws Exception {
         TwoFactorDTO twoFactorDTO = new TwoFactorDTO("validCode");
         LoginResponseDTO loginResponse = new LoginResponseDTO("accessToken", "refreshToken");
-        Mockito.when(authService.verifyTwoFactorCode(eq("validCode"), any())).thenReturn(loginResponse);
+        Mockito.when(authService.verifyTwoFactorCode(eq("validCode"), any(), any())).thenReturn(loginResponse);
 
         mockMvc.perform(post("/auth/verify-2fa")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -95,7 +95,7 @@ public class AuthControllerTest {
     void refreshToken_ShouldReturnLoginResponseDTO() throws Exception {
         RefreshTokenRequestDTO refreshTokenRequest = new RefreshTokenRequestDTO("validRefreshToken");
         LoginResponseDTO loginResponse = new LoginResponseDTO("newAccessToken", "newRefreshToken");
-        Mockito.when(authService.refreshToken(eq("validRefreshToken"))).thenReturn(loginResponse);
+        Mockito.when(authService.refreshToken(eq("validRefreshToken"), any())).thenReturn(loginResponse);
 
         mockMvc.perform(post("/auth/refresh-token")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -165,7 +165,7 @@ public class AuthControllerTest {
     @Test
     void login_ShouldResetEmailIpCounter_WhenCredentialsAreCorrect() throws Exception {
         LoginDTO loginDTO = new LoginDTO("test@example.com", "password");
-        Mockito.when(authService.login(any(LoginDTO.class))).thenReturn(new LoginResponseDTO("a", "r"));
+        Mockito.when(authService.login(any(LoginDTO.class), any())).thenReturn(new LoginResponseDTO("a", "r"));
 
         mockMvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(loginDTO)))
@@ -179,7 +179,7 @@ public class AuthControllerTest {
     @Test
     void login_ShouldRecordFailureAndReturn401_WhenCredentialsAreWrong() throws Exception {
         LoginDTO loginDTO = new LoginDTO("test@example.com", "wrong");
-        Mockito.when(authService.login(any(LoginDTO.class))).thenThrow(new BadCredentialsException("Bad credentials"));
+        Mockito.when(authService.login(any(LoginDTO.class), any())).thenThrow(new BadCredentialsException("Bad credentials"));
 
         mockMvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(loginDTO)))
@@ -200,7 +200,7 @@ public class AuthControllerTest {
                 .andExpect(status().isTooManyRequests())
                 .andExpect(header().string("Retry-After", "300"));
 
-        verify(authService, never()).login(any());
+        verify(authService, never()).login(any(), any());
     }
 
     @Test
@@ -245,14 +245,14 @@ public class AuthControllerTest {
                 .andExpect(status().isTooManyRequests())
                 .andExpect(header().string("Retry-After", "900"));
 
-        verify(authService, never()).login(any());
+        verify(authService, never()).login(any(), any());
         verify(authAttemptService, never()).recordLoginFailure(any(), any());
     }
 
     @Test
     void login_ShouldNotCountFailure_WhenInternalAuthenticationErrorHappens() throws Exception {
         LoginDTO loginDTO = new LoginDTO("test@example.com", "password");
-        Mockito.when(authService.login(any(LoginDTO.class)))
+        Mockito.when(authService.login(any(LoginDTO.class), any()))
                 .thenThrow(new org.springframework.security.authentication.InternalAuthenticationServiceException("db down"));
 
         mockMvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
@@ -260,5 +260,65 @@ public class AuthControllerTest {
                 .andExpect(status().isUnauthorized());
 
         verify(authAttemptService, never()).recordLoginFailure(any(), any());
+    }
+
+    @Test
+    void refreshToken_ShouldReturnBadRequest_WhenTokenWasReused() throws Exception {
+        Mockito.when(authService.refreshToken(eq("used"), any()))
+                .thenThrow(new com.example.financas.shared.exception.dto.BadRequestException("Refresh token has been invalidated"));
+
+        mockMvc.perform(post("/auth/refresh-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new RefreshTokenRequestDTO("used"))))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void refreshToken_ShouldReturnBadRequest_WhenBodyIsInvalid() throws Exception {
+        mockMvc.perform(post("/auth/refresh-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\":\"\"}"))
+                .andExpect(status().isBadRequest());
+
+        verify(authService, never()).refreshToken(any(), any());
+    }
+
+    @Test
+    void logout_ShouldReturnNoContent_WhenTokenIsValid() throws Exception {
+        mockMvc.perform(post("/auth/logout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new RefreshTokenRequestDTO("tok"))))
+                .andExpect(status().isNoContent());
+
+        verify(authService).logout(eq("tok"), any());
+    }
+
+    @Test
+    void logout_ShouldReturnBadRequest_WhenTokenBelongsToAnotherUser() throws Exception {
+        Mockito.doThrow(new com.example.financas.shared.exception.dto.BadRequestException("Invalid refresh token"))
+                .when(authService).logout(eq("foreign"), any());
+
+        mockMvc.perform(post("/auth/logout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new RefreshTokenRequestDTO("foreign"))))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void logout_ShouldReturnBadRequest_WhenBodyIsInvalid() throws Exception {
+        mockMvc.perform(post("/auth/logout")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
+
+        verify(authService, never()).logout(any(), any());
+    }
+
+    @Test
+    void logoutAll_ShouldReturnNoContent() throws Exception {
+        mockMvc.perform(post("/auth/logout-all"))
+                .andExpect(status().isNoContent());
+
+        verify(authService).logoutAll(any());
     }
 }

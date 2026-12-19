@@ -50,7 +50,7 @@ public class AuthController {
         this.authAttemptService.assertTwoFactorAllowed(data.email());
         Object newLogin;
         try {
-            newLogin = this.authService.login(data);
+            newLogin = this.authService.login(data, request.getHeader("User-Agent"));
         } catch (AuthenticationServiceException e) {
             // Falha interna (nao e erro de credencial): nao conta como tentativa.
             throw e;
@@ -69,10 +69,11 @@ public class AuthController {
     @ApiResponse(responseCode = "200", description = "Codigo validado com sucesso")
     @ApiResponse(responseCode = "401", description = "Codigo invalido")
     @ApiResponse(responseCode = "429", description = "2FA bloqueado por excesso de erros; veja o cabecalho Retry-After")
-    public ResponseEntity<LoginResponseDTO> verifyTwoFactorCode(@RequestBody @Valid TwoFactorDTO data, @AuthenticationPrincipal User user) {
+    public ResponseEntity<LoginResponseDTO> verifyTwoFactorCode(@RequestBody @Valid TwoFactorDTO data, @AuthenticationPrincipal User user,
+                                                                  HttpServletRequest request) {
         this.authAttemptService.assertTwoFactorAllowed(user.getEmail());
         try {
-            LoginResponseDTO newLogin = this.authService.verifyTwoFactorCode(data.code(), user);
+            LoginResponseDTO newLogin = this.authService.verifyTwoFactorCode(data.code(), user, request.getHeader("User-Agent"));
             return ResponseEntity.ok(newLogin);
         } catch (BadCredentialsException e) {
             // Contador acumulado por usuario: a cada 5 erros o codigo vigente e invalidado; 10 bloqueiam (429).
@@ -90,9 +91,33 @@ public class AuthController {
                     "e retorna um novo acessToken e refreshToken para o usuario")
     @ApiResponse(responseCode = "200", description = "Token validado e novos tokens retornados")
     @ApiResponse(responseCode = "400", description = "Token invalido")
-    public ResponseEntity<LoginResponseDTO> refreshToken(@RequestBody @Valid RefreshTokenRequestDTO data) {
-        LoginResponseDTO newLogin = this.authService.refreshToken(data.refreshToken());
+    public ResponseEntity<LoginResponseDTO> refreshToken(@RequestBody @Valid RefreshTokenRequestDTO data,
+                                                          HttpServletRequest request) {
+        LoginResponseDTO newLogin = this.authService.refreshToken(data.refreshToken(), request.getHeader("User-Agent"));
         return ResponseEntity.ok(newLogin);
+    }
+
+    @PostMapping("/logout")
+    @Operation(summary = "Encerra a sessao do dispositivo",
+            description = "Revoga a familia do refresh token enviado (so aquele dispositivo). " +
+                    "O access token continua valido ate expirar (10 minutos).")
+    @ApiResponse(responseCode = "204", description = "Sessao encerrada")
+    @ApiResponse(responseCode = "400", description = "Refresh token invalido ou de outro usuario")
+    @ApiResponse(responseCode = "401", description = "Nao autenticado")
+    public ResponseEntity<Void> logout(@RequestBody @Valid RefreshTokenRequestDTO data, @AuthenticationPrincipal User user) {
+        this.authService.logout(data.refreshToken(), user);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/logout-all")
+    @Operation(summary = "Encerra todas as sessoes do usuario",
+            description = "Revoga os refresh tokens de todos os dispositivos. " +
+                    "O access token continua valido ate expirar (10 minutos).")
+    @ApiResponse(responseCode = "204", description = "Sessoes encerradas")
+    @ApiResponse(responseCode = "401", description = "Nao autenticado")
+    public ResponseEntity<Void> logoutAll(@AuthenticationPrincipal User user) {
+        this.authService.logoutAll(user);
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/request-password-recovery")

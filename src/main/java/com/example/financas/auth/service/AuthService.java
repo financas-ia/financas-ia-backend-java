@@ -68,7 +68,7 @@ public class AuthService {
     }
 
     @SuppressWarnings("unchecked")
-    public <T> T login(LoginDTO data) {
+    public <T> T login(LoginDTO data, String userAgent) {
         // authenticate carrega o usuario via AuthorizationService (contexto de sistema proprio, sem transacao ativa).
         var usernamePassword = new UsernamePasswordAuthenticationToken(IdentityNormalizer.normalizeEmail(data.email()), data.password());
         var auth = this.authenticationManager.authenticate(usernamePassword);
@@ -76,12 +76,9 @@ public class AuthService {
         User user = (User) auth.getPrincipal();
 
         if (!user.isTwoFactorEnabled()) {
-            var refreshToken = this.refreshTokenService.createRefreshToken(user.getEmail());
-            inSystemTransaction("auth:login", () -> {
-                this.refreshTokenService.invalidRefreshToken(user);
-                this.refreshTokenService.saveRefreshToken(refreshToken, user);
-                return null;
-            });
+            // Login nao revoga as outras sessoes: cada login abre uma familia nova (limite de 5 ativas).
+            String refreshToken = inSystemTransaction("auth:login",
+                    () -> this.refreshTokenService.startSession(user, userAgent));
             var acessToken = acessTokenJwt.generateToken(user.getEmail());
             return (T) new LoginResponseDTO(acessToken, refreshToken);
         }
@@ -106,38 +103,35 @@ public class AuthService {
     }
 
     @Transactional
-    public LoginResponseDTO verifyTwoFactorCode(String code, User user) {
+    public LoginResponseDTO verifyTwoFactorCode(String code, User user, String userAgent) {
         twoFactorCodeService.validTwoFactorCode(user, code);
 
-        this.refreshTokenService.invalidRefreshToken(user);
-        var refreshToken = this.refreshTokenService.createRefreshToken(user.getEmail());
-        this.refreshTokenService.saveRefreshToken(refreshToken, user);
+        var refreshToken = this.refreshTokenService.startSession(user, userAgent);
         var acessToken = acessTokenJwt.generateToken(user.getEmail());
         return new LoginResponseDTO(acessToken, refreshToken);
     }
 
-    public LoginResponseDTO refreshToken(String refreshToken) {
-        return inSystemTransaction("auth:refresh", () -> {
-            String subject = this.refreshTokenService.validateRefreshToken(refreshToken);
-            if (subject == null) {
-                throw new BadRequestException("Invalid Token");
-            }
-            String email = IdentityNormalizer.normalizeEmail(subject);
+    public LoginResponseDTO refreshToken(String refreshToken, String userAgent) {
+        // Reuso: a revogacao da familia precisa commitar, entao o 400 sai depois da transacao.
+        RefreshTokenService.Rotation rotation = inSystemTransaction("auth:refresh",
+                () -> this.refreshTokenService.rotate(refreshToken, userAgent));
+        if (rotation == null) {
+            throw new BadRequestException("Refresh token has been invalidated");
+        }
+        var acessToken = acessTokenJwt.generateToken(rotation.user().getEmail());
+        return new LoginResponseDTO(acessToken, rotation.refreshToken());
+    }
 
-            Optional<User> auxUser = this.userRepository.findByEmail(email);
+    /** Revoga a sessao (familia) do refresh token enviado. Roda no contexto do usuario autenticado (RLS). */
+    @Transactional
+    public void logout(String refreshToken, User user) {
+        this.refreshTokenService.revokeSession(refreshToken, user);
+    }
 
-            if (auxUser.isEmpty()) {
-                throw new NotFoundException("User not found");
-            }
-
-            User user = auxUser.get();
-
-            this.refreshTokenService.invalidRefreshToken(user);
-            var newRefreshToken = this.refreshTokenService.createRefreshToken(email);
-            this.refreshTokenService.saveRefreshToken(newRefreshToken, user);
-            var acessToken = acessTokenJwt.generateToken(email);
-            return new LoginResponseDTO(acessToken, newRefreshToken);
-        });
+    /** Revoga todas as sessoes do usuario autenticado. */
+    @Transactional
+    public void logoutAll(User user) {
+        this.refreshTokenService.revokeAll(user);
     }
 
     public void forgorPassword(String rawEmail) {
@@ -173,7 +167,7 @@ public class AuthService {
             user.setPassword(hashPassword);
             userRepository.save(user);
             // Mesma transacao: senha nova, todos os refresh tokens revogados e demais tokens de recuperacao invalidos.
-            this.refreshTokenService.invalidRefreshToken(user);
+            this.refreshTokenService.revokeAll(user);
             this.passwordRecoveryService.invalidAllTokens(user);
             this.passwordRecoveryService.completeRecovery(passwordRecovery);
             return null;

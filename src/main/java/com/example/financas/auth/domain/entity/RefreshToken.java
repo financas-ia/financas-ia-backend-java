@@ -28,11 +28,25 @@ public class RefreshToken {
     @UuidGenerator
     private UUID id;
 
-    @Column(nullable = false)
-    private String token;
+    /** SHA-256 hexadecimal do JWT; o token em claro nunca e gravado. */
+    @Column(name = "token_hash", nullable = false, length = 64)
+    private String tokenHash;
 
-    @Column(nullable = false)
-    private boolean valid = true;
+    /** Sessao (dispositivo): todos os tokens rotacionados a partir do mesmo login compartilham a familia. */
+    @Column(name = "family_id", nullable = false)
+    private UUID familyId;
+
+    @Column(name = "expires_at", nullable = false)
+    private Instant expiresAt;
+
+    @Column(name = "revoked_at")
+    private Instant revokedAt;
+
+    @Column(name = "last_used_at")
+    private Instant lastUsedAt;
+
+    @Column(name = "user_agent", length = 255)
+    private String userAgent;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id", nullable = false)

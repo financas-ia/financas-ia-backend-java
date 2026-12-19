@@ -28,6 +28,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -137,7 +138,7 @@ class SecurityChainWebTest {
 
     @Test
     void login_badCredentials_returns401Json() throws Exception {
-        when(authService.login(any())).thenThrow(new BadCredentialsException("Bad credentials"));
+        when(authService.login(any(), any())).thenThrow(new BadCredentialsException("Bad credentials"));
 
         mockMvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"a@x.com\",\"password\":\"123456\"}"))
@@ -160,7 +161,7 @@ class SecurityChainWebTest {
     void verify2fa_validPreAuthTokenAndCorrectCode_returns200WithTokens() throws Exception {
         User u = user("u@x.com", RoleUser.USER);
         when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(u);
-        when(authService.verifyTwoFactorCode("123456", u))
+        when(authService.verifyTwoFactorCode("123456", u, null))
                 .thenReturn(new com.example.financas.auth.domain.dto.LoginResponseDTO("acc", "ref"));
         String token = preAuthTokenJwt.generatePreAuthToken("u@x.com");
 
@@ -230,7 +231,7 @@ class SecurityChainWebTest {
     void verify2fa_wrongCode_returns401WithGenericBody() throws Exception {
         User u = user("u@x.com", RoleUser.USER);
         when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(u);
-        when(authService.verifyTwoFactorCode(any(), any()))
+        when(authService.verifyTwoFactorCode(any(), any(), any()))
                 .thenThrow(new BadCredentialsException("Invalid two-factor code"));
         String token = preAuthTokenJwt.generatePreAuthToken("u@x.com");
 
@@ -256,7 +257,7 @@ class SecurityChainWebTest {
     void verify2fa_fifthWrongCode_recordsFailureAndInvalidatesCode() throws Exception {
         User u = user("u@x.com", RoleUser.USER);
         when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(u);
-        when(authService.verifyTwoFactorCode(any(), any()))
+        when(authService.verifyTwoFactorCode(any(), any(), any()))
                 .thenThrow(new BadCredentialsException("Invalid two-factor code"));
         when(authAttemptService.recordTwoFactorFailure("u@x.com")).thenReturn(5);
         when(authAttemptService.shouldInvalidateCode(5)).thenReturn(true);
@@ -273,7 +274,7 @@ class SecurityChainWebTest {
     void verify2fa_wrongCodeBelowLimit_doesNotInvalidateCode() throws Exception {
         User u = user("u@x.com", RoleUser.USER);
         when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(u);
-        when(authService.verifyTwoFactorCode(any(), any()))
+        when(authService.verifyTwoFactorCode(any(), any(), any()))
                 .thenThrow(new BadCredentialsException("Invalid two-factor code"));
         String token = preAuthTokenJwt.generatePreAuthToken("u@x.com");
 
@@ -298,6 +299,52 @@ class SecurityChainWebTest {
                 .andExpect(status().isTooManyRequests())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Retry-After", "600"));
 
-        org.mockito.Mockito.verify(authService, org.mockito.Mockito.never()).verifyTwoFactorCode(any(), any());
+        org.mockito.Mockito.verify(authService, org.mockito.Mockito.never()).verifyTwoFactorCode(any(), any(), any());
+    }
+
+    @Test
+    void logout_noCredentials_returns401Json() throws Exception {
+        mockMvc.perform(post("/auth/logout").contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"r\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.status").value("401 UNAUTHORIZED"));
+        mockMvc.perform(post("/auth/logout-all"))
+                .andExpect(status().isUnauthorized());
+
+        org.mockito.Mockito.verifyNoInteractions(authService);
+    }
+
+    @Test
+    void logout_preAuthToken_returns401() throws Exception {
+        String token = preAuthTokenJwt.generatePreAuthToken("u@x.com");
+
+        mockMvc.perform(post("/auth/logout-all").header("Authorization", "Bearer " + token))
+                .andExpect(status().isUnauthorized());
+
+        org.mockito.Mockito.verifyNoInteractions(authService);
+    }
+
+    @Test
+    void logoutAndLogoutAll_validAccessToken_return204() throws Exception {
+        User u = user("u@x.com", RoleUser.USER);
+        when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(u);
+        String token = acessTokenJwt.generateToken("u@x.com");
+
+        mockMvc.perform(post("/auth/logout").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"r\"}"))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(post("/auth/logout-all").header("Authorization", "Bearer " + token))
+                .andExpect(status().isNoContent());
+
+        org.mockito.Mockito.verify(authService).logout("r", u);
+        org.mockito.Mockito.verify(authService).logoutAll(u);
+    }
+
+    @Test
+    void refreshToken_isPublicAndReuseReturns400Json() throws Exception {
+        when(authService.refreshToken(eq("used"), any()))
+                .thenThrow(new com.example.financas.shared.exception.dto.BadRequestException("Refresh token has been invalidated"));
+
+        mockMvc.perform(post("/auth/refresh-token").contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"used\"}"))
+                .andExpect(status().isBadRequest());
     }
 }
