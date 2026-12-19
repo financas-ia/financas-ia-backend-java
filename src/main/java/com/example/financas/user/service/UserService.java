@@ -1,6 +1,7 @@
 package com.example.financas.user.service;
 
 import com.example.financas.auth.service.AuthService;
+import com.example.financas.config.db.SystemContext;
 import com.example.financas.shared.exception.ConflictException;
 import com.example.financas.shared.exception.NotFoundException;
 import com.example.financas.pluggy.service.BudgetService;
@@ -11,12 +12,15 @@ import com.example.financas.user.domain.dto.UserResponseDTO;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.repository.UserRepository;
 import com.example.financas.user.repository.spec.UserSpec;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.UUID;
 
@@ -27,39 +31,51 @@ public class UserService {
     private final PasswordEncoder passwordEncoder;
     private final AuthService authService;
     private final BudgetService budgetService;
+    private final TransactionTemplate transactionTemplate;
 
-    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder, AuthService authService, BudgetService budgetService) {
+    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder, AuthService authService, BudgetService budgetService,
+                       PlatformTransactionManager transactionManager) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.authService = authService;
         this.budgetService = budgetService;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
-    @Transactional
+    /**
+     * Cadastro publico (sem usuario logado): unicidade, insert e budget do mes rodam em contexto de sistema
+     * (ADR-010), com a transacao aberta dentro do bloco. Corrida entre dois cadastros iguais vira 409 pela constraint.
+     */
     public UserResponseDTO createUser(CreateUserDTO createUserDTO) {
-        if (this.userRepository.existsByCpf(createUserDTO.cpf())) {
-            throw new ConflictException("CPF already used");
+        try {
+            return SystemContext.run("auth:signup", () -> transactionTemplate.execute(status -> {
+                if (this.userRepository.existsByCpf(createUserDTO.cpf())) {
+                    throw new ConflictException("CPF already used");
+                }
+
+                if (this.userRepository.existsByEmail(createUserDTO.email())) {
+                    throw new ConflictException("Email already used");
+                }
+
+                User user = new User();
+                user.setCpf(createUserDTO.cpf());
+                user.setEmail(createUserDTO.email());
+                user.setName(createUserDTO.name());
+                user.setDateOfBirth(createUserDTO.dateOfBirth());
+                user.setPhoneNumber(createUserDTO.phoneNumber());
+                user.setTwoFactorEnabled(false);
+                String bcryptPassword = this.passwordEncoder.encode(createUserDTO.password());
+                user.setPassword(bcryptPassword);
+                user.setPhotoUrl(null);
+
+                User newUser = this.userRepository.save(user);
+                this.budgetService.createBudgetByUser(newUser);
+
+                return new UserResponseDTO(newUser);
+            }));
+        } catch (DataIntegrityViolationException e) {
+            throw new ConflictException("CPF or email already used");
         }
-
-        if (this.userRepository.existsByEmail(createUserDTO.email())) {
-            throw new ConflictException("Email already used");
-        }
-
-        User user = new User();
-        user.setCpf(createUserDTO.cpf());
-        user.setEmail(createUserDTO.email());
-        user.setName(createUserDTO.name());
-        user.setDateOfBirth(createUserDTO.dateOfBirth());
-        user.setPhoneNumber(createUserDTO.phoneNumber());
-        user.setTwoFactorEnabled(false);
-        String bcryptPassword = this.passwordEncoder.encode(createUserDTO.password());
-        user.setPassword(bcryptPassword);
-        user.setPhotoUrl(null);
-
-        User newUser = this.userRepository.save(user);
-        this.budgetService.createBudgetByUser(newUser);
-
-        return new UserResponseDTO(newUser);
     }
 
     @Transactional(readOnly = true)
@@ -83,33 +99,45 @@ public class UserService {
         return users.map(UserResponseDTO::new);
     }
 
-    @Transactional
     public UserResponseDTO updateUser(UUID id, UpdateUserDTO data, User authenticatedUser) {
         this.authService.validateUser(id, authenticatedUser);
-        User user = this.userRepository.findById(id)
-                .orElseThrow(() -> new NotFoundException("User not found"));
 
-        if (data.email() != null && !data.email().equals(user.getEmail())) {
-            if (this.userRepository.existsByEmail(data.email())) {
+        // O RLS esconde linhas de outros usuarios: a unicidade do e-mail so e visivel em contexto de sistema.
+        // A checagem roda antes e fora da transacao (o contexto nao pode abrir dentro dela); a constraint cobre a corrida.
+        if (data.email() != null) {
+            boolean takenByOther = SystemContext.run("auth:email-unique",
+                    () -> this.userRepository.findByEmail(data.email()))
+                    .filter(other -> !other.getId().equals(id))
+                    .isPresent();
+            if (takenByOther) {
                 throw new ConflictException("Email already used");
             }
-            user.setEmail(data.email());
         }
 
-        if (data.name() != null) {
-            user.setName(data.name());
-        }
+        try {
+            // find + save na mesma transacao: a entidade nunca fica destacada (sem merge de colunas desatualizadas).
+            return transactionTemplate.execute(status -> {
+                User user = this.userRepository.findById(id)
+                        .orElseThrow(() -> new NotFoundException("User not found"));
 
-        if (data.dateOfBirth() != null) {
-            user.setDateOfBirth(data.dateOfBirth());
-        }
+                if (data.email() != null && !data.email().equals(user.getEmail())) {
+                    user.setEmail(data.email());
+                }
+                if (data.name() != null) {
+                    user.setName(data.name());
+                }
+                if (data.dateOfBirth() != null) {
+                    user.setDateOfBirth(data.dateOfBirth());
+                }
+                if (data.phoneNumber() != null) {
+                    user.setPhoneNumber(data.phoneNumber());
+                }
 
-        if (data.phoneNumber() != null) {
-            user.setPhoneNumber(data.phoneNumber());
+                return new UserResponseDTO(this.userRepository.save(user));
+            });
+        } catch (DataIntegrityViolationException e) {
+            throw new ConflictException("Email already used");
         }
-
-        User updatedUser = this.userRepository.save(user);
-        return new UserResponseDTO(updatedUser);
     }
 
     @Transactional

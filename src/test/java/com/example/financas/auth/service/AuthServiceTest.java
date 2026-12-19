@@ -14,6 +14,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -50,6 +51,9 @@ class AuthServiceTest {
     @Mock
     private UserRepository userRepository;
 
+    @Mock
+    private PlatformTransactionManager transactionManager;
+
     @InjectMocks
     private AuthService authService;
 
@@ -72,6 +76,28 @@ class AuthServiceTest {
         verify(refreshTokenService).saveRefreshToken("refreshToken", user);
         assertEquals("accessToken", response.acessToken());
         assertEquals("refreshToken", response.refreshToken());
+    }
+
+    @Test
+    void login_TwoFactorDisabled_ShouldWriteRefreshTokenInSystemContext() {
+        LoginDTO loginDTO = new LoginDTO("test@example.com", "password");
+        User user = mock(User.class);
+        when(user.isTwoFactorEnabled()).thenReturn(false);
+        when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
+                .thenReturn(new UsernamePasswordAuthenticationToken(user, null));
+        when(refreshTokenService.createRefreshToken(user.getEmail())).thenReturn("refreshToken");
+        java.util.concurrent.atomic.AtomicReference<com.example.financas.config.db.DbContext.Resolved> seen =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        doAnswer(inv -> {
+            seen.set(com.example.financas.config.db.DbContext.resolve().orElse(null));
+            return null;
+        }).when(refreshTokenService).saveRefreshToken("refreshToken", user);
+
+        authService.login(loginDTO);
+
+        assertNotNull(seen.get());
+        assertTrue(seen.get().system());
+        assertEquals("auth:login", seen.get().reason());
     }
 
     @Test

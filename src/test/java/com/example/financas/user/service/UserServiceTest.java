@@ -16,6 +16,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -44,6 +45,9 @@ class UserServiceTest {
 
     @Mock
     private BudgetService budgetService;
+
+    @Mock
+    private PlatformTransactionManager transactionManager;
 
     @InjectMocks
     private UserService userService;
@@ -181,7 +185,7 @@ class UserServiceTest {
         // Arrange
         UpdateUserDTO updateData = new UpdateUserDTO("new@example.com", "New Name", null, null);
         when(userRepository.findById(userId)).thenReturn(Optional.of(user));
-        when(userRepository.existsByEmail(updateData.email())).thenReturn(false);
+        when(userRepository.findByEmail(updateData.email())).thenReturn(Optional.empty());
         when(userRepository.save(any(User.class))).thenReturn(user);
 
         // Act
@@ -211,14 +215,36 @@ class UserServiceTest {
     void updateUser_WhenEmailAlreadyExists_ShouldThrowConflictException() {
         // Arrange
         UpdateUserDTO updateData = new UpdateUserDTO("existing@example.com", null, null, null);
-        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
-        when(userRepository.existsByEmail(updateData.email())).thenReturn(true);
+        User other = new User();
+        other.setId(UUID.randomUUID());
+        when(userRepository.findByEmail(updateData.email())).thenReturn(Optional.of(other));
 
         // Act & Assert
         ConflictException exception = assertThrows(ConflictException.class, () -> userService.updateUser(userId, updateData, user));
         assertEquals("Email already used", exception.getMessage());
-        verify(userRepository, times(1)).findById(userId);
-        verify(userRepository, times(1)).existsByEmail(updateData.email());
+        verify(userRepository, never()).findById(any());
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void updateUser_WhenEmailIsOwn_ShouldNotConflict() {
+        UpdateUserDTO updateData = new UpdateUserDTO(user.getEmail(), null, null, null);
+        when(userRepository.findByEmail(user.getEmail())).thenReturn(Optional.of(user));
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.save(any(User.class))).thenReturn(user);
+
+        assertNotNull(userService.updateUser(userId, updateData, user));
+    }
+
+    @Test
+    void updateUser_WhenConstraintRejectsEmail_ShouldThrowConflictException() {
+        UpdateUserDTO updateData = new UpdateUserDTO("race@example.com", null, null, null);
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.findByEmail(updateData.email())).thenReturn(Optional.empty());
+        when(userRepository.save(any(User.class)))
+                .thenThrow(new org.springframework.dao.DataIntegrityViolationException("uk_users_email"));
+
+        assertThrows(ConflictException.class, () -> userService.updateUser(userId, updateData, user));
     }
 
     @Test

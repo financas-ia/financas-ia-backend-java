@@ -4,6 +4,7 @@ import com.example.financas.auth.domain.dto.LoginDTO;
 import com.example.financas.auth.domain.dto.LoginResponseDTO;
 import com.example.financas.auth.domain.dto.TwoFactorDTO;
 import com.example.financas.auth.domain.entity.PasswordRecovery;
+import com.example.financas.config.db.SystemContext;
 import com.example.financas.config.jwt.AcessTokenJwt;
 import com.example.financas.config.jwt.PreAuthTokenJwt;
 import com.example.financas.shared.exception.ForbiddenException;
@@ -15,9 +16,13 @@ import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 @Service
 public class AuthService {
@@ -30,6 +35,7 @@ public class AuthService {
     private final UserRepository userRepository;
     private final PasswordRecoveryService passwordRecoveryService;
     private final BCryptPasswordEncoder bCryptPasswordEncoder;
+    private final TransactionTemplate transactionTemplate;
 
     public AuthService(
             AuthenticationManager authenticationManager,
@@ -39,7 +45,8 @@ public class AuthService {
             RefreshTokenService refreshTokenService,
             UserRepository userRepository,
             PasswordRecoveryService passwordRecoveryService,
-            BCryptPasswordEncoder bCryptPasswordEncoder) {
+            BCryptPasswordEncoder bCryptPasswordEncoder,
+            PlatformTransactionManager transactionManager) {
         this.authenticationManager = authenticationManager;
         this.acessTokenJwt = acessTokenJwt;
         this.preAuthTokenJwt = preAuthTokenJwt;
@@ -48,25 +55,41 @@ public class AuthService {
         this.userRepository = userRepository;
         this.passwordRecoveryService = passwordRecoveryService;
         this.bCryptPasswordEncoder = bCryptPasswordEncoder;
+        this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
-    @Transactional
+    /**
+     * Rotas publicas (sem usuario logado) acessam as tabelas de auth em contexto de sistema (ADR-010).
+     * O contexto precisa abrir antes da transacao, por isso a transacao comeca dentro do bloco.
+     */
+    private <T> T inSystemTransaction(String reason, Supplier<T> action) {
+        return SystemContext.run(reason, () -> transactionTemplate.execute(status -> action.get()));
+    }
+
+    @SuppressWarnings("unchecked")
     public <T> T login(LoginDTO data) {
+        // authenticate carrega o usuario via AuthorizationService (contexto de sistema proprio, sem transacao ativa).
         var usernamePassword = new UsernamePasswordAuthenticationToken(data.email(), data.password());
         var auth = this.authenticationManager.authenticate(usernamePassword);
 
         User user = (User) auth.getPrincipal();
 
         if (!user.isTwoFactorEnabled()) {
-            this.refreshTokenService.invalidRefreshToken(user);
             var refreshToken = this.refreshTokenService.createRefreshToken(user.getEmail());
-            this.refreshTokenService.saveRefreshToken(refreshToken, user);
+            inSystemTransaction("auth:login", () -> {
+                this.refreshTokenService.invalidRefreshToken(user);
+                this.refreshTokenService.saveRefreshToken(refreshToken, user);
+                return null;
+            });
             var acessToken = acessTokenJwt.generateToken(user.getEmail());
             return (T) new LoginResponseDTO(acessToken, refreshToken);
         }
 
         String code = twoFactorCodeService.genareteTwoFactorCode();
-        twoFactorCodeService.SaveTwoFactorCode(user, code);
+        inSystemTransaction("auth:login", () -> {
+            twoFactorCodeService.SaveTwoFactorCode(user, code);
+            return null;
+        });
         twoFactorCodeService.sendTwoFactorCode(user.getEmail(), code);
         var twoFactorToken = preAuthTokenJwt.generatePreAuthToken(user.getEmail());
         return (T) new TwoFactorDTO(twoFactorToken);
@@ -83,51 +106,63 @@ public class AuthService {
         return new LoginResponseDTO(acessToken, refreshToken);
     }
 
-    @Transactional
     public LoginResponseDTO refreshToken(String refreshToken) {
-        String email = this.refreshTokenService.validateRefreshToken(refreshToken);
-        if (email == null) {
-            throw new BadRequestException("Invalid Token");
-        }
+        return inSystemTransaction("auth:refresh", () -> {
+            String email = this.refreshTokenService.validateRefreshToken(refreshToken);
+            if (email == null) {
+                throw new BadRequestException("Invalid Token");
+            }
 
-        Optional<User> auxUser = this.userRepository.findByEmail(email);
+            Optional<User> auxUser = this.userRepository.findByEmail(email);
 
-        if (auxUser.isEmpty()) {
-            throw new NotFoundException("User not found");
-        }
+            if (auxUser.isEmpty()) {
+                throw new NotFoundException("User not found");
+            }
 
-        User user = auxUser.get();
+            User user = auxUser.get();
 
-        this.refreshTokenService.invalidRefreshToken(user);
-        var newRefreshToken = this.refreshTokenService.createRefreshToken(email);
-        this.refreshTokenService.saveRefreshToken(newRefreshToken, user);
-        var acessToken = acessTokenJwt.generateToken(email);
-        return new LoginResponseDTO(acessToken, newRefreshToken);
+            this.refreshTokenService.invalidRefreshToken(user);
+            var newRefreshToken = this.refreshTokenService.createRefreshToken(email);
+            this.refreshTokenService.saveRefreshToken(newRefreshToken, user);
+            var acessToken = acessTokenJwt.generateToken(email);
+            return new LoginResponseDTO(acessToken, newRefreshToken);
+        });
     }
 
-    @Transactional
     public void forgorPassword(String email) {
-        Optional<User> user = this.userRepository.findByEmail(email);
-        if (user.isEmpty()) {
-            return;
+        PendingRecovery pending = inSystemTransaction("auth:forgot-password", () -> {
+            Optional<User> user = this.userRepository.findByEmail(email);
+            if (user.isEmpty()) {
+                return null;
+            }
+
+            User forgotUser = user.get();
+
+            this.passwordRecoveryService.invalidAllTokens(forgotUser);
+            String token = this.passwordRecoveryService.generateRecoveryToken(forgotUser);
+            return new PendingRecovery(forgotUser, token);
+        });
+
+        // E-mail enviado depois do commit, fora da transacao.
+        if (pending != null) {
+            this.passwordRecoveryService.sendRecoveryEmail(pending.user(), pending.token());
         }
-
-        User forgotUser = user.get();
-
-        this.passwordRecoveryService.invalidAllTokens(forgotUser);
-        String token = this.passwordRecoveryService.generateRecoveryToken(forgotUser);
-        this.passwordRecoveryService.sendRecoveryEmail(forgotUser, token);
     }
 
-    @Transactional
-    public void resetPassword(String token, String newPassword) {
-        PasswordRecovery passwordRecovery = this.passwordRecoveryService.validateAndGetToken(token);
+    private record PendingRecovery(User user, String token) {
+    }
 
-        User user = passwordRecovery.getUser();
-        String hashPassword = this.bCryptPasswordEncoder.encode(newPassword);
-        user.setPassword(hashPassword);
-        userRepository.save(user);
-        this.passwordRecoveryService.completeRecovery(passwordRecovery);
+    public void resetPassword(String token, String newPassword) {
+        inSystemTransaction("auth:reset-password", () -> {
+            PasswordRecovery passwordRecovery = this.passwordRecoveryService.validateAndGetToken(token);
+
+            User user = passwordRecovery.getUser();
+            String hashPassword = this.bCryptPasswordEncoder.encode(newPassword);
+            user.setPassword(hashPassword);
+            userRepository.save(user);
+            this.passwordRecoveryService.completeRecovery(passwordRecovery);
+            return null;
+        });
     }
 
     public void validateUser(UUID featId, User authenticatedUser) {
