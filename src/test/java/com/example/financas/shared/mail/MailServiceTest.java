@@ -3,7 +3,6 @@ package com.example.financas.shared.mail;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mail.MailSendException;
@@ -20,8 +19,12 @@ class MailServiceTest {
 
     @Mock
     private JavaMailSender mailSender;
-    @InjectMocks
     private MailService mailService;
+
+    @org.junit.jupiter.api.BeforeEach
+    void setUp() {
+        mailService = new MailService(mailSender, "noreply@x.com", "http://localhost:5173");
+    }
 
     private SimpleMailMessage sent() {
         ArgumentCaptor<SimpleMailMessage> captor = ArgumentCaptor.forClass(SimpleMailMessage.class);
@@ -47,7 +50,26 @@ class MailServiceTest {
         SimpleMailMessage message = sent();
         assertArrayEquals(new String[]{"u@x.com"}, message.getTo());
         assertTrue(message.getSubject().contains("Redefini"));
-        assertTrue(message.getText().contains("reset-password?token=tok-123"));
+        assertEquals("noreply@x.com", message.getFrom());
+        assertTrue(message.getText().contains("http://localhost:5173/reset-password?token=tok-123"));
+    }
+
+    @Test
+    void sendResetPasswordEmail_trailingSlashInFrontendUrl_buildsLinkWithoutDoubleSlash() {
+        mailService = new MailService(mailSender, "noreply@x.com", "https://app.x.com/");
+
+        assertTrue(mailService.sendResetPasswordEmail("u@x.com", "tok"));
+
+        assertTrue(sent().getText().contains("https://app.x.com/reset-password?token=tok"));
+    }
+
+    @Test
+    void sendResetPasswordEmail_blankFrontendUrl_doesNotSendEmail() {
+        mailService = new MailService(mailSender, "noreply@x.com", " ");
+
+        assertFalse(mailService.sendResetPasswordEmail("u@x.com", "tok"));
+
+        org.mockito.Mockito.verifyNoInteractions(mailSender);
     }
 
     @Test
