@@ -3,12 +3,19 @@
 **Status:** Aprovado (2026-12-17)
 **Issue:** #54 (Flyway), #59 (Testcontainers), #61 (política de autorização). Issues novas sugeridas na seção "Issues".
 
+> **Nota de renumeração (2026-12-19), vinda de `docs/specs/fase-1-seguranca-infra.md`:**
+> - Com `out-of-order=false`, o número da migration segue a ordem real de merge. A trilha de auth mergeia antes do bloco I a migration da tabela `auth_attempts` (limitador de força bruta), que passa a ser a **V4**. As migrations do bloco I passam a ser **V5** (`rls_financial_tables`) e **V6** (`rls_users_and_auth_tables`). Onde este texto dizia V4/V5 para o bloco I, leia V5/V6. A V3 (já mergeada) cita "V4/V5" num comentário; migration mergeada é imutável, então esse comentário fica como está.
+> - Regra geral: quem mergear primeiro fica com o número menor. Se a ordem de merge mudar, o dev renumera a migration ainda não mergeada antes do merge (permitido: ela não está na `main`).
+> - A `auth_attempts` é uma 11ª tabela com RLS ligado já na V4, **sem dono-usuário**: tem policy só `TO financas_system` e nenhum grant nem policy para `financas_app`. Os testes da Tarefa 12 (guarda de RLS e isolamento) a incluem.
+> - Referências a "ADR-008" neste documento são a **ADR-010** no repositório (`docs/adr/010-migrations-flyway-e-row-level-security.md`; o 008 do repo é a ADR do Pluggy). Os textos abaixo já usam 010.
+> - Lista fixa de chamadores de `SystemContext` (Tarefa 8): além das classes ali citadas, ela inclui `AuthAttemptService` (reason `auth:rate-limit`), `AuthAttemptCleanupJob` (`job:auth-attempts-cleanup`, ambos da trilha de auth) e, depois, `RefreshTokenCleanupJob` (`job:refresh-token-cleanup`). Quem mergear depois do teste de arquitetura existir acrescenta a classe à lista; se o limitador mergear antes do teste, o bloco J já a inclui ao criar a lista.
+
 ## Objetivo
 
 1. Passar a versionar o schema do banco com migrations `.sql` (Flyway), sem `ddl-auto=create-drop`, e fixar a regra de que toda mudança futura de schema entra por migration nova.
 2. Adicionar isolamento por usuário **no próprio PostgreSQL** (Row Level Security), de modo que, mesmo com um bug de query ou de autorização na aplicação, o usuário A não leia nem grave dados do usuário B.
 3. Complementar o RLS com defesa em camadas na aplicação: toda query de dado financeiro filtra pelo usuário autenticado, e o `userId` deixa de vir do cliente.
-4. Registrar a decisão em ADR (nova ADR-008 e ajustes nas existentes).
+4. Registrar a decisão em ADR (nova ADR-010 e ajustes nas existentes).
 
 ## Contexto atual
 
@@ -106,6 +113,7 @@ Referências: `CLAUDE.md`, `docs/adr/001` (aponta Flyway como débito), `docs/ad
 | `/users/{id}` pelo dono | usuário | policy `id = current_user_id` |
 | Webhook `/pluggy/webhook` | **dois passos**: (1) sistema, `reason=webhook:resolve-item`, só `SELECT` do `Item` por `pluggyItemId` para obter `itemId` e `userId`; (2) `UserContext.runAs(userId)` com o papel `financas_app` para atualizar contas/transações/item | um bug no processamento do webhook não consegue gravar em dados de outro usuário (o `WITH CHECK` barra) |
 | Jobs `@Scheduled` `createBudget` e `updateBudget` | sistema, `reason=job:budget-monthly`/`job:budget-daily` | agregação entre usuários por natureza |
+| Limitador de tentativas de auth (`AuthAttemptService`, `AuthAttemptCleanupJob`; tabela `auth_attempts`, Fase 1) | sistema, `reason=auth:rate-limit` / `job:auth-attempts-cleanup` | a tabela não pertence a um usuário e é chamada antes da autenticação; só `financas_system` tem acesso |
 
 ### 5. Policies por tabela
 
@@ -132,6 +140,7 @@ Nas policies, chamar `(SELECT app.current_user_id())` (avaliado uma vez por quer
 | `tb_ia` | `user_id = (SELECT app.current_user_id())` | idem |
 | `refresh_tokens`, `password_recovery`, `two_factor_codes` | `user_id = (SELECT app.current_user_id())` | idem |
 | `users` | `SELECT`/`UPDATE`/`DELETE`: `id = (SELECT app.current_user_id()) OR (SELECT app.is_admin())`; `UPDATE ... WITH CHECK` igual; **sem policy de `INSERT`** para o app (cadastro só pelo sistema) | idem |
+| `auth_attempts` (V4, Fase 1) | **nenhuma policy e nenhum grant** para `financas_app` | `USING (true) WITH CHECK (true)`; grant `SELECT, INSERT, UPDATE, DELETE` só a `financas_system` |
 
 Detalhes:
 - `ENABLE ROW LEVEL SECURITY` em todas as tabelas acima; sem `FORCE` (ver Papéis). `forecast`, `tb_transactions` e `account` usam `EXISTS` na cadeia de FKs para não exigir mudança de entidade; com os indexes existentes (`idx_account_item_id`, `idx_transaction_account_id`, `idx_items_users_id`) o planner resolve como semi-join. Só se o `EXPLAIN` do IT/benchmark mostrar custo relevante, abrir migration futura que denormalize `users_id` em `account` e `tb_transactions` (mudança de entidade + backfill), não agora.
@@ -174,7 +183,7 @@ O `docker-compose.yml` ainda monta o script de init em `/docker-entrypoint-initd
 - Refatoração de auth/webhook/jobs/cadastro para o contexto correto.
 - Remoção do `userId` vindo do cliente e do acesso de ADMIN a dados financeiros (fecha #61).
 - Testcontainers PostgreSQL e ITs de isolamento; failsafe e ajuste do `ci.yml`.
-- ADR-008 e ajustes nas ADR-001, 003, 004, 006, 007; atualização do `CLAUDE.md`.
+- ADR-010 e ajustes nas ADR-001, 003, 004, 006, 007; atualização do `CLAUDE.md`.
 
 ### Fora
 - Mudar o subject do JWT de e-mail para id (reduziria a carga do usuário em contexto de sistema; fica como melhoria opcional).
@@ -191,7 +200,7 @@ O `docker-compose.yml` ainda monta o script de init em `/docker-entrypoint-initd
 - **ADMIN:** pode listar, ver, editar e apagar `users` (policy `is_admin`), com os mesmos 403/404 de hoje via `validateUser`. Não acessa contas, transações, budgets, itens, ia nem tokens de ninguém, inclusive de outros usuários (retorna 404/lista vazia).
 - **Entrada:** nenhum identificador de dono vem do cliente em rotas financeiras (query, body ou path). `GET /account` lista as contas do usuário autenticado.
 - **Contexto de sistema:** só nas operações da tabela "Quem opera como quê", sempre com `reason`, nunca por padrão, nunca exposto a rota de usuário. Sem contexto, o banco devolve zero linhas.
-- **Migrations:** toda mudança de schema (inclusive policies e grants) é uma migration nova; tabela nova nasce com `ENABLE ROW LEVEL SECURITY`, policies e grants; nenhuma edição de migration aplicada; `ddl-auto` nunca altera schema fora dos testes H2.
+- **Migrations:** toda mudança de schema (inclusive policies e grants) é uma migration nova; tabela nova nasce com `ENABLE ROW LEVEL SECURITY`, policies e grants; nenhuma edição de migration aplicada; `ddl-auto` nunca altera schema fora dos testes H2. O número segue a ordem real de merge (nota de renumeração no topo).
 - **Erros:** violação de `WITH CHECK` (`new row violates row-level security policy`) é bug de código: chega como `DataIntegrityViolation`/`DataAccessException`, vira 500 genérico (sem vazar SQL) e é logada com `ERROR`; não deve ocorrer em fluxo válido.
 - **Dinheiro/fuso:** nenhuma regra muda (BigDecimal, `America/Sao_Paulo`).
 - **Segurança:** nenhum segredo em migration ou no repositório; senhas dos papéis só por ambiente.
@@ -216,11 +225,11 @@ G e F/H são independentes; J exige H; I exige F, H, J e G; K exige I. Habilitar
 | K. Guard, ADRs e docs | 13 | nova issue |
 
 ### Tarefa 1 — ADRs e convenção (Bloco F)
-- Arquivos/camadas: criar `docs/adr/008-migrations-flyway-e-row-level-security.md` com o texto da seção "ADRs"; aplicar as alterações em `docs/adr/001`, `003`, `004`, `006`, `007`; atualizar `CLAUDE.md` (Stack, Comandos, Padrões obrigatórios, Cuidados conhecidos) conforme a seção "ADRs".
+- Arquivos/camadas: criar `docs/adr/010-migrations-flyway-e-row-level-security.md` com o texto da seção "ADRs"; aplicar as alterações em `docs/adr/001`, `003`, `004`, `006`, `007`; atualizar `CLAUDE.md` (Stack, Comandos, Padrões obrigatórios, Cuidados conhecidos) conforme a seção "ADRs".
 - Critérios de aceite:
-  - Dado o repositório, quando listo `docs/adr/`, então existe `008-...md` com Status "Aceito" e o `CLAUDE.md` cita "ADR-001 a ADR-008".
+  - Dado o repositório, quando listo `docs/adr/`, então existe `010-...md` com Status "Aceito" e o `CLAUDE.md` cita "ADR-001 a ADR-010".
   - Dado o `CLAUDE.md`, quando leio "Padrões obrigatórios", então há a regra de migrations imutáveis e de tabela nova com RLS.
-  - Dado `docs/adr/001`, então o item "ddl-auto=create-drop" está marcado como resolvido pela ADR-008.
+  - Dado `docs/adr/001`, então o item "ddl-auto=create-drop" está marcado como resolvido pela ADR-010.
 
 ### Tarefa 2 — Flyway, `V1__baseline.sql` e `ddl-auto=validate` (Bloco F)
 - Arquivos/camadas: `pom.xml` (Flyway), `application.properties` (props Flyway, `ddl-auto=validate`, remover `defer-datasource-initialization`, `show-sql` por profile), `src/main/resources/db/migration/V1__baseline.sql`, `application-test.properties` (`spring.flyway.enabled=false`, mantém `create-drop` do H2).
@@ -274,7 +283,7 @@ G e F/H são independentes; J exige H; I exige F, H, J e G; K exige I. Habilitar
   - Dado o contexto Spring, então `TransactionTemplate` e `@Transactional` usam o mesmo gerenciador.
 
 ### Tarefa 8 — Autenticação, cadastro e login no contexto de sistema (Bloco J)
-- Arquivos/camadas: `auth/service/AuthorizationService.loadUserByUsername` (system, `readOnly`), `AuthService.login/refreshToken/forgorPassword/resetPassword`, `UserService.createUser` (cadastro e verificações de unicidade; `updateUser` usa verificação de unicidade em sistema), `PasswordRecoveryService`/`RefreshTokenService` se necessário; teste de arquitetura com a lista fixa de chamadores de `SystemContext`.
+- Arquivos/camadas: `auth/service/AuthorizationService.loadUserByUsername` (system, `readOnly`), `AuthService.login/refreshToken/forgorPassword/resetPassword`, `UserService.createUser` (cadastro e verificações de unicidade; `updateUser` usa verificação de unicidade em sistema), `PasswordRecoveryService`/`RefreshTokenService` se necessário; teste de arquitetura com a lista fixa de chamadores de `SystemContext` (que inclui as classes da trilha de auth citadas na nota do topo).
 - Critérios de aceite (rodam sem RLS ligado ainda e continuam valendo depois):
   - Dado login com credenciais válidas, quando executo `POST /auth/login`, então 200 com tokens, e a escrita de `refresh_tokens` ocorreu em contexto de sistema.
   - Dado e-mail já usado por outro usuário, quando A faz `PUT /users/{idA}` com esse e-mail, então 409 (não 500 genérico).
@@ -297,13 +306,13 @@ G e F/H são independentes; J exige H; I exige F, H, J e G; K exige I. Habilitar
   - Dado o job diário rodando 2 vezes, então `monthExpenses` permanece igual (idempotência da Fase 0 mantida).
   - Dado falha em um lote, então lotes anteriores permanecem (transação por lote).
 
-### Tarefa 11 — `V4`: RLS nas tabelas financeiras e `V5`: `users` e tabelas de auth (Bloco I)
-- Arquivos/camadas: `V4__rls_financial_tables.sql` (`tb_items`, `account`, `tb_transactions`, `budget`, `forecast`, `tb_ia`), `V5__rls_users_and_auth_tables.sql` (`users`, `refresh_tokens`, `password_recovery`, `two_factor_codes`), com `ENABLE ROW LEVEL SECURITY`, policies `TO financas_app` e `TO financas_system` e grants conforme a seção 5.
+### Tarefa 11 — `V5`: RLS nas tabelas financeiras e `V6`: `users` e tabelas de auth (Bloco I)
+- Arquivos/camadas: `V5__rls_financial_tables.sql` (`tb_items`, `account`, `tb_transactions`, `budget`, `forecast`, `tb_ia`), `V6__rls_users_and_auth_tables.sql` (`users`, `refresh_tokens`, `password_recovery`, `two_factor_codes`; revoga o `INSERT` provisório de `financas_app` em `users` concedido na V2), com `ENABLE ROW LEVEL SECURITY`, policies `TO financas_app` e `TO financas_system` e grants conforme a seção 5. A `auth_attempts` (V4, trilha de auth) já nasce com RLS e policy só do sistema e não é tocada aqui.
 - Critérios de aceite:
-  - Dado `financas_app` sem contexto, quando `SELECT count(*)` em cada tabela, então 0.
+  - Dado `financas_app` sem contexto, quando `SELECT count(*)` em cada tabela com policy de app, então 0; em `auth_attempts`, erro de permissão (sem grant).
   - Dado a aplicação rodando em contexto real (login, `/transactional`, webhook, jobs), então os fluxos continuam passando (suíte de Tarefa 12).
   - Dado `financas_system` (contexto), então vê todas as linhas das tabelas.
-  - Dado `pg_class`, então `relrowsecurity = true` nas 10 tabelas e `relforcerowsecurity = false`.
+  - Dado `pg_class`, então `relrowsecurity = true` nas 10 tabelas (e em `auth_attempts`) e `relforcerowsecurity = false`.
 
 ### Tarefa 12 — ITs de isolamento e startup guard (Bloco I)
 - Arquivos/camadas: `RlsIsolationIT` (SQL direto + repositórios), `RlsHttpIT` (MockMvc com filtros reais e Testcontainers), `RlsSchemaGuardIT`, `RlsStartupGuard` (componente que no boot consulta `pg_roles`/`pg_class` e falha se `rolsuper`, `rolbypassrls` ou dono de tabelas).
@@ -317,9 +326,10 @@ G e F/H são independentes; J exige H; I exige F, H, J e G; K exige I. Habilitar
   - Dado o app conectado como `financas_app`, então `SET ROLE financas_migrator` falha e `SET LOCAL ROLE financas_system` funciona só dentro da transação.
   - Dado uma tabela nova sem RLS (simulada no teste), então o IT-guarda falha.
   - Dado o app configurado com o usuário dono/superuser, então o boot falha com mensagem clara (`RlsStartupGuard`).
+  - Dado `financas_app` fora de `SystemContext`, quando consulta `auth_attempts`, então erro de permissão; dentro de `SystemContext`, lê e grava.
 
 ### Tarefa 13 — Documentação final e ajustes de runbook (Bloco K)
-- Arquivos/camadas: `CLAUDE.md` (remover "Cuidados conhecidos" sobre `create-drop`; descrever papéis/contextos), `docs/specs/README.md` se necessário, runbook curto em `docs/` (ou na ADR-008) com: criação de papéis em produção, `baseline-on-migrate` para banco existente, como criar nova migration com RLS, como depurar "zero linhas" (falta de contexto).
+- Arquivos/camadas: `CLAUDE.md` (remover "Cuidados conhecidos" sobre `create-drop`; descrever papéis/contextos), `docs/specs/README.md` se necessário, runbook curto em `docs/` (ou na ADR-010) com: criação de papéis em produção, `baseline-on-migrate` para banco existente, como criar nova migration com RLS, como depurar "zero linhas" (falta de contexto), e a regra de numeração de migrations pela ordem de merge.
 - Critérios de aceite:
   - Dado um novo dev, quando segue o runbook, então sobe o ambiente do zero com `docker compose up` e roda `./mvnw clean verify` verde.
   - Dado o `CLAUDE.md`, então não há mais menção a `create-drop` como comportamento da aplicação (só do profile `test`).
@@ -338,10 +348,10 @@ G e F/H são independentes; J exige H; I exige F, H, J e G; K exige I. Habilitar
 
 ## ADRs
 
-### ADR-008 (nova): texto completo para `docs/adr/008-migrations-flyway-e-row-level-security.md`
+### ADR-010 (nova): texto completo para `docs/adr/010-migrations-flyway-e-row-level-security.md`
 
 ```markdown
-# ADR-008: Migrations com Flyway e Row Level Security no PostgreSQL
+# ADR-010: Migrations com Flyway e Row Level Security no PostgreSQL
 
 ## Status
 Aceito
@@ -380,13 +390,13 @@ A política de autorização decidida para dados financeiros é: só o dono aces
 
 ### Alterações nas ADRs existentes (o `dev` aplica em `docs/adr/`)
 
-- **ADR-001:** no item "Abandono do Prisma como ORM...", trocar a recomendação ("recomenda-se avaliação de Flyway ou Liquibase") por: "Resolvido pela ADR-008: Flyway com `ddl-auto=validate`; o `create-drop` permanece apenas no profile de teste com H2". Atualizar a frase sobre H2 em "Ecossistema maduro de testes" para: H2 só em testes unitários/slice; testes de integração de repositório e RLS usam Testcontainers PostgreSQL (ADR-008).
-- **ADR-003:** acrescentar na decisão 3: "Se o microsserviço Python vier a precisar de dados, não receberá credenciais do banco; qualquer acesso direto futuro usará um papel próprio, sujeito às policies de RLS (ADR-008)".
-- **ADR-004:** em "Decisão", incluir que a carga do usuário por e-mail (filtros JWT, login, refresh, recuperação de senha) e o cadastro executam em contexto de sistema do banco (ADR-008), e que o `PreAuthTokenFilter` define o usuário (mas não o papel ADMIN) para o contexto de `/auth/verify-2fa`. Em "Custos", registrar que o subject do JWT é o e-mail.
-- **ADR-006:** em "Decisão 1", dizer que o seed das categorias do sistema é feito por migration Flyway (ADR-008). Em "Decisão 2", dizer que a tabela de categorias terá RLS por dono: `SELECT` permitido para linhas com `owner_id IS NULL` (categorias do sistema) ou `owner_id = app.current_user_id()`; `INSERT/UPDATE/DELETE` só para linhas do próprio usuário; categorias do sistema só alteradas por migration.
-- **ADR-007:** acrescentar nota: "As tabelas do forecast/budget estão sob RLS; os jobs que calculam previsões rodam em contexto de sistema e a leitura pelo usuário segue o RLS (ADR-008)".
+- **ADR-001:** no item "Abandono do Prisma como ORM...", trocar a recomendação ("recomenda-se avaliação de Flyway ou Liquibase") por: "Resolvido pela ADR-010: Flyway com `ddl-auto=validate`; o `create-drop` permanece apenas no profile de teste com H2". Atualizar a frase sobre H2 em "Ecossistema maduro de testes" para: H2 só em testes unitários/slice; testes de integração de repositório e RLS usam Testcontainers PostgreSQL (ADR-010).
+- **ADR-003:** acrescentar na decisão 3: "Se o microsserviço Python vier a precisar de dados, não receberá credenciais do banco; qualquer acesso direto futuro usará um papel próprio, sujeito às policies de RLS (ADR-010)".
+- **ADR-004:** em "Decisão", incluir que a carga do usuário por e-mail (filtros JWT, login, refresh, recuperação de senha) e o cadastro executam em contexto de sistema do banco (ADR-010), e que o `PreAuthTokenFilter` define o usuário (mas não o papel ADMIN) para o contexto de `/auth/verify-2fa`. Em "Custos", registrar que o subject do JWT é o e-mail.
+- **ADR-006:** em "Decisão 1", dizer que o seed das categorias do sistema é feito por migration Flyway (ADR-010). Em "Decisão 2", dizer que a tabela de categorias terá RLS por dono: `SELECT` permitido para linhas com `owner_id IS NULL` (categorias do sistema) ou `owner_id = app.current_user_id()`; `INSERT/UPDATE/DELETE` só para linhas do próprio usuário; categorias do sistema só alteradas por migration.
+- **ADR-007:** acrescentar nota: "As tabelas do forecast/budget estão sob RLS; os jobs que calculam previsões rodam em contexto de sistema e a leitura pelo usuário segue o RLS (ADR-010)".
 - **ADR-002 e ADR-005:** sem alteração (nota: a ADR-005, sobre MinIO, não é afetada).
-- **`CLAUDE.md`:** Stack (+Flyway, Testcontainers); Comandos (`./mvnw clean verify` roda os `*IT` e exige Docker; `./mvnw test` não); Padrões obrigatórios (nova regra: "Banco: toda mudança de schema por migration nova em `db/migration`, nunca editar migration mergeada; tabela nova inclui `ENABLE ROW LEVEL SECURITY`, policies e grants; `SystemContext` só nas classes permitidas") e a frase de autorização passa a dizer que o RLS aplica a política; Cuidados conhecidos (substituir o item do `create-drop` por: schema por Flyway, `create-drop` só no profile `test`; app conecta como `financas_app`, "zero linhas" sem contexto indica falta de `SystemContext`/`runAs`); contagem de ADRs para 001 a 008.
+- **`CLAUDE.md`:** Stack (+Flyway, Testcontainers); Comandos (`./mvnw clean verify` roda os `*IT` e exige Docker; `./mvnw test` não); Padrões obrigatórios (nova regra: "Banco: toda mudança de schema por migration nova em `db/migration`, nunca editar migration mergeada; tabela nova inclui `ENABLE ROW LEVEL SECURITY`, policies e grants; `SystemContext` só nas classes permitidas") e a frase de autorização passa a dizer que o RLS aplica a política; Cuidados conhecidos (substituir o item do `create-drop` por: schema por Flyway, `create-drop` só no profile `test`; app conecta como `financas_app`, "zero linhas" sem contexto indica falta de `SystemContext`/`runAs`); contagem de ADRs para 001 a 010.
 
 ## Riscos e perguntas em aberto
 
@@ -400,7 +410,8 @@ A política de autorização decidida para dados financeiros é: só o dono aces
 - **Bug latente `Forecast`** (sem listener de auditoria); `deleteUser` quebra por FK com dados financeiros. O baseline os espelha de propósito.
 - **Docker obrigatório em `verify`:** pode atrasar o CI e o ciclo local.
 - **Unicidade de e-mail/CPF** sob RLS: `existsByEmail` por usuário comum só vê a própria linha; coberto na Tarefa 8 (verificação em sistema + 409 pela constraint).
-- **Implantação do bloco F (V2):** o `GRANT INSERT` em `users` concedido a `financas_app` na V2 é transitório e precisa ser revogado na migration que ligar o RLS em `users` (blocos J/I). Em produção, o dono do schema precisa de `CREATEROLE` ou admin option sobre `financas_system` para executar a V2. Bancos existentes (criados com `create-drop`) precisam ser recriados ou receber baseline, e o init de papéis só roda em volume novo.
+- **Implantação do bloco F (V2):** o `GRANT INSERT` em `users` concedido a `financas_app` na V2 é transitório e precisa ser revogado na migration que ligar o RLS em `users` (V6, bloco I). Em produção, o dono do schema precisa de `CREATEROLE` ou admin option sobre `financas_system` para executar a V2. Bancos existentes (criados com `create-drop`) precisam ser recriados ou receber baseline, e o init de papéis só roda em volume novo.
+- **Numeração de migrations entre trilhas (Fase 1):** `out-of-order=false` exige numeração pela ordem de merge; ver nota no topo e `docs/specs/fase-1-seguranca-infra.md`.
 
 ### Decisões tomadas (2026-12-17)
 
