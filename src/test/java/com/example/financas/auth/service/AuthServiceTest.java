@@ -284,4 +284,28 @@ class AuthServiceTest {
     }
 
 
+
+    @Test
+    void refreshToken_oldSubjectWithUppercase_normalizesLookup() {
+        User user = mock(User.class);
+        when(refreshTokenService.validateRefreshToken("old")).thenReturn("Ana@X.com");
+        when(userRepository.findByEmail("ana@x.com")).thenReturn(Optional.of(user));
+        when(refreshTokenService.createRefreshToken("ana@x.com")).thenReturn("r");
+        when(acessTokenJwt.generateToken("ana@x.com")).thenReturn("a");
+
+        LoginResponseDTO response = authService.refreshToken("old");
+
+        assertEquals("a", response.acessToken());
+    }
+
+    @Test
+    void forgorPassword_uppercaseEmail_looksUpCanonicalEmailAndSends() {
+        User user = mock(User.class);
+        when(userRepository.findByEmail("ana@x.com")).thenReturn(Optional.of(user));
+        when(passwordRecoveryService.generateRecoveryToken(user)).thenReturn("t");
+
+        authService.forgorPassword("ANA@X.com");
+
+        verify(passwordRecoveryService).sendRecoveryEmail(user, "t");
+    }
 }

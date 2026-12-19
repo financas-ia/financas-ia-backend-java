@@ -38,7 +38,7 @@ public class UserController {
     }
 
     @PostMapping()
-    @Operation(summary = "Cria os usuarios", description = "Recebe um DTO de criação de usuarios e retorna a entidade criada sem a senha")
+    @Operation(summary = "Cria os usuarios", description = "Recebe um DTO de criação de usuarios e retorna a entidade criada sem a senha. E-mail e case-insensitive (guardado em minusculas); CPF aceito com ou sem mascara e devolvido mascarado (***.DDD.DDD-**)")
     @ApiResponse(responseCode = "201", description = "Usuario criado com sucesso")
     @ApiResponse(responseCode = "409", description = "Email ou CPF ja está em uso")
     public ResponseEntity<UserResponseDTO> create(@RequestBody @Valid CreateUserDTO createUserDTO) {
@@ -64,7 +64,7 @@ public class UserController {
 
     @GetMapping("/{id}")
     @Operation(summary = "Busca um usuario por id",
-            description = "Recebe o id do usuario e retorna suas informações," +
+            description = "Recebe o id do usuario e retorna suas informações (CPF mascarado)," +
                         " somente o dono da conta e um admin podem acessar")
     @ApiResponse(responseCode = "200", description = "Usuario encontrado e retornado")
     @ApiResponse(responseCode = "404", description = "Usuario não encontrado")

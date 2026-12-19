@@ -1,5 +1,6 @@
 package com.example.financas.user.repository.spec;
 
+import com.example.financas.shared.normalization.IdentityNormalizer;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.domain.enums.RoleUser;
 import org.springframework.beans.factory.BeanRegistry;
@@ -21,14 +22,14 @@ public class UserSpec {
     public static Specification<User> hasEmail(String email) {
         return ((root, query, builder) -> {
             if (email == null || email.isBlank()) return null;
-            return builder.equal(root.get("email"), email);
+            return builder.equal(root.get("email"), IdentityNormalizer.normalizeEmail(email));
         });
     }
 
     public static Specification<User> hasCpf(String cpf) {
         return ((root, query, builder) -> {
             if (cpf == null || cpf.isBlank()) return null;
-            return builder.equal(root.get("cpf"), cpf);
+            return builder.equal(root.get("cpf"), IdentityNormalizer.normalizeCpf(cpf));
         });
     }
 
