@@ -1,0 +1,425 @@
+package com.example.financas.db;
+
+import com.example.financas.auth.domain.entity.TwoFactorCode;
+import com.example.financas.auth.repository.TwoFactorCodeRepository;
+import com.example.financas.config.db.DbContextConfig;
+import com.example.financas.config.db.SystemContext;
+import com.example.financas.config.db.UserContext;
+import com.example.financas.pluggy.repository.AccountRepository;
+import com.example.financas.pluggy.repository.BudgetRepository;
+import com.example.financas.pluggy.repository.ItemRepository;
+import com.example.financas.pluggy.repository.TransactionsRepository;
+import com.example.financas.support.PostgresIT;
+import com.example.financas.user.domain.entity.User;
+import com.example.financas.user.domain.enums.RoleUser;
+import com.example.financas.user.repository.UserRepository;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
+import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Supplier;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/**
+ * Isolamento por usuario com RLS ligado (V5/V6), contra PostgreSQL real e com o pool conectando como
+ * {@code financas_app}: SQL direto e repositorios, usuario A x B, ADMIN, pre-auth, sem contexto e sistema.
+ */
+@DataJpaTest(properties = {
+        "spring.jpa.hibernate.ddl-auto=validate",
+        "spring.flyway.enabled=true",
+        "spring.flyway.locations=classpath:db/migration",
+        "spring.flyway.clean-disabled=true",
+        "spring.datasource.hikari.maximum-pool-size=1"
+})
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@ImportAutoConfiguration(FlywayAutoConfiguration.class)
+@Import(DbContextConfig.class)
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
+class RlsIsolationIT extends PostgresIT {
+
+    /** Tabela -> coluna do id, para as 10 tabelas com dono. */
+    private static final List<String> TABLES = List.of(
+            "users", "refresh_tokens", "password_recovery", "two_factor_codes",
+            "tb_items", "account", "tb_transactions", "budget", "forecast", "tb_ia");
+
+    record Seed(UUID userId, Map<String, Object> ids) {
+        Object id(String table) {
+            return ids.get(table);
+        }
+    }
+
+    @Autowired
+    private JdbcTemplate jdbc;
+    @Autowired
+    private PlatformTransactionManager txManager;
+    @Autowired
+    private UserRepository userRepository;
+    @Autowired
+    private ItemRepository itemRepository;
+    @Autowired
+    private AccountRepository accountRepository;
+    @Autowired
+    private TransactionsRepository transactionsRepository;
+    @Autowired
+    private BudgetRepository budgetRepository;
+    @Autowired
+    private TwoFactorCodeRepository twoFactorCodeRepository;
+
+    private Seed a;
+    private Seed b;
+    private Seed admin;
+
+    @BeforeEach
+    void seed() {
+        SecurityContextHolder.clearContext();
+        a = seed(RoleUser.USER);
+        b = seed(RoleUser.USER);
+        admin = seed(RoleUser.ADMIN);
+    }
+
+    @AfterEach
+    void clear() {
+        SecurityContextHolder.clearContext();
+    }
+
+    // ----- helpers -----
+
+    private <T> T inTx(Supplier<T> action) {
+        return new TransactionTemplate(txManager).execute(s -> action.get());
+    }
+
+    private <T> T asSystem(Supplier<T> action) {
+        return SystemContext.run("test:rls-seed", () -> inTx(action));
+    }
+
+    private <T> T as(UUID userId, String authority, Supplier<T> action) {
+        User u = new User();
+        u.setId(userId);
+        u.setRole(RoleUser.USER);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(u, null, AuthorityUtils.createAuthorityList(authority)));
+        try {
+            return inTx(action);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    private <T> T asUser(Seed s, Supplier<T> action) {
+        return as(s.userId(), "ROLE_USER", action);
+    }
+
+    private Seed seed(RoleUser role) {
+        UUID user = UUID.randomUUID();
+        String suffix = user.toString().replace("-", "");
+        Map<String, Object> ids = new LinkedHashMap<>();
+        UUID item = UUID.randomUUID();
+        UUID account = UUID.randomUUID();
+        UUID tx = UUID.randomUUID();
+        UUID budget = UUID.randomUUID();
+        UUID forecast = UUID.randomUUID();
+        UUID ia = UUID.randomUUID();
+        UUID refresh = UUID.randomUUID();
+        UUID recovery = UUID.randomUUID();
+        ids.put("users", user);
+        ids.put("tb_items", item);
+        ids.put("account", account);
+        ids.put("tb_transactions", tx);
+        ids.put("budget", budget);
+        ids.put("forecast", forecast);
+        ids.put("tb_ia", ia);
+        ids.put("refresh_tokens", refresh);
+        ids.put("password_recovery", recovery);
+        asSystem(() -> {
+            jdbc.update("INSERT INTO users (id, email, cpf, name, password, date_of_birth, phone_number, role, two_factor_enabled, created_at) "
+                    + "VALUES (?, ?, ?, 'Nome', 'hash', '1990-01-01', '11999999999', ?, false, now())",
+                    user, suffix + "@teste.com", suffix.substring(0, 11), role.name());
+            jdbc.update("INSERT INTO tb_items (id, pluggy_item_id, status, institution_name, institution_image_url, users_id) "
+                    + "VALUES (?, ?, 'UPDATED', 'Banco', 'http://img', ?)", item, "pl-" + suffix, user);
+            jdbc.update("INSERT INTO account (id, pluggy_account_id, type, subtype, number, balance, currency_code, name, item_id, created_at, updated_at) "
+                    + "VALUES (?, ?, 'BANK', 'CHECKING', '1', 10.00, 'BRL', 'Conta', ?, now(), now())", account, "pa-" + suffix, item);
+            jdbc.update("INSERT INTO tb_transactions (id, pluggy_transactions_id, description, amount, date, month_year, category, type, account_id) "
+                    + "VALUES (?, ?, 'Compra', 5.00, now(), '2026-12', 'Mercado', 'DEBIT', ?)", tx, "pt-" + suffix, account);
+            jdbc.update("INSERT INTO budget (id, month_budget, month_forecast, month_expenses, month_year, expected_returns, users_id, created_at) "
+                    + "VALUES (?, 100.00, 0, 0, '2026-12', 0, ?, now())", budget, user);
+            jdbc.update("INSERT INTO forecast (id, type, month_budget, media_average, month_year, budget_id, created_at) "
+                    + "VALUES (?, 'T', 1.00, 1.00, '2026-12', ?, now())", forecast, budget);
+            jdbc.update("INSERT INTO tb_ia (id, insight, user_id, created_at, updated_at) VALUES (?, 'x', ?, now(), now())", ia, user);
+            jdbc.update("INSERT INTO refresh_tokens (id, token, valid, user_id, created_at, updated_at) VALUES (?, ?, true, ?, now(), now())",
+                    refresh, "rt-" + suffix, user);
+            jdbc.update("INSERT INTO password_recovery (id, user_id, token, valid, expiration_date, created_at, updated_at) "
+                    + "VALUES (?, ?, ?, true, now() + interval '10 minutes', now(), now())", recovery, user, "pr-" + suffix);
+            Long codeId = jdbc.queryForObject("INSERT INTO two_factor_codes (user_id, valid, code, expiration_time, created_at, updated_at) "
+                    + "VALUES (?, true, 'hash', now() + interval '10 minutes', now(), now()) RETURNING id", Long.class, user);
+            ids.put("two_factor_codes", codeId);
+            return null;
+        });
+        return new Seed(user, ids);
+    }
+
+    private int count(String table) {
+        return jdbc.queryForObject("SELECT count(*) FROM " + table, Integer.class);
+    }
+
+    private List<Object> idsOf(String table) {
+        return jdbc.queryForList("SELECT id FROM " + table).stream().map(r -> (Object) r.values().iterator().next()).toList();
+    }
+
+    // ----- sem contexto -----
+
+    @Test
+    void semContexto_todasAsTabelas_devolvemZeroLinhas() {
+        for (String table : TABLES) {
+            assertThat(inTx(() -> count(table))).as(table).isZero();
+        }
+    }
+
+    @Test
+    void semContexto_nenhumaGravacaoEAceita() {
+        assertThatThrownBy(() -> inTx(() -> jdbc.update(
+                "INSERT INTO tb_ia (id, insight, user_id, created_at, updated_at) VALUES (?, 'x', ?, now(), now())",
+                UUID.randomUUID(), a.userId())))
+                .isInstanceOf(DataAccessException.class).rootCause().hasMessageContaining("row-level security");
+        assertThat(inTx(() -> jdbc.update("UPDATE budget SET month_budget = 1"))).isZero();
+        assertThat(inTx(() -> jdbc.update("DELETE FROM tb_transactions"))).isZero();
+    }
+
+    // ----- usuario A x B -----
+
+    @Test
+    void usuarioA_leTodasAsTabelasPorQueryNativa_vendoSoOsProprios() {
+        for (String table : TABLES) {
+            List<Object> seen = asUser(a, () -> idsOf(table));
+            assertThat(seen).as(table).contains(a.id(table)).doesNotContain(b.id(table)).doesNotContain(admin.id(table));
+        }
+    }
+
+    @Test
+    void usuarioA_buscaPorIdLinhasDeB_naoEncontra() {
+        for (String table : TABLES) {
+            Object other = b.id(table);
+            Integer found = asUser(a, () -> jdbc.queryForObject("SELECT count(*) FROM " + table + " WHERE id = ?", Integer.class, other));
+            assertThat(found).as(table).isZero();
+        }
+    }
+
+    @Test
+    void usuarioA_repositorios_findByIdDeB_devolveVazio() {
+        asUser(a, () -> {
+            assertThat(userRepository.findById(b.userId())).isEmpty();
+            assertThat(itemRepository.findById((UUID) b.id("tb_items"))).isEmpty();
+            assertThat(accountRepository.findById((UUID) b.id("account"))).isEmpty();
+            assertThat(transactionsRepository.findById((UUID) b.id("tb_transactions"))).isEmpty();
+            assertThat(budgetRepository.findById((UUID) b.id("budget"))).isEmpty();
+            return null;
+        });
+        asUser(a, () -> {
+            assertThat(userRepository.findById(a.userId())).isPresent();
+            assertThat(transactionsRepository.findById((UUID) a.id("tb_transactions"))).isPresent();
+            assertThat(budgetRepository.findById((UUID) a.id("budget"))).isPresent();
+            assertThat(userRepository.findAll()).extracting(User::getId).containsExactly(a.userId());
+            return null;
+        });
+    }
+
+    @Test
+    void usuarioA_insertEmTransacaoApontandoContaDeB_eRejeitado() {
+        assertThatThrownBy(() -> asUser(a, () -> jdbc.update(
+                "INSERT INTO tb_transactions (id, pluggy_transactions_id, description, amount, date, month_year, category, type, account_id) "
+                        + "VALUES (?, 'x', 'd', 1, now(), '2026-12', 'c', 'DEBIT', ?)", UUID.randomUUID(), b.id("account"))))
+                .isInstanceOf(DataAccessException.class).rootCause().hasMessageContaining("row-level security");
+    }
+
+    @Test
+    void usuarioA_insertEmContaApontandoItemDeB_eRejeitado() {
+        assertThatThrownBy(() -> asUser(a, () -> jdbc.update(
+                "INSERT INTO account (id, pluggy_account_id, type, subtype, number, balance, currency_code, name, item_id, created_at, updated_at) "
+                        + "VALUES (?, 'x', 'BANK', 'C', '1', 1, 'BRL', 'n', ?, now(), now())", UUID.randomUUID(), b.id("tb_items"))))
+                .isInstanceOf(DataAccessException.class).rootCause().hasMessageContaining("row-level security");
+    }
+
+    @Test
+    void usuarioA_insertEmBudgetEmNomeDeB_eRejeitado() {
+        assertThatThrownBy(() -> asUser(a, () -> jdbc.update(
+                "INSERT INTO budget (id, month_forecast, month_expenses, month_year, expected_returns, users_id, created_at) "
+                        + "VALUES (?, 0, 0, '2027-01', 0, ?, now())", UUID.randomUUID(), b.userId())))
+                .isInstanceOf(DataAccessException.class).rootCause().hasMessageContaining("row-level security");
+    }
+
+    @Test
+    void usuarioA_updateEDeleteEmLinhasDeB_afetamZeroLinhas() {
+        assertThat(asUser(a, () -> jdbc.update("UPDATE budget SET month_budget = 999 WHERE id = ?", b.id("budget")))).isZero();
+        assertThat(asUser(a, () -> jdbc.update("DELETE FROM budget WHERE id = ?", b.id("budget")))).isZero();
+        assertThat(asUser(a, () -> jdbc.update("UPDATE users SET name = 'x' WHERE id = ?", b.userId()))).isZero();
+        assertThat(asUser(a, () -> jdbc.update("DELETE FROM users WHERE id = ?", b.userId()))).isZero();
+        assertThat(asUser(a, () -> jdbc.update("UPDATE tb_transactions SET description = 'x' WHERE id = ?", b.id("tb_transactions")))).isZero();
+        assertThat(asSystem(() -> jdbc.queryForObject(
+                "SELECT month_budget FROM budget WHERE id = ?", java.math.BigDecimal.class, b.id("budget"))))
+                .isEqualByComparingTo("100.00");
+    }
+
+    @Test
+    void usuarioA_naoPodeMoverLinhaPropriaParaB_withCheck() {
+        assertThatThrownBy(() -> asUser(a, () -> jdbc.update("UPDATE tb_ia SET user_id = ? WHERE id = ?", b.userId(), a.id("tb_ia"))))
+                .isInstanceOf(DataAccessException.class).rootCause().hasMessageContaining("row-level security");
+    }
+
+    @Test
+    void usuarioA_naoInsereEmUsers_semGrantDeInsert() {
+        assertThatThrownBy(() -> asUser(a, () -> jdbc.update(
+                "INSERT INTO users (id, email, cpf, name, password, date_of_birth, phone_number, role, two_factor_enabled, created_at) "
+                        + "VALUES (?, 'x@x.com', '00000000000', 'n', 'p', '1990-01-01', '1', 'USER', false, now())", UUID.randomUUID())))
+                .isInstanceOf(DataAccessException.class).rootCause().hasMessageContaining("permission denied");
+    }
+
+    // ----- ADMIN -----
+
+    @Test
+    void admin_leTodosOsUsers_masDadosFinanceirosSoOsProprios() {
+        List<Object> users = as(admin.userId(), "ROLE_ADMIN", () -> idsOf("users"));
+        assertThat(users).contains(a.userId(), b.userId(), admin.userId());
+
+        for (String table : List.of("account", "tb_transactions", "budget", "forecast", "tb_items", "tb_ia",
+                "refresh_tokens", "password_recovery", "two_factor_codes")) {
+            List<Object> seen = as(admin.userId(), "ROLE_ADMIN", () -> idsOf(table));
+            assertThat(seen).as(table).containsExactly(admin.id(table));
+        }
+    }
+
+    @Test
+    void admin_editaEApagaUsers_masNaoDadosFinanceirosDeTerceiros() {
+        assertThat(as(admin.userId(), "ROLE_ADMIN", () -> jdbc.update("UPDATE users SET name = 'Editado' WHERE id = ?", b.userId()))).isEqualTo(1);
+        assertThat(as(admin.userId(), "ROLE_ADMIN", () -> jdbc.update("UPDATE budget SET month_budget = 1 WHERE id = ?", b.id("budget")))).isZero();
+        assertThat(as(admin.userId(), "ROLE_ADMIN", () -> jdbc.update("DELETE FROM tb_transactions WHERE id = ?", b.id("tb_transactions")))).isZero();
+        assertThat(as(admin.userId(), "ROLE_ADMIN", () -> transactionsRepository.findById((UUID) b.id("tb_transactions")))).isEmpty();
+    }
+
+    @Test
+    void preAuth_principalAdminSemRoleAdmin_naoEnxergaOutrosUsers() {
+        // /auth/verify-2fa: o principal e o usuario, mas a authority e so ROLE_PRE_AUTH.
+        List<Object> users = as(admin.userId(), "ROLE_PRE_AUTH", () -> idsOf("users"));
+        assertThat(users).containsExactly(admin.userId());
+    }
+
+    // ----- fluxo de 2FA (pre-auth) -----
+
+    @Test
+    void preAuth_twoFactorCodes_leConsomeEGravaSoOsDoProprioUsuario() {
+        User userA = asSystem(() -> userRepository.findById(a.userId()).orElseThrow());
+        User userB = asSystem(() -> userRepository.findById(b.userId()).orElseThrow());
+        Long codeA = (Long) a.id("two_factor_codes");
+        Long codeB = (Long) b.id("two_factor_codes");
+
+        List<TwoFactorCode> own = as(a.userId(), "ROLE_PRE_AUTH", () -> twoFactorCodeRepository.findByUserAndValidTrue(userA));
+        List<TwoFactorCode> foreign = as(a.userId(), "ROLE_PRE_AUTH", () -> twoFactorCodeRepository.findByUserAndValidTrue(userB));
+        assertThat(own).extracting(TwoFactorCode::getId).containsExactly(codeA);
+        assertThat(foreign).isEmpty();
+
+        assertThat(as(a.userId(), "ROLE_PRE_AUTH", () -> twoFactorCodeRepository.consume(codeB, Instant.now()))).isZero();
+        assertThat(as(a.userId(), "ROLE_PRE_AUTH", () -> twoFactorCodeRepository.consume(codeA, Instant.now()))).isEqualTo(1);
+        assertThat(as(a.userId(), "ROLE_PRE_AUTH", () -> twoFactorCodeRepository.consume(codeA, Instant.now()))).isZero();
+
+        // Refresh token do proprio usuario pode ser gravado no verify-2fa; o de outro, nao.
+        assertThat(as(a.userId(), "ROLE_PRE_AUTH", () -> jdbc.update(
+                "INSERT INTO refresh_tokens (id, token, valid, user_id, created_at, updated_at) VALUES (?, ?, true, ?, now(), now())",
+                UUID.randomUUID(), "n-" + UUID.randomUUID(), a.userId()))).isEqualTo(1);
+        assertThatThrownBy(() -> as(a.userId(), "ROLE_PRE_AUTH", () -> jdbc.update(
+                "INSERT INTO refresh_tokens (id, token, valid, user_id, created_at, updated_at) VALUES (?, ?, true, ?, now(), now())",
+                UUID.randomUUID(), "n-" + UUID.randomUUID(), b.userId())))
+                .isInstanceOf(DataAccessException.class).rootCause().hasMessageContaining("row-level security");
+    }
+
+    // ----- sistema -----
+
+    @Test
+    void sistema_veTodasAsLinhasEGravaEmQualquerTabela() {
+        for (String table : TABLES) {
+            List<Object> seen = asSystem(() -> idsOf(table));
+            assertThat(seen).as(table).contains(a.id(table), b.id(table), admin.id(table));
+        }
+        // cadastro: INSERT em users so pelo sistema
+        UUID novo = UUID.randomUUID();
+        String s = novo.toString().replace("-", "");
+        assertThat(asSystem(() -> jdbc.update(
+                "INSERT INTO users (id, email, cpf, name, password, date_of_birth, phone_number, role, two_factor_enabled, created_at) "
+                        + "VALUES (?, ?, ?, 'n', 'p', '1990-01-01', '1', 'USER', false, now())", novo, s + "@t.com", s.substring(0, 11)))).isEqualTo(1);
+    }
+
+    @Test
+    void sistema_leUsuarioPorEmail_comoNaCargaDeAutenticacao() {
+        String email = asSystem(() -> jdbc.queryForObject("SELECT email FROM users WHERE id = ?", String.class, b.userId()));
+        assertThat(asSystem(() -> userRepository.findByEmail(email))).isPresent();
+        // Sem contexto de sistema, o mesmo e-mail nao e encontrado: a unicidade/autenticacao dependem do sistema.
+        assertThat(inTx(() -> userRepository.findByEmail(email))).isEmpty();
+    }
+
+    // ----- webhook (runAs) -----
+
+    @Test
+    void runAs_gravaDadosDoProprioDono_masNaoContaDeOutroUsuario() {
+        UUID conta = UUID.randomUUID();
+        assertThat(UserContext.runAs(a.userId(), () -> inTx(() -> jdbc.update(
+                "INSERT INTO account (id, pluggy_account_id, type, subtype, number, balance, currency_code, name, item_id, created_at, updated_at) "
+                        + "VALUES (?, 'w', 'BANK', 'C', '1', 1, 'BRL', 'n', ?, now(), now())", conta, a.id("tb_items"))))).isEqualTo(1);
+
+        assertThatThrownBy(() -> UserContext.runAs(a.userId(), () -> inTx(() -> jdbc.update(
+                "INSERT INTO account (id, pluggy_account_id, type, subtype, number, balance, currency_code, name, item_id, created_at, updated_at) "
+                        + "VALUES (?, 'w2', 'BANK', 'C', '1', 1, 'BRL', 'n', ?, now(), now())", UUID.randomUUID(), b.id("tb_items")))))
+                .isInstanceOf(DataAccessException.class).rootCause().hasMessageContaining("row-level security");
+        assertThat(UserContext.runAs(a.userId(), () -> inTx(() -> jdbc.update(
+                "UPDATE tb_items SET status = 'ERROR' WHERE id = ?", b.id("tb_items"))))).isZero();
+        assertThat(UserContext.runAs(a.userId(), () -> inTx(() -> jdbc.update(
+                "UPDATE tb_items SET status = 'ERROR' WHERE id = ?", a.id("tb_items"))))).isEqualTo(1);
+    }
+
+    // ----- papeis -----
+
+    @Test
+    void app_naoAssumeODonoDoSchema_eSoAssumeOPapelDeSistemaDentroDaTransacao() {
+        assertThatThrownBy(() -> jdbc.execute("SET ROLE financas_owner"))
+                .isInstanceOf(DataAccessException.class).rootCause().hasMessageContaining("permission denied");
+
+        assertThat(inTx(() -> {
+            jdbc.execute("SET LOCAL ROLE financas_system");
+            return jdbc.queryForObject("SELECT current_user", String.class);
+        })).isEqualTo("financas_system");
+        assertThat(jdbc.queryForObject("SELECT current_user", String.class)).isEqualTo(APP_ROLE);
+    }
+
+    @Test
+    void authAttempts_appForaDoSistema_negado_eDentroDoSistemaLeEGrava() {
+        assertThatThrownBy(() -> inTx(() -> jdbc.queryForList("SELECT * FROM auth_attempts")))
+                .isInstanceOf(DataAccessException.class).rootCause().hasMessageContaining("permission denied");
+        assertThatThrownBy(() -> as(a.userId(), "ROLE_USER", () -> jdbc.queryForList("SELECT * FROM auth_attempts")))
+                .isInstanceOf(DataAccessException.class).rootCause().hasMessageContaining("permission denied");
+
+        UUID id = UUID.randomUUID();
+        assertThat(SystemContext.run("auth:rate-limit", () -> inTx(() -> jdbc.update(
+                "INSERT INTO auth_attempts (id, scope, key_hash, failures, window_started_at, updated_at) "
+                        + "VALUES (?, 'LOGIN_IP', ?, 1, now(), now())", id, id.toString().replace("-", "") + "00000000000000000000000000000000")))).isEqualTo(1);
+        assertThat(SystemContext.run("auth:rate-limit", () -> inTx(() -> jdbc.queryForObject(
+                "SELECT count(*) FROM auth_attempts WHERE id = ?", Integer.class, id)))).isEqualTo(1);
+    }
+}
