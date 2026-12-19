@@ -1,4 +1,4 @@
-package com.example.financas.exceptions.dto;
+package com.example.financas.shared.exception.dto;
 
 import org.springframework.http.HttpStatus;
 

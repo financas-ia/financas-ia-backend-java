@@ -1,4 +1,4 @@
-package com.example.financas.exceptions;
+package com.example.financas.shared.exception;
 
 public class NotFoundException extends RuntimeException {
     public NotFoundException(String message) {

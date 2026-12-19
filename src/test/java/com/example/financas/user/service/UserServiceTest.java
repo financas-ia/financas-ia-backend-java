@@ -1,8 +1,8 @@
 package com.example.financas.user.service;
 
 import com.example.financas.auth.service.AuthService;
-import com.example.financas.exceptions.ConflictException;
-import com.example.financas.exceptions.NotFoundException;
+import com.example.financas.shared.exception.ConflictException;
+import com.example.financas.shared.exception.NotFoundException;
 import com.example.financas.pluggy.service.BudgetService;
 import com.example.financas.user.domain.dto.CreateUserDTO;
 import com.example.financas.user.domain.dto.UpdateUserDTO;

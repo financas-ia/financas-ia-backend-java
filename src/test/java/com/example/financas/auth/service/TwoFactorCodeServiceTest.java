@@ -2,7 +2,7 @@ package com.example.financas.auth.service;
 
 import com.example.financas.auth.domain.entity.TwoFactorCode;
 import com.example.financas.auth.repository.TwoFactorCodeRepository;
-import com.example.financas.mail.MailService;
+import com.example.financas.shared.mail.MailService;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;

@@ -16,9 +16,9 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.jpa.domain.Specification;
 
-import com.example.financas.exceptions.NotFoundException;
+import com.example.financas.shared.exception.NotFoundException;
 import com.example.financas.user.domain.enums.RoleUser;
-import com.example.financas.exceptions.dto.BadRequestException;
+import com.example.financas.shared.exception.dto.BadRequestException;
 import com.example.financas.pluggy.domain.dto.TransactionalCategoryAmountDTO;
 import com.example.financas.pluggy.domain.dto.TransactionalCategoryAmountRequestDTO;
 import java.math.BigDecimal;

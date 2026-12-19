@@ -1,7 +1,7 @@
 package com.example.financas.pluggy.controller;
 
-import com.example.financas.exceptions.NotFoundException;
-import com.example.financas.exceptions.RestExceptionHandle;
+import com.example.financas.shared.exception.NotFoundException;
+import com.example.financas.shared.exception.RestExceptionHandle;
 import com.example.financas.pluggy.domain.dto.BudgetFilterDTO;
 import com.example.financas.pluggy.domain.dto.BudgetResponseDTO;
 import com.example.financas.pluggy.domain.dto.DefineBudgetDTO;

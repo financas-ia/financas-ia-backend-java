@@ -8,7 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.example.financas.exceptions.RestExceptionHandle;
+import com.example.financas.shared.exception.RestExceptionHandle;
 import com.example.financas.pluggy.domain.dto.AccountResponseDTO;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.service.AccountService;

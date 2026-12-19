@@ -2,7 +2,7 @@ package com.example.financas.pluggy.service;
 
 import ai.pluggy.client.response.WebhookEventPayload;
 import ai.pluggy.client.response.WebhookEventType;
-import com.example.financas.exceptions.NotFoundException;
+import com.example.financas.shared.exception.NotFoundException;
 import com.example.financas.pluggy.domain.dto.SaveItemDTO;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.domain.entity.Item;

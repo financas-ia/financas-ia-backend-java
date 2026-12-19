@@ -4,7 +4,7 @@ import com.example.financas.auth.service.AuthService;
 import com.example.financas.auth.controller.AuthController;
 import com.example.financas.config.jwt.AcessTokenJwt;
 import com.example.financas.config.jwt.PreAuthTokenJwt;
-import com.example.financas.exceptions.RestExceptionHandle;
+import com.example.financas.shared.exception.RestExceptionHandle;
 import com.example.financas.user.controller.UserController;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.domain.enums.RoleUser;

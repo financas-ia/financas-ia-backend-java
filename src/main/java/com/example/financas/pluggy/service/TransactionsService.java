@@ -1,8 +1,8 @@
 package com.example.financas.pluggy.service;
 
-import com.example.financas.exceptions.ForbiddenException;
-import com.example.financas.exceptions.NotFoundException;
-import com.example.financas.exceptions.dto.BadRequestException;
+import com.example.financas.shared.exception.ForbiddenException;
+import com.example.financas.shared.exception.NotFoundException;
+import com.example.financas.shared.exception.dto.BadRequestException;
 import com.example.financas.pluggy.domain.dto.TransactionalCategoryAmountDTO;
 import com.example.financas.pluggy.domain.dto.TransactionalCategoryAmountRequestDTO;
 import com.example.financas.pluggy.domain.dto.TransactionsFilterDTO;

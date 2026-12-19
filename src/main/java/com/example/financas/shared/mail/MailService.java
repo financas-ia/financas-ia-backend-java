@@ -1,4 +1,4 @@
-package com.example.financas.mail;
+package com.example.financas.shared.mail;
 
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;

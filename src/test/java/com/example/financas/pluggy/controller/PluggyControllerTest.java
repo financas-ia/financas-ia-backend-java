@@ -77,7 +77,7 @@ class PluggyControllerTest {
         // 3. Registramos o resolver no MockMvc
         mockMvc = MockMvcBuilders.standaloneSetup(pluggyController)
                 .setCustomArgumentResolvers(userArgumentResolver)
-                .setControllerAdvice(new com.example.financas.exceptions.RestExceptionHandle())
+                .setControllerAdvice(new com.example.financas.shared.exception.RestExceptionHandle())
                 .build();
 
         objectMapper = new ObjectMapper();
@@ -143,7 +143,7 @@ class PluggyControllerTest {
 
     @Test
     void saveItem_badRequestException_returns400() throws Exception {
-        doThrow(new com.example.financas.exceptions.dto.BadRequestException("Invalid item"))
+        doThrow(new com.example.financas.shared.exception.dto.BadRequestException("Invalid item"))
                 .when(pluggyService).startAccount(any(SaveItemDTO.class), any(User.class));
 
         mockMvc.perform(post("/pluggy/save-item")
@@ -155,7 +155,7 @@ class PluggyControllerTest {
 
     @Test
     void saveItem_notFoundException_returns404() throws Exception {
-        doThrow(new com.example.financas.exceptions.NotFoundException("Item not found"))
+        doThrow(new com.example.financas.shared.exception.NotFoundException("Item not found"))
                 .when(pluggyService).startAccount(any(SaveItemDTO.class), any(User.class));
 
         mockMvc.perform(post("/pluggy/save-item")
@@ -166,7 +166,7 @@ class PluggyControllerTest {
 
     @Test
     void saveItem_forbiddenException_returns403() throws Exception {
-        doThrow(new com.example.financas.exceptions.ForbiddenException("Acess denied"))
+        doThrow(new com.example.financas.shared.exception.ForbiddenException("Acess denied"))
                 .when(pluggyService).startAccount(any(SaveItemDTO.class), any(User.class));
 
         mockMvc.perform(post("/pluggy/save-item")

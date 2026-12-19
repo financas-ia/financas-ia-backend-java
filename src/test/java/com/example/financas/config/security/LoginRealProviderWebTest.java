@@ -1,6 +1,6 @@
 package com.example.financas.config.security;
 
-import com.example.financas.exceptions.RestExceptionHandle;
+import com.example.financas.shared.exception.RestExceptionHandle;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.domain.enums.RoleUser;
 import org.junit.jupiter.api.Test;

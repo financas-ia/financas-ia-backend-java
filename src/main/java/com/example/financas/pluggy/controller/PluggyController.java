@@ -4,7 +4,7 @@ import ai.pluggy.client.PluggyClient;
 import ai.pluggy.client.request.CreateConnectTokenRequest;
 import ai.pluggy.client.response.ConnectTokenResponse;
 import ai.pluggy.client.response.WebhookEventPayload;
-import com.example.financas.exceptions.ExternalServiceException;
+import com.example.financas.shared.exception.ExternalServiceException;
 import com.example.financas.pluggy.domain.dto.SaveItemDTO;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.service.PluggyService;
