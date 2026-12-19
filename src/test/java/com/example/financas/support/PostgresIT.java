@@ -47,6 +47,8 @@ public abstract class PostgresIT {
                     .withDatabaseName("financas")
                     .withUsername(OWNER_USER)
                     .withPassword(OWNER_PASS)
+                    // Banco descartavel: sem fsync o teste nao depende da velocidade do disco do Docker.
+                    .withCommand("postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off")
                     .withEnv("DB_APP_USER", APP_ROLE)
                     .withEnv("DB_APP_PASS", APP_PASS)
                     .withCopyFileToContainer(
@@ -69,6 +71,12 @@ public abstract class PostgresIT {
         registry.add("spring.flyway.password", () -> OWNER_PASS);
     }
 
+
+    /** Conexao do dono do schema (superusuario do container): so para montar cenarios que o app nao pode fazer. */
+    public static org.springframework.jdbc.datasource.DriverManagerDataSource ownerDataSource() {
+        return new org.springframework.jdbc.datasource.DriverManagerDataSource(
+                postgres.getJdbcUrl(), OWNER_USER, OWNER_PASS);
+    }
 
     private static boolean dockerAvailable() {
         try {
