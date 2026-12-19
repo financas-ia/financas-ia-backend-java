@@ -2,7 +2,7 @@ package com.example.financas.db;
 
 import com.example.financas.shared.mail.MailService;
 import com.example.financas.support.PostgresIT;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
@@ -58,7 +58,7 @@ class NormalizeEmailCpfIT extends PostgresIT {
     @Autowired
     private MockMvc mvc;
 
-    private final ObjectMapper json = new ObjectMapper().findAndRegisterModules();
+    private final ObjectMapper json = new ObjectMapper();
 
     private MockHttpServletRequestBuilder postJson(String url, Object body) throws Exception {
         String ip = "10.9." + (IP.incrementAndGet() / 250) + "." + (IP.get() % 250);

@@ -7,7 +7,7 @@ import com.example.financas.config.db.SystemContext;
 import com.example.financas.pluggy.service.BudgetService;
 import com.example.financas.shared.mail.MailService;
 import com.example.financas.support.PostgresIT;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -87,7 +87,7 @@ class RlsHttpIT extends PostgresIT {
     @Autowired
     private Clock clock;
 
-    private final ObjectMapper json = new ObjectMapper().findAndRegisterModules();
+    private final ObjectMapper json = new ObjectMapper();
 
     // ----- helpers -----
 
