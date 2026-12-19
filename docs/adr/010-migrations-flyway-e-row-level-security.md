@@ -19,6 +19,14 @@ A política de autorização decidida para dados financeiros é: só o dono aces
 6. **Defesa em camadas na aplicação.** Consultas de dados financeiros sempre filtram pelo usuário autenticado e o identificador do dono nunca vem do cliente. O `@Filter` do Hibernate não é adotado (não cobre `findById` nem SQL nativo e duplicaria o RLS).
 7. **Testes.** H2 permanece para testes unitários e de slice (Flyway desligado). O isolamento e a aderência entre migrations e entidades são provados com Testcontainers PostgreSQL (`*IT`, `maven-failsafe-plugin`), com a conexão feita como `financas_app`.
 
+## Implementação (blocos J, I e K)
+- **V1** baseline; **V2** papéis e grants; **V3** funções auxiliares (`app.current_user_id()`, `app.is_admin()`); **V4** `auth_attempts` (limitador de força bruta; RLS só para o sistema, `financas_app` sem acesso direto); **V5** RLS das tabelas financeiras; **V6** RLS de `users` e das tabelas de autenticação (e revogação do `GRANT INSERT` transitório em `users`).
+- `RlsJpaTransactionManager` (em `config/db`) aplica `set_config(..., true)` no início da transação, incluindo `application_name` com o motivo no contexto de sistema. `SystemContext.run(reason, ...)` e `UserContext.runAs(userId, ...)` definem o contexto explícito e **devem ser chamados fora de transação** (a transação começa dentro do bloco; do contrário lançam `IllegalStateException`). `SystemContextCallersTest` fixa as classes autorizadas.
+- `RlsStartupGuard` falha o boot se a conexão for superusuário, `BYPASSRLS` ou dona das tabelas. **Não se usa `FORCE ROW LEVEL SECURITY`.**
+- ADMIN só acessa `users`; não acessa dados financeiros (outro usuário recebe 404).
+- **Lição aprendida:** consulta de repositório executada dentro de `SystemContext.run`/`UserContext.runAs` sem transação não recebe o contexto e retorna zero linhas, sem erro. Toda consulta nesses blocos precisa de transação. Não há teste de arquitetura automático para isso (seria frágil); a regra é coberta pelos ITs de RLS e pela revisão.
+- Operação (papéis, `DB_APP_USER`, recriação do `pg_data`, baseline, numeração de migrations por ordem de merge e diagnóstico): `docs/runbook/banco-rls-e-migrations.md`.
+
 ## Consequências
 **Ganhos:**
 - Schema reprodutível e revisável em PR; fim do `create-drop` como mecanismo de schema.
@@ -33,5 +41,5 @@ A política de autorização decidida para dados financeiros é: só o dono aces
 - Lazy loading fora de transação deixa de funcionar (`spring.jpa.open-in-view=false`).
 - Testes de integração exigem Docker (Testcontainers); o CI roda `./mvnw clean verify` com Docker disponível.
 - O token JWT usa o e-mail como subject, então a carga do usuário na autenticação roda em contexto de sistema a cada requisição.
-- Operação da V2: o `GRANT INSERT` em `users` concedido a `financas_app` é transitório (o cadastro ainda roda como a aplicação) e deve ser revogado na migration que ligar o RLS em `users` (blocos J/I). Em produção, o dono do schema (`DB_USER`) precisa de `CREATEROLE` ou admin option sobre `financas_system` para executar a V2.
+- Operação da V2: o `GRANT INSERT` em `users` concedido a `financas_app` era transitório e é revogado na migration que liga o RLS em `users` (V6). Em produção, o dono do schema (`DB_USER`) precisa de `CREATEROLE` ou admin option sobre `financas_system` para executar a V2.
 - Bancos existentes, criados com `create-drop`, precisam ser recriados ou receber baseline (`baseline-on-migrate` com `baseline-version=1`, uma única vez); o script de init de papéis só roda em volume novo (recriar `pg_data` no compose).
