@@ -119,4 +119,11 @@ class CorsWebTest {
         assertThat(cfg.getAllowedOrigins()).containsExactly("https://a.test");
         assertThat(cfg.getAllowCredentials()).isTrue();
     }
+
+    @Test
+    void corsConfigurationSource_qualquerConfig_expoeRetryAfter() {
+        CorsConfigurationSource source = new CorsConfig().corsConfigurationSource("https://a.test");
+        CorsConfiguration cfg = source.getCorsConfiguration(new MockHttpServletRequest("GET", "/x"));
+        assertThat(cfg.getExposedHeaders()).containsExactly("Retry-After");
+    }
 }

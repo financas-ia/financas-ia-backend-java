@@ -8,10 +8,13 @@ on:
     branches:
       - main
 
-# Um run novo no mesmo ref cancela o anterior.
+permissions:
+  contents: read
+
+# Em PR, um run novo no mesmo ref cancela o anterior; na main todos os runs vao ate o fim.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -108,8 +111,10 @@ jobs:
 
   docker-image:
     runs-on: ubuntu-latest
-    # PRs de fork nao recebem segredos: o build da imagem exige o token do GitHub Packages.
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    # PRs de fork e do Dependabot nao recebem segredos: o build da imagem exige o token do GitHub Packages.
+    if: >-
+      github.actor != 'dependabot[bot]' &&
+      (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
