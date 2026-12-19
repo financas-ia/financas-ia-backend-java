@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+.git
+.github
+target
+.claude
+docs
+.idea
+*.iml
+HELP.md
