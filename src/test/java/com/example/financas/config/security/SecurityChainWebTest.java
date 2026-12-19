@@ -65,6 +65,10 @@ class SecurityChainWebTest {
     private SavePhotoService savePhotoService;
     @MockitoBean
     private AuthService authService;
+    @MockitoBean
+    private com.example.financas.auth.security.AuthAttemptService authAttemptService;
+    @MockitoBean
+    private com.example.financas.auth.service.TwoFactorCodeService twoFactorCodeService;
 
     private User user(String email, RoleUser role) {
         User u = new User();
@@ -234,5 +238,66 @@ class SecurityChainWebTest {
                         .contentType(MediaType.APPLICATION_JSON).content(VERIFY_BODY))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.message").value("Authentication required or invalid credentials"));
+    }
+
+    @Test
+    void login_blockedByRateLimit_returns429JsonWithRetryAfter() throws Exception {
+        org.mockito.Mockito.doThrow(new com.example.financas.shared.exception.TooManyRequestsException("Too many attempts. Try again later", 240))
+                .when(authAttemptService).assertLoginAllowed(any(), any());
+
+        mockMvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"a@x.com\",\"password\":\"123456\"}"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Retry-After", "240"))
+                .andExpect(jsonPath("$.status").value("429 TOO_MANY_REQUESTS"));
+    }
+
+    @Test
+    void verify2fa_fifthWrongCode_recordsFailureAndInvalidatesCode() throws Exception {
+        User u = user("u@x.com", RoleUser.USER);
+        when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(u);
+        when(authService.verifyTwoFactorCode(any(), any()))
+                .thenThrow(new BadCredentialsException("Invalid two-factor code"));
+        when(authAttemptService.recordTwoFactorFailure("u@x.com")).thenReturn(5);
+        when(authAttemptService.shouldInvalidateCode(5)).thenReturn(true);
+        String token = preAuthTokenJwt.generatePreAuthToken("u@x.com");
+
+        mockMvc.perform(post("/auth/verify-2fa").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content(VERIFY_BODY))
+                .andExpect(status().isUnauthorized());
+
+        org.mockito.Mockito.verify(twoFactorCodeService).invalidateCodes(u);
+    }
+
+    @Test
+    void verify2fa_wrongCodeBelowLimit_doesNotInvalidateCode() throws Exception {
+        User u = user("u@x.com", RoleUser.USER);
+        when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(u);
+        when(authService.verifyTwoFactorCode(any(), any()))
+                .thenThrow(new BadCredentialsException("Invalid two-factor code"));
+        String token = preAuthTokenJwt.generatePreAuthToken("u@x.com");
+
+        mockMvc.perform(post("/auth/verify-2fa").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content(VERIFY_BODY))
+                .andExpect(status().isUnauthorized());
+
+        org.mockito.Mockito.verify(authAttemptService).recordTwoFactorFailure("u@x.com");
+        org.mockito.Mockito.verify(twoFactorCodeService, org.mockito.Mockito.never()).invalidateCodes(any());
+    }
+
+    @Test
+    void verify2fa_blockedTwoFactor_returns429BeforeCheckingCode() throws Exception {
+        User u = user("u@x.com", RoleUser.USER);
+        when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(u);
+        org.mockito.Mockito.doThrow(new com.example.financas.shared.exception.TooManyRequestsException("Too many attempts. Try again later", 600))
+                .when(authAttemptService).assertTwoFactorAllowed("u@x.com");
+        String token = preAuthTokenJwt.generatePreAuthToken("u@x.com");
+
+        mockMvc.perform(post("/auth/verify-2fa").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content(VERIFY_BODY))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Retry-After", "600"));
+
+        org.mockito.Mockito.verify(authService, org.mockito.Mockito.never()).verifyTwoFactorCode(any(), any());
     }
 }

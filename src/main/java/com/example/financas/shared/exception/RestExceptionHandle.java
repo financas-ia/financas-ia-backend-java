@@ -57,6 +57,13 @@ public class RestExceptionHandle extends ResponseEntityExceptionHandler {
         return error(HttpStatus.BAD_REQUEST, ex.getMessage());
     }
 
+    @ExceptionHandler(TooManyRequestsException.class)
+    private ResponseEntity<RestErrorMessage> tooManyRequests(TooManyRequestsException ex) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfterSeconds()))
+                .body(new RestErrorMessage(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage()));
+    }
+
     @ExceptionHandler(ExternalServiceException.class)
     private ResponseEntity<RestErrorMessage> externalServiceException(ExternalServiceException ex) {
         log.error("External service failure", ex);

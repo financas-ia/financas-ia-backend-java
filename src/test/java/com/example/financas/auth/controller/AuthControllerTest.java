@@ -1,7 +1,11 @@
 package com.example.financas.auth.controller;
 
 import com.example.financas.auth.domain.dto.*;
+import com.example.financas.auth.security.AuthAttemptService;
 import com.example.financas.auth.service.AuthService;
+import com.example.financas.auth.service.TwoFactorCodeService;
+import com.example.financas.shared.exception.TooManyRequestsException;
+import org.springframework.security.authentication.BadCredentialsException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -15,6 +19,8 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -22,6 +28,12 @@ public class AuthControllerTest {
 
     @Mock
     private AuthService authService;
+
+    @Mock
+    private AuthAttemptService authAttemptService;
+
+    @Mock
+    private TwoFactorCodeService twoFactorCodeService;
 
     @InjectMocks
     private AuthController authController;
@@ -148,5 +160,105 @@ public class AuthControllerTest {
                 .andExpect(jsonPath("$.message").value("Invalid or expired password recovery token")); // 🎯 Ajuste a chave do JSON ("detail" ou "message")
 
         Mockito.verify(authService, Mockito.times(1)).resetPassword(token, resetPasswordDTO.newPassword());
+    }
+
+    @Test
+    void login_ShouldResetEmailIpCounter_WhenCredentialsAreCorrect() throws Exception {
+        LoginDTO loginDTO = new LoginDTO("test@example.com", "password");
+        Mockito.when(authService.login(any(LoginDTO.class))).thenReturn(new LoginResponseDTO("a", "r"));
+
+        mockMvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(loginDTO)))
+                .andExpect(status().isOk());
+
+        verify(authAttemptService).assertLoginAllowed("test@example.com", "127.0.0.1");
+        verify(authAttemptService).resetLoginFailures("test@example.com", "127.0.0.1");
+        verify(authAttemptService, never()).recordLoginFailure(any(), any());
+    }
+
+    @Test
+    void login_ShouldRecordFailureAndReturn401_WhenCredentialsAreWrong() throws Exception {
+        LoginDTO loginDTO = new LoginDTO("test@example.com", "wrong");
+        Mockito.when(authService.login(any(LoginDTO.class))).thenThrow(new BadCredentialsException("Bad credentials"));
+
+        mockMvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(loginDTO)))
+                .andExpect(status().isUnauthorized());
+
+        verify(authAttemptService).recordLoginFailure("test@example.com", "127.0.0.1");
+        verify(authAttemptService, never()).resetLoginFailures(any(), any());
+    }
+
+    @Test
+    void login_ShouldReturn429WithRetryAfter_WhenBlocked() throws Exception {
+        LoginDTO loginDTO = new LoginDTO("test@example.com", "password");
+        Mockito.doThrow(new TooManyRequestsException("Too many attempts. Try again later", 300))
+                .when(authAttemptService).assertLoginAllowed("test@example.com", "127.0.0.1");
+
+        mockMvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(loginDTO)))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", "300"));
+
+        verify(authService, never()).login(any());
+    }
+
+    @Test
+    void requestPasswordRecovery_ShouldReturn429AndNotSendEmail_WhenBlocked() throws Exception {
+        RecoveryPasswordDTO dto = new RecoveryPasswordDTO("test@example.com");
+        Mockito.doThrow(new TooManyRequestsException("Too many attempts. Try again later", 1800))
+                .when(authAttemptService).checkAndRecordRecovery("test@example.com", "127.0.0.1");
+
+        mockMvc.perform(post("/auth/request-password-recovery").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(dto)))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", "1800"));
+
+        verify(authService, never()).forgorPassword(any());
+    }
+
+    @Test
+    void requestPasswordRecovery_ShouldReturnBadRequest_WhenEmailIsInvalid() throws Exception {
+        mockMvc.perform(post("/auth/request-password-recovery").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"\"}"))
+                .andExpect(status().isBadRequest());
+
+        verify(authAttemptService, never()).checkAndRecordRecovery(any(), any());
+    }
+
+    @Test
+    void login_ShouldReturnBadRequest_WhenBodyIsInvalid() throws Exception {
+        mockMvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest());
+
+        verify(authAttemptService, never()).assertLoginAllowed(any(), any());
+    }
+
+    @Test
+    void login_ShouldReturn429AndNotLogin_WhenTwoFactorIsBlocked() throws Exception {
+        LoginDTO loginDTO = new LoginDTO("test@example.com", "password");
+        Mockito.doThrow(new TooManyRequestsException("Too many attempts. Try again later", 900))
+                .when(authAttemptService).assertTwoFactorAllowed("test@example.com");
+
+        mockMvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(loginDTO)))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", "900"));
+
+        verify(authService, never()).login(any());
+        verify(authAttemptService, never()).recordLoginFailure(any(), any());
+    }
+
+    @Test
+    void login_ShouldNotCountFailure_WhenInternalAuthenticationErrorHappens() throws Exception {
+        LoginDTO loginDTO = new LoginDTO("test@example.com", "password");
+        Mockito.when(authService.login(any(LoginDTO.class)))
+                .thenThrow(new org.springframework.security.authentication.InternalAuthenticationServiceException("db down"));
+
+        mockMvc.perform(post("/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(loginDTO)))
+                .andExpect(status().isUnauthorized());
+
+        verify(authAttemptService, never()).recordLoginFailure(any(), any());
     }
 }

@@ -6,9 +6,12 @@ import com.example.financas.shared.mail.MailService;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.repository.UserRepository;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 
@@ -20,11 +23,17 @@ public class TwoFactorCodeService {
     private final UserRepository userRepository;
     private final MailService mailService;
     private final TwoFactorCodeRepository twoFactorCodeRepository;
+    private final BCryptPasswordEncoder passwordEncoder;
+    private final Clock clock;
 
-    public TwoFactorCodeService(UserRepository userRepository, MailService mailService, TwoFactorCodeRepository twoFactorCodeRepository) {
+    public TwoFactorCodeService(UserRepository userRepository, MailService mailService,
+                                TwoFactorCodeRepository twoFactorCodeRepository,
+                                BCryptPasswordEncoder passwordEncoder, Clock clock) {
         this.userRepository = userRepository;
         this.mailService = mailService;
         this.twoFactorCodeRepository = twoFactorCodeRepository;
+        this.passwordEncoder = passwordEncoder;
+        this.clock = clock;
     }
 
     public String genareteTwoFactorCode(){
@@ -44,7 +53,8 @@ public class TwoFactorCodeService {
 
         TwoFactorCode twoFactorCode = new TwoFactorCode();
         twoFactorCode.setUser(user);
-        twoFactorCode.setCode(code);
+        // O banco guarda so o hash BCrypt; o codigo em claro vai apenas no e-mail.
+        twoFactorCode.setCode(passwordEncoder.encode(code));
         twoFactorCode.setExpirationTime(genExpirationTime());
         twoFactorCode.setValid(true);
 
@@ -53,15 +63,28 @@ public class TwoFactorCodeService {
 
     // Codigo inexistente, ja usado ou expirado: mesma excecao e mesma mensagem (nao revela o motivo).
     public void validTwoFactorCode(User user, String code) {
-        TwoFactorCode twoFactorCode = this.twoFactorCodeRepository.findByCodeAndUserAndValidTrue(code, user)
-                .filter(c -> !c.getExpirationTime().isBefore(Instant.now()))
+        Instant now = Instant.now(clock);
+        TwoFactorCode twoFactorCode = this.twoFactorCodeRepository.findByUserAndValidTrue(user).stream()
+                .filter(c -> !c.getExpirationTime().isBefore(now))
+                .filter(c -> passwordEncoder.matches(code, c.getCode()))
+                .findFirst()
                 .orElseThrow(() -> new BadCredentialsException(INVALID_CODE_MESSAGE));
 
-        twoFactorCode.setValid(false);
-        this.twoFactorCodeRepository.save(twoFactorCode);
+        // Invalidacao condicional: se outra requisicao ja consumiu o mesmo codigo, esta recebe 401.
+        if (this.twoFactorCodeRepository.consume(twoFactorCode.getId(), now) != 1) {
+            throw new BadCredentialsException(INVALID_CODE_MESSAGE);
+        }
+    }
+
+    /** Invalida os codigos vigentes (a cada 5 erros acumulados); um novo login gera outro codigo. */
+    @Transactional
+    public void invalidateCodes(User user) {
+        List<TwoFactorCode> codes = this.twoFactorCodeRepository.findByUserAndValidTrue(user);
+        codes.forEach(c -> c.setValid(false));
+        this.twoFactorCodeRepository.saveAll(codes);
     }
 
     public Instant genExpirationTime() {
-        return Instant.now().plus(10, java.time.temporal.ChronoUnit.MINUTES);
+        return Instant.now(clock).plus(10, java.time.temporal.ChronoUnit.MINUTES);
     }
 }
