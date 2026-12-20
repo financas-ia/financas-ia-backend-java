@@ -1,0 +1,20 @@
+# ADR-013: Modelo unificado de transações e categorias
+
+## Status
+Aceito (complementa ADR-006 e ADR-008; migration provisória V11, renumerar pela ordem de merge)
+
+## Contexto
+As transações só existiam como importação da Pluggy (conta obrigatória, id Pluggy obrigatório) e a categoria era o texto devolvido pela Pluggy. Não havia lançamento manual nem categorias do usuário, e o RLS de `tb_transactions` dependia de um join conta -> item.
+
+## Decisão
+1. `tb_transactions` é única, com `source` (`PLUGGY` ou `MANUAL`). `user_id` é o dono direto (NOT NULL); `account_id` e `pluggy_transactions_id` são nulos em lançamentos manuais (sem "contas manuais" nesta fase). CHECK: `PLUGGY` exige conta e id Pluggy. Unique parcial `(account_id, pluggy_transactions_id) WHERE source = 'PLUGGY'`.
+2. Tabela `category`: `owner_id` nulo = padrão do sistema (seed na migration, só muda por migration), preenchido = do usuário. Nome único por dono, sem diferenciar maiúsculas, entre ativas. Categoria em uso é inativada, não apagada.
+3. `pluggy_category_map`: nome da categoria Pluggy (minúsculo) -> categoria padrão; `PluggyCategoryResolver` (pacote `category`) resolve e cai em "Outros" quando não há correspondência. A trilha Pluggy chama o resolver; a persistência das importadas passa por `PluggyTransactionStore` (upsert por chave, respeita `category_overridden`).
+4. RLS (ADR-010): `tb_transactions` por `user_id = app.current_user_id()`; o WITH CHECK ainda exige categoria visível ao usuário e, se houver conta, conta do próprio usuário. `category`: SELECT do padrão ou do dono, escrita só do dono. O mapa é só leitura para a aplicação. Nenhuma policy usa `app.is_admin()`.
+5. Backfill na V11: `user_id` pela cadeia conta -> item; `category_id` pelo mapa a partir do texto antigo, "Outros" como fallback; a migration aborta se sobrar linha sem dono. A coluna texto `category` permanece (anulável) até uma migration posterior, permitindo rollback da aplicação; o contrato legado de `/transactional` continua devolvendo o nome da categoria.
+6. Convenção de sinal inalterada: despesa negativa, receita positiva.
+
+## Consequências
+- Consultas de budget e filtros usam `t.user` (sem join por conta), com índices `(user_id, date)` e `(user_id, category_id)`.
+- Duplicata `(conta, id Pluggy)` já existente impede a V11 (unique): resolver à mão antes.
+- Duas fontes de verdade de categoria (texto e `category_id`) até a migration de remoção.

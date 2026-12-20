@@ -12,6 +12,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -21,17 +22,20 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
     @Query("SELECT t.pluggyTransactionsId FROM Transactions t WHERE t.account IN :accounts")
     Set<String> findByAccount(@Param("accounts") List<AccountEntity> accounts);
 
+    List<Transactions> findByAccountInAndPluggyTransactionsIdIn(Collection<AccountEntity> accounts,
+                                                                Collection<String> pluggyTransactionsIds);
+
     @Query("""
             SELECT new com.example.financas.pluggy.domain.dto.CreateBudgetDTO(
-             t.account.item.user,
+             t.user,
              COALESCE(-SUM(CASE WHEN t.amount < 0 THEN t.amount ELSE 0 END), 0),
              COALESCE(SUM(CASE WHEN t.amount > 0 THEN t.amount ELSE 0 END), 0)
             )
             FROM Transactions t
             WHERE t.date >= :start
             AND t.date < :end
-            AND t.account.item.user IN :users
-            GROUP BY t.account.item.user
+            AND t.user IN :users
+            GROUP BY t.user
             """)
     List<CreateBudgetDTO> calculateMedia(@Param("start") OffsetDateTime start,
                                          @Param("end") OffsetDateTime end,
@@ -39,15 +43,15 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
 
     @Query("""
             SELECT new com.example.financas.pluggy.domain.dto.UserExpenseDTO(
-             t.account.item.user.id,
+             t.user.id,
              COALESCE(-SUM(t.amount), 0)
             )
             FROM Transactions t
             WHERE t.date >= :start
             AND t.date < :end
             AND t.amount < 0
-            AND t.account.item.user.id IN :userIds
-            GROUP BY t.account.item.user.id
+            AND t.user.id IN :userIds
+            GROUP BY t.user.id
             """)
     List<UserExpenseDTO> sumExpensesByUser(@Param("userIds") List<UUID> userIds,
                                            @Param("start") OffsetDateTime start,
@@ -62,7 +66,7 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
             WHERE t.category IN :categorys
             AND t.date >= :startDate
             AND t.date <= :endDate
-            AND t.account.item.user.id = :userId
+            AND t.user.id = :userId
             AND t.amount < 0
             GROUP BY t.category
             """)
@@ -74,7 +78,7 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
     @Query("""
             SELECT t
             FROM Transactions t
-            WHERE t.account.item.user.id = :userId
+            WHERE t.user.id = :userId
             AND t.id = :transactionsId
             """)
     Optional<Transactions> findByUserIdAndTransactionId(@Param("userId") UUID userId, @Param("transactionsId") UUID transactionsId);
@@ -82,7 +86,7 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
     @Query("""
             SELECT t
             FROM Transactions t
-            WHERE t.account.item.user = :user
+            WHERE t.user = :user
             AND t.date >= :startDate
             """)
     List<Transactions> find3MonthsAgo(@Param("user") User user,

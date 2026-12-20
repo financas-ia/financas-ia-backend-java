@@ -1,6 +1,8 @@
 package com.example.financas.pluggy.domain.entity;
 
+import com.example.financas.category.domain.entity.Category;
 import com.example.financas.config.interfaces.UuidV7;
+import com.example.financas.user.domain.entity.User;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -12,11 +14,17 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
+/**
+ * Transacao unificada (ADR-013): {@code source = PLUGGY} (importada, com conta e id Pluggy) ou {@code MANUAL}
+ * (lancamento do usuario, sem conta). {@code user} e sempre o dono direto.
+ */
 @Entity
 @Table(name = "tb_transactions",
     indexes = {
         @Index(name = "idx_transaction_account_id", columnList = "account_id"),
-        @Index(name = "idx_transaction_date", columnList = "date")
+        @Index(name = "idx_transaction_date", columnList = "date"),
+        @Index(name = "idx_transaction_user_date", columnList = "user_id, date"),
+        @Index(name = "idx_transaction_user_category", columnList = "user_id, category_id")
     })
 @Getter
 @Setter
@@ -29,7 +37,7 @@ public class Transactions {
     @UuidV7
     private UUID id;
 
-    @Column(nullable = false)
+    @Column
     private String pluggyTransactionsId;
 
     @Column(nullable = false)
@@ -44,13 +52,47 @@ public class Transactions {
     @Column(nullable = false)
     private String monthYear;
 
-    @Column(nullable = false)
+    /** Categoria em texto (legado, removida em migration posterior). Use {@link #categoryId}. */
+    @Column
     private String category;
 
     @Column(nullable = false)
     private String type;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 10)
+    private TransactionSource source = TransactionSource.PLUGGY;
+
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "account_id", nullable = false)
+    @JoinColumn(name = "account_id")
     private AccountEntity account;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "user_id", nullable = false)
+    private User user;
+
+    @Column(name = "category_id", nullable = false)
+    private UUID categoryId;
+
+    /** Leitura da categoria; a escrita e feita por {@link #categoryId}. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "category_id", insertable = false, updatable = false,
+            foreignKey = @ForeignKey(ConstraintMode.NO_CONSTRAINT))
+    private Category categoryRef;
+
+    @Column(nullable = false)
+    private boolean categoryOverridden;
+
+    @PrePersist
+    void fillDefaults() {
+        if (source == null) {
+            source = TransactionSource.PLUGGY;
+        }
+        if (user == null && account != null && account.getItem() != null) {
+            user = account.getItem().getUser();
+        }
+        if (categoryId == null) {
+            categoryId = Category.OTHERS_ID;
+        }
+    }
 }

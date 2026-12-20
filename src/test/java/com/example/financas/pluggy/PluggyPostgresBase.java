@@ -72,7 +72,8 @@ public abstract class PluggyPostgresBase extends PostgresIT {
     /** Remove o que o teste semeou (o dono ignora RLS; ordem respeita as FKs). */
     protected void cleanSeed() {
         for (UUID u : seededUsers) {
-            owner().update("DELETE FROM tb_transactions WHERE account_id IN (SELECT a.id FROM account a JOIN tb_items i ON i.id = a.item_id WHERE i.users_id = ?)", u);
+            owner().update("DELETE FROM tb_transactions WHERE user_id = ?", u);
+            owner().update("DELETE FROM category WHERE owner_id = ?", u);
             owner().update("DELETE FROM account WHERE item_id IN (SELECT id FROM tb_items WHERE users_id = ?)", u);
             owner().update("DELETE FROM tb_items WHERE users_id = ?", u);
             owner().update("DELETE FROM forecast WHERE budget_id IN (SELECT id FROM budget WHERE users_id = ?)", u);
@@ -108,9 +109,10 @@ public abstract class PluggyPostgresBase extends PostgresIT {
 
     /** {@code isoDate} com offset, ex.: {@code 2026-03-01T00:00:00-03:00}. */
     protected void seedTransaction(UUID account, String amount, String category, String isoDate) {
-        owner().update("INSERT INTO tb_transactions (id, pluggy_transactions_id, description, amount, date, month_year, category, type, account_id) "
-                + "VALUES (?, ?, 'desc', ?::numeric, ?::timestamptz, '03/2026', ?, 'DEBIT', ?)",
-                UUID.randomUUID(), "pt-" + UUID.randomUUID(), amount, isoDate, category, account);
+        owner().update("INSERT INTO tb_transactions (id, pluggy_transactions_id, description, amount, date, month_year, category, type, account_id, user_id) "
+                + "VALUES (?, ?, 'desc', ?::numeric, ?::timestamptz, '03/2026', ?, 'DEBIT', ?, "
+                + "(SELECT i.users_id FROM account a JOIN tb_items i ON i.id = a.item_id WHERE a.id = ?))",
+                UUID.randomUUID(), "pt-" + UUID.randomUUID(), amount, isoDate, category, account, account);
     }
 
     protected void seedBudget(UUID userId, String monthYear, String monthExpenses) {
