@@ -37,10 +37,11 @@ public class User implements UserDetails {
     @Column(name = "id", updatable = false, nullable = false)
     private UUID id;
 
-    @Column(unique = true, nullable = false)
+    // Unicidade so entre usuarios nao excluidos: indices parciais da V13 (WHERE deleted_at IS NULL).
+    @Column(nullable = false)
     private String email;
 
-    @Column(unique = true, nullable = false)
+    // Nulo so depois da anonimizacao.
     private String cpf;
 
     @Column(nullable = false)
@@ -64,6 +65,17 @@ public class User implements UserDetails {
 
     @Column(name = "two_factor_enabled", nullable = false)
     private boolean twoFactorEnabled = false;
+
+    /** Pedido de exclusao da conta; nulo enquanto a conta esta ativa. Login durante a carencia limpa o campo. */
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
+
+    /** Fim da carencia: a partir daqui o job anonimiza e a reativacao deixa de ser possivel. */
+    @Column(name = "purge_after")
+    private Instant purgeAfter;
+
+    @Column(name = "anonymized_at")
+    private Instant anonymizedAt;
 
     @OneToMany(mappedBy = "user", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<RefreshToken> tokens = new ArrayList<>();

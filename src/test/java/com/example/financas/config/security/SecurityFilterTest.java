@@ -58,7 +58,7 @@ class SecurityFilterTest {
 
     private User user(String email) {
         User u = new User();
-        u.setId(UUID.randomUUID());
+        u.setId(UUID.nameUUIDFromBytes(email.getBytes()));
         u.setEmail(email);
         u.setRole(RoleUser.USER);
         return u;
@@ -88,7 +88,7 @@ class SecurityFilterTest {
 
     @Test
     void doFilter_headerWithoutBearerPrefix_leavesContextEmptyAndContinues() throws Exception {
-        run(request(acessTokenJwt.generateToken("u@x.com")));
+        run(request(acessTokenJwt.generateToken("u@x.com", java.util.UUID.nameUUIDFromBytes("u@x.com".getBytes()))));
 
         assertNull(SecurityContextHolder.getContext().getAuthentication());
         verify(userDetailsService, never()).loadUserByUsername(anyString());
@@ -99,7 +99,7 @@ class SecurityFilterTest {
         User u = user("u@x.com");
         when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(u);
 
-        run(request("Bearer " + acessTokenJwt.generateToken("u@x.com")));
+        run(request("Bearer " + acessTokenJwt.generateToken("u@x.com", java.util.UUID.nameUUIDFromBytes("u@x.com".getBytes()))));
 
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         assertNotNull(auth);
@@ -108,11 +108,47 @@ class SecurityFilterTest {
     }
 
     @Test
+    void doFilter_accountWithDeletionRequested_leavesContextEmptyAndContinues() throws Exception {
+        User u = user("u@x.com");
+        u.setDeletedAt(Instant.parse("2026-12-10T00:00:00Z"));
+        when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(u);
+
+        run(request("Bearer " + acessTokenJwt.generateToken("u@x.com", java.util.UUID.nameUUIDFromBytes("u@x.com".getBytes()))));
+
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
+    }
+
+    @Test
+    void doFilter_emailNowBelongsToAnotherAccount_leavesContextEmptyAndContinues() throws Exception {
+        // token emitido para a conta A; o e-mail foi reaproveitado pela conta B (outro id)
+        User b = user("u@x.com");
+        b.setId(UUID.randomUUID());
+        when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(b);
+
+        run(request("Bearer " + acessTokenJwt.generateToken("u@x.com", UUID.randomUUID())));
+
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
+    }
+
+    @Test
+    void doFilter_tokenWithoutUserIdClaim_leavesContextEmptyAndContinues() throws Exception {
+        User u = user("u@x.com");
+        when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(u);
+        String legacy = com.auth0.jwt.JWT.create().withIssuer("financas-api").withSubject("u@x.com")
+                .withIssuedAt(Instant.now()).withExpiresAt(Instant.now().plusSeconds(300))
+                .sign(com.auth0.jwt.algorithms.Algorithm.HMAC256(ACCESS_SECRET));
+
+        run(request("Bearer " + legacy));
+
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
+    }
+
+    @Test
     void doFilter_tokenWithExtraSpaces_isStillAccepted() throws Exception {
         User u = user("u@x.com");
         when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(u);
 
-        run(request("Bearer   " + acessTokenJwt.generateToken("u@x.com") + "  "));
+        run(request("Bearer   " + acessTokenJwt.generateToken("u@x.com", java.util.UUID.nameUUIDFromBytes("u@x.com".getBytes())) + "  "));
 
         assertNotNull(SecurityContextHolder.getContext().getAuthentication());
     }
@@ -128,7 +164,7 @@ class SecurityFilterTest {
     @Test
     void doFilter_expiredToken_leavesContextEmptyAndContinues() throws Exception {
         Clock past = Clock.fixed(Instant.now().minusSeconds(3600), ZoneOffset.UTC);
-        String expired = new AcessTokenJwt(ACCESS_SECRET, Duration.ofMinutes(10), past).generateToken("u@x.com");
+        String expired = new AcessTokenJwt(ACCESS_SECRET, Duration.ofMinutes(10), past).generateToken("u@x.com", java.util.UUID.nameUUIDFromBytes("u@x.com".getBytes()));
 
         run(request("Bearer " + expired));
 
@@ -139,7 +175,7 @@ class SecurityFilterTest {
     @Test
     void doFilter_tokenSignedWithOtherSecret_leavesContextEmpty() throws Exception {
         String foreign = new AcessTokenJwt("another-secret-with-more-than-32-characters-xx",
-                Duration.ofMinutes(10), Clock.systemUTC()).generateToken("u@x.com");
+                Duration.ofMinutes(10), Clock.systemUTC()).generateToken("u@x.com", java.util.UUID.nameUUIDFromBytes("u@x.com".getBytes()));
 
         run(request("Bearer " + foreign));
 
@@ -150,7 +186,7 @@ class SecurityFilterTest {
     void doFilter_userRemoved_clearsContextAndContinues() throws Exception {
         when(userDetailsService.loadUserByUsername("gone@x.com")).thenThrow(new UsernameNotFoundException("Not found"));
 
-        run(request("Bearer " + acessTokenJwt.generateToken("gone@x.com")));
+        run(request("Bearer " + acessTokenJwt.generateToken("gone@x.com", java.util.UUID.nameUUIDFromBytes("gone@x.com".getBytes()))));
 
         assertNull(SecurityContextHolder.getContext().getAuthentication());
     }
@@ -158,7 +194,7 @@ class SecurityFilterTest {
     @Test
     void doFilter_preAuthToken_doesNotAuthenticate() throws Exception {
         String preAuth = new PreAuthTokenJwt(PRE_AUTH_SECRET, Duration.ofMinutes(10), Clock.systemUTC())
-                .generatePreAuthToken("u@x.com");
+                .generatePreAuthToken("u@x.com", java.util.UUID.nameUUIDFromBytes("u@x.com".getBytes()));
 
         run(request("Bearer " + preAuth));
 

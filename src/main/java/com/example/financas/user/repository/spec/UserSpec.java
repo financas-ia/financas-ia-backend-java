@@ -12,6 +12,11 @@ import java.util.UUID;
 
 public class UserSpec {
 
+    /** Usuarios com exclusao pedida (em carencia ou anonimizados) nao aparecem nas listagens. */
+    public static Specification<User> notDeleted() {
+        return (root, query, builder) -> builder.isNull(root.get("deletedAt"));
+    }
+
     public static Specification<User> hasUserId (UUID userId) {
         return((root, query, builder) -> {
             if (userId == null) return null;

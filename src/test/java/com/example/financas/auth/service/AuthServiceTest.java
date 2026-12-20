@@ -55,8 +55,75 @@ class AuthServiceTest {
     @Mock
     private PlatformTransactionManager transactionManager;
 
+    @org.mockito.Spy
+    private java.time.Clock clock = java.time.Clock.fixed(java.time.Instant.parse("2026-12-20T12:00:00Z"), java.time.ZoneOffset.UTC);
+
     @InjectMocks
     private AuthService authService;
+
+    private User pendingDeletion(java.time.Instant purgeAfter) {
+        User u = new User();
+        u.setId(java.util.UUID.randomUUID());
+        u.setEmail("p@x.com");
+        u.setDeletedAt(java.time.Instant.parse("2026-12-10T12:00:00Z"));
+        u.setPurgeAfter(purgeAfter);
+        return u;
+    }
+
+    @Test
+    void login_accountInGracePeriod_reactivatesAndStartsSession() {
+        User principal = pendingDeletion(java.time.Instant.parse("2027-01-09T12:00:00Z"));
+        when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
+                .thenReturn(new UsernamePasswordAuthenticationToken(principal, null));
+        when(userRepository.findById(principal.getId())).thenReturn(java.util.Optional.of(principal));
+        when(userRepository.saveAndFlush(principal)).thenReturn(principal);
+        when(refreshTokenService.startSession(principal, "UA")).thenReturn("refresh");
+        when(acessTokenJwt.generateToken("p@x.com", principal.getId())).thenReturn("access");
+
+        LoginResponseDTO response = authService.login(new LoginDTO("p@x.com", "pw"), "UA");
+
+        assertNull(principal.getDeletedAt());
+        assertNull(principal.getPurgeAfter());
+        assertEquals("access", response.acessToken());
+    }
+
+    @Test
+    void login_gracePeriodExpired_throwsBadCredentialsWithoutStartingSession() {
+        User principal = pendingDeletion(java.time.Instant.parse("2026-12-20T12:00:00Z"));
+        when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
+                .thenReturn(new UsernamePasswordAuthenticationToken(principal, null));
+        when(userRepository.findById(principal.getId())).thenReturn(java.util.Optional.of(principal));
+
+        assertThrows(org.springframework.security.authentication.BadCredentialsException.class,
+                () -> authService.login(new LoginDTO("p@x.com", "pw"), "UA"));
+
+        verify(refreshTokenService, never()).startSession(any(), any());
+        verify(userRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void login_anonymizedAccount_throwsBadCredentials() {
+        User principal = pendingDeletion(java.time.Instant.parse("2027-01-09T12:00:00Z"));
+        principal.setAnonymizedAt(java.time.Instant.parse("2026-12-15T12:00:00Z"));
+        when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
+                .thenReturn(new UsernamePasswordAuthenticationToken(principal, null));
+        when(userRepository.findById(principal.getId())).thenReturn(java.util.Optional.of(principal));
+
+        assertThrows(org.springframework.security.authentication.BadCredentialsException.class,
+                () -> authService.login(new LoginDTO("p@x.com", "pw"), "UA"));
+    }
+
+    @Test
+    void login_reactivationConflictsWithNewAccount_throwsBadCredentials() {
+        User principal = pendingDeletion(java.time.Instant.parse("2027-01-09T12:00:00Z"));
+        when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
+                .thenReturn(new UsernamePasswordAuthenticationToken(principal, null));
+        when(userRepository.findById(principal.getId())).thenReturn(java.util.Optional.of(principal));
+        when(userRepository.saveAndFlush(principal)).thenThrow(new org.springframework.dao.DataIntegrityViolationException("uk"));
+
+        assertThrows(org.springframework.security.authentication.BadCredentialsException.class,
+                () -> authService.login(new LoginDTO("p@x.com", "pw"), "UA"));
+    }
 
     @Test
     void login_TwoFactorDisabled_ShouldReturnLoginResponseDTO() {
@@ -67,7 +134,7 @@ class AuthServiceTest {
         when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
                 .thenReturn(new UsernamePasswordAuthenticationToken(user, null));
         when(refreshTokenService.startSession(user, "UA")).thenReturn("refreshToken");
-        when(acessTokenJwt.generateToken(user.getEmail())).thenReturn("accessToken");
+        when(acessTokenJwt.generateToken(user.getEmail(), user.getId())).thenReturn("accessToken");
 
         // When
         LoginResponseDTO response = authService.login(loginDTO, "UA");
@@ -114,7 +181,7 @@ class AuthServiceTest {
 
         when(twoFactorCodeService.genareteTwoFactorCode()).thenReturn("123456");
 
-        when(preAuthTokenJwt.generatePreAuthToken(user.getEmail())).thenReturn("preAuthToken");
+        when(preAuthTokenJwt.generatePreAuthToken(user.getEmail(), user.getId())).thenReturn("preAuthToken");
 
         // When
         TwoFactorDTO response = authService.login(loginDTO, null);
@@ -132,7 +199,7 @@ class AuthServiceTest {
         // Given
         User user = mock(User.class);
         when(refreshTokenService.startSession(user, "UA")).thenReturn("refreshToken");
-        when(acessTokenJwt.generateToken(user.getEmail())).thenReturn("accessToken");
+        when(acessTokenJwt.generateToken(user.getEmail(), user.getId())).thenReturn("accessToken");
 
         // When
         LoginResponseDTO response = authService.verifyTwoFactorCode("validCode", user, "UA");
@@ -162,7 +229,7 @@ class AuthServiceTest {
         when(user.getEmail()).thenReturn("test@example.com");
         when(refreshTokenService.rotate("validToken", "UA"))
                 .thenReturn(new RefreshTokenService.Rotation(user, "newRefreshToken"));
-        when(acessTokenJwt.generateToken("test@example.com")).thenReturn("newAccessToken");
+        when(acessTokenJwt.generateToken("test@example.com", user.getId())).thenReturn("newAccessToken");
 
         LoginResponseDTO response = authService.refreshToken("validToken", "UA");
 

@@ -1,6 +1,7 @@
 package com.example.financas.config.security;
 
 import com.example.financas.config.jwt.AcessTokenJwt;
+import com.example.financas.user.domain.entity.User;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -30,10 +31,17 @@ public class SecurityFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
         var token = this.recoverToken(request);
         if (token != null) {
-            var email = acessTokenJwt.validadeToken(token);
-            if (email != null) {
+            var identity = acessTokenJwt.validateIdentity(token);
+            if (identity != null) {
                 try {
-                    UserDetails user = userDetailsService.loadUserByUsername(email);
+                    UserDetails user = userDetailsService.loadUserByUsername(identity.email());
+                    if (!(user instanceof User account) || account.getDeletedAt() != null || !identity.matches(account.getId())) {
+                        // Conta com exclusao pedida, ou e-mail agora de outra conta (id diferente da claim uid, ou claim ausente):
+                        // o access token antigo deixa de valer (so o login reativa).
+                        SecurityContextHolder.clearContext();
+                        filterChain.doFilter(request, response);
+                        return;
+                    }
                     var authentication = new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());
                     SecurityContextHolder.getContext().setAuthentication(authentication);
                 } catch (UsernameNotFoundException e) {

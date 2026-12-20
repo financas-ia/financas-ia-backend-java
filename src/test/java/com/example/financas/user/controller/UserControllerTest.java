@@ -2,6 +2,9 @@ package com.example.financas.user.controller;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -13,6 +16,7 @@ import com.example.financas.user.domain.dto.UpdateUserDTO;
 import com.example.financas.user.domain.dto.UserFilterDTO;
 import com.example.financas.user.domain.dto.UserResponseDTO;
 import com.example.financas.user.domain.entity.User;
+import com.example.financas.user.service.AccountDeletionService;
 import com.example.financas.user.service.SavePhotoService;
 import com.example.financas.user.service.UserService;
 import tools.jackson.databind.ObjectMapper;
@@ -40,6 +44,9 @@ public class UserControllerTest {
     @Mock
     private SavePhotoService savePhotoService;
 
+    @Mock
+    private AccountDeletionService accountDeletionService;
+
     @InjectMocks
     private UserController userController;
 
@@ -53,7 +60,20 @@ public class UserControllerTest {
 
         mockMvc = MockMvcBuilders.standaloneSetup(userController)
                 .setControllerAdvice(new com.example.financas.shared.exception.RestExceptionHandle())
-                .setCustomArgumentResolvers(new org.springframework.data.web.PageableHandlerMethodArgumentResolver())
+                .setCustomArgumentResolvers(new org.springframework.data.web.PageableHandlerMethodArgumentResolver(),
+                        new org.springframework.web.method.support.HandlerMethodArgumentResolver() {
+                            public boolean supportsParameter(org.springframework.core.MethodParameter p) {
+                                return p.hasParameterAnnotation(org.springframework.security.core.annotation.AuthenticationPrincipal.class);
+                            }
+
+                            public Object resolveArgument(org.springframework.core.MethodParameter p,
+                                    org.springframework.web.method.support.ModelAndViewContainer m,
+                                    org.springframework.web.context.request.NativeWebRequest r,
+                                    org.springframework.web.bind.support.WebDataBinderFactory b) {
+                                var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+                                return auth == null ? new User() : auth.getPrincipal();
+                            }
+                        })
                 .build();
 
         objectMapper = new ObjectMapper();
@@ -224,6 +244,53 @@ public class UserControllerTest {
 
         mockMvc.perform(delete("/users/{id}", userId))
                 .andExpect(status().isNoContent());
+
+        verify(accountDeletionService).requestDeletion(eq(userId), any(), isNull());
+    }
+
+    @Test
+    public void deleteUser_withPassword_passesPasswordToService() throws Exception {
+        UUID userId = UUID.randomUUID();
+
+        mockMvc.perform(delete("/users/{id}", userId).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"Senha1234\"}"))
+                .andExpect(status().isNoContent());
+
+        verify(accountDeletionService).requestDeletion(eq(userId), any(), eq("Senha1234"));
+    }
+
+    @Test
+    public void deleteUser_whenNotFound_shouldReturnNotFound() throws Exception {
+        UUID userId = UUID.randomUUID();
+        doThrow(new NotFoundException("User not found")).when(accountDeletionService).requestDeletion(eq(userId), any(), any());
+
+        mockMvc.perform(delete("/users/{id}", userId)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    public void deleteUser_whenForbidden_shouldReturnForbidden() throws Exception {
+        UUID userId = UUID.randomUUID();
+        doThrow(new com.example.financas.shared.exception.ForbiddenException("Acess denied"))
+                .when(accountDeletionService).requestDeletion(eq(userId), any(), any());
+
+        mockMvc.perform(delete("/users/{id}", userId)).andExpect(status().isForbidden());
+    }
+
+    @Test
+    public void deleteMe_shouldUsePrincipalIdAndPassword() throws Exception {
+        User principal = new User();
+        principal.setId(UUID.randomUUID());
+        org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
+                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(principal, null));
+        try {
+            mockMvc.perform(delete("/users/me").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"Senha1234\"}"))
+                .andExpect(status().isNoContent());
+        } finally {
+            org.springframework.security.core.context.SecurityContextHolder.clearContext();
+        }
+
+        verify(accountDeletionService).requestDeletion(eq(principal.getId()), eq(principal), eq("Senha1234"));
     }
 
     private static final byte[] PNG_BYTES = new byte[]{(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0};

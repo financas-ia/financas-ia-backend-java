@@ -13,7 +13,9 @@ import com.example.financas.shared.exception.NotFoundException;
 import com.example.financas.shared.exception.dto.BadRequestException;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.repository.UserRepository;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -21,6 +23,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -37,6 +41,7 @@ public class AuthService {
     private final PasswordRecoveryService passwordRecoveryService;
     private final BCryptPasswordEncoder bCryptPasswordEncoder;
     private final TransactionTemplate transactionTemplate;
+    private final Clock clock;
 
     public AuthService(
             AuthenticationManager authenticationManager,
@@ -47,7 +52,8 @@ public class AuthService {
             UserRepository userRepository,
             PasswordRecoveryService passwordRecoveryService,
             BCryptPasswordEncoder bCryptPasswordEncoder,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager,
+            Clock clock) {
         this.authenticationManager = authenticationManager;
         this.acessTokenJwt = acessTokenJwt;
         this.preAuthTokenJwt = preAuthTokenJwt;
@@ -57,6 +63,7 @@ public class AuthService {
         this.passwordRecoveryService = passwordRecoveryService;
         this.bCryptPasswordEncoder = bCryptPasswordEncoder;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.clock = clock;
     }
 
     /**
@@ -73,13 +80,14 @@ public class AuthService {
         var usernamePassword = new UsernamePasswordAuthenticationToken(IdentityNormalizer.normalizeEmail(data.email()), data.password());
         var auth = this.authenticationManager.authenticate(usernamePassword);
 
-        User user = (User) auth.getPrincipal();
+        // Conta em carencia de exclusao: senha correta cancela a exclusao (antes do 2FA, que so existe para conta ativa).
+        User user = reactivateIfPendingDeletion((User) auth.getPrincipal());
 
         if (!user.isTwoFactorEnabled()) {
             // Login nao revoga as outras sessoes: cada login abre uma familia nova (limite de 5 ativas).
             String refreshToken = inSystemTransaction("auth:login",
                     () -> this.refreshTokenService.startSession(user, userAgent));
-            var acessToken = acessTokenJwt.generateToken(user.getEmail());
+            var acessToken = acessTokenJwt.generateToken(user.getEmail(), user.getId());
             return (T) new LoginResponseDTO(acessToken, refreshToken);
         }
 
@@ -98,8 +106,36 @@ public class AuthService {
             });
             throw e;
         }
-        var twoFactorToken = preAuthTokenJwt.generatePreAuthToken(user.getEmail());
+        var twoFactorToken = preAuthTokenJwt.generatePreAuthToken(user.getEmail(), user.getId());
         return (T) new TwoFactorDTO(twoFactorToken);
+    }
+
+    /**
+     * Login de conta com exclusao pedida: dentro da carencia limpa {@code deleted_at}/{@code purge_after} (as sessoes
+     * revogadas no pedido continuam revogadas). Carencia vencida ou conflito de e-mail/CPF com conta nova: mesmo 401 de
+     * credencial invalida.
+     */
+    private User reactivateIfPendingDeletion(User principal) {
+        if (principal.getDeletedAt() == null) {
+            return principal;
+        }
+        try {
+            return inSystemTransaction("auth:login", () -> {
+                User user = this.userRepository.findById(principal.getId())
+                        .orElseThrow(() -> new BadCredentialsException("Bad credentials"));
+                if (user.getDeletedAt() == null) {
+                    return user;
+                }
+                if (user.getAnonymizedAt() != null || !user.getPurgeAfter().isAfter(Instant.now(clock))) {
+                    throw new BadCredentialsException("Bad credentials");
+                }
+                user.setDeletedAt(null);
+                user.setPurgeAfter(null);
+                return this.userRepository.saveAndFlush(user);
+            });
+        } catch (DataIntegrityViolationException e) {
+            throw new BadCredentialsException("Bad credentials");
+        }
     }
 
     @Transactional
@@ -107,7 +143,7 @@ public class AuthService {
         twoFactorCodeService.validTwoFactorCode(user, code);
 
         var refreshToken = this.refreshTokenService.startSession(user, userAgent);
-        var acessToken = acessTokenJwt.generateToken(user.getEmail());
+        var acessToken = acessTokenJwt.generateToken(user.getEmail(), user.getId());
         return new LoginResponseDTO(acessToken, refreshToken);
     }
 
@@ -118,7 +154,7 @@ public class AuthService {
         if (rotation == null) {
             throw new BadRequestException("Refresh token has been invalidated");
         }
-        var acessToken = acessTokenJwt.generateToken(rotation.user().getEmail());
+        var acessToken = acessTokenJwt.generateToken(rotation.user().getEmail(), rotation.user().getId());
         return new LoginResponseDTO(acessToken, rotation.refreshToken());
     }
 

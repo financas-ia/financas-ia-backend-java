@@ -91,6 +91,7 @@ public class UserService {
     public UserResponseDTO getUserById(UUID id, User authenticatedUser) {
         this.authService.validateUser(id, authenticatedUser);
         User user = this.userRepository.findById(id)
+                .filter(u -> u.getDeletedAt() == null)
                 .orElseThrow(() -> new NotFoundException("User not found"));
         return new UserResponseDTO(user);
     }
@@ -100,7 +101,8 @@ public class UserService {
         UserFilterDTO filter = new UserFilterDTO(rawFilter.userId(), rawFilter.email(), rawFilter.cpf(), rawFilter.name(),
                 rawFilter.minDateOfBirth(), rawFilter.maxDateOfBirth(), rawFilter.role());
         Specification<User> spec = Specification
-                .where(UserSpec.hasUserId(filter.userId()))
+                .where(UserSpec.notDeleted())
+                .and(UserSpec.hasUserId(filter.userId()))
                 .and(UserSpec.hasEmail(filter.email()))
                 .and(UserSpec.hasCpf(filter.cpf()))
                 .and(UserSpec.hasMaxDateOfBirth(filter.maxDateOfBirth()))
@@ -131,6 +133,7 @@ public class UserService {
             // find + save na mesma transacao: a entidade nunca fica destacada (sem merge de colunas desatualizadas).
             return transactionTemplate.execute(status -> {
                 User user = this.userRepository.findById(id)
+                        .filter(u -> u.getDeletedAt() == null)
                         .orElseThrow(() -> new NotFoundException("User not found"));
 
                 if (data.email() != null && !data.email().equals(user.getEmail())) {
@@ -152,16 +155,5 @@ public class UserService {
             throw new ConflictException("Email already used");
         }
     }
-
-    @Transactional
-    public void deleteUser(UUID id, User user) {
-        this.authService.validateUser(id, user);
-        if (!this.userRepository.existsById(id)) {
-            throw new NotFoundException("User not found");
-        }
-
-        this.userRepository.deleteById(id);
-    }
-
 
 }

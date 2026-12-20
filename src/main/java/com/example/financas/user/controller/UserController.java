@@ -1,10 +1,12 @@
 package com.example.financas.user.controller;
 
+import com.example.financas.auth.domain.dto.CurrentPasswordDTO;
 import com.example.financas.user.domain.dto.CreateUserDTO;
 import com.example.financas.user.domain.dto.UpdateUserDTO;
 import com.example.financas.user.domain.dto.UserFilterDTO;
 import com.example.financas.user.domain.dto.UserResponseDTO;
 import com.example.financas.user.domain.entity.User;
+import com.example.financas.user.service.AccountDeletionService;
 import com.example.financas.user.service.SavePhotoService;
 import com.example.financas.user.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -31,10 +33,13 @@ public class UserController {
 
     private final UserService userService;
     private final SavePhotoService savePhotoService;
+    private final AccountDeletionService accountDeletionService;
 
-    public UserController(UserService userService, SavePhotoService savePhotoService) {
+    public UserController(UserService userService, SavePhotoService savePhotoService,
+                          AccountDeletionService accountDeletionService) {
         this.userService = userService;
         this.savePhotoService = savePhotoService;
+        this.accountDeletionService = accountDeletionService;
     }
 
     @PostMapping()
@@ -104,16 +109,32 @@ public class UserController {
         return ResponseEntity.ok(updatedUser);
     }
 
+    @DeleteMapping("/me")
+    @Operation(summary = "Solicita a exclusao da propria conta",
+            description = "Exige a senha atual. A conta e bloqueada, as sessoes sao revogadas e a foto removida; os dados pessoais "
+                    + "e financeiros sao apagados apos a carencia (padrao 30 dias). Fazer login durante a carencia cancela a exclusao.")
+    @ApiResponse(responseCode = "204", description = "Exclusao agendada")
+    @ApiResponse(responseCode = "400", description = "Senha atual incorreta ou ausente")
+    @ApiResponse(responseCode = "401", description = "Usuario nao autenticado")
+    @ApiResponse(responseCode = "429", description = "Muitas tentativas de senha")
+    public ResponseEntity<Void> deleteMe(@RequestBody(required = false) CurrentPasswordDTO body,
+                                         @AuthenticationPrincipal User user) {
+        this.accountDeletionService.requestDeletion(user.getId(), user, body == null ? null : body.currentPassword());
+        return ResponseEntity.noContent().build();
+    }
+
     @DeleteMapping("/{id}")
-    @Operation(summary = "Deleta um usuario por id.",
-            description = "Recebe o id do usuario e faz o delete." +
-                    " Somente um admin e um dono da conta podem acessar." +
-                    " Não há retorno")
-    @ApiResponse(responseCode = "204", description = "Usuario deletado com sucesso")
-    @ApiResponse(responseCode = "404", description = "Usuario não encontrado")
-    @ApiResponse(responseCode = "403", description = "Usuario não possui autorização para acessar a rota")
-    public ResponseEntity<Void> deleteUser(@PathVariable UUID id, @AuthenticationPrincipal User user){
-        this.userService.deleteUser(id, user);
+    @Operation(summary = "Solicita a exclusao de uma conta por id",
+            description = "Mesmo fluxo de exclusao com carencia (soft delete + anonimizacao posterior), sem exclusao fisica. "
+                    + "O dono informa a senha atual no corpo; um ADMIN pode excluir a conta de um usuario comum (nunca de outro ADMIN) "
+                    + "sem informar senha e sem acesso a dados financeiros.")
+    @ApiResponse(responseCode = "204", description = "Exclusao agendada")
+    @ApiResponse(responseCode = "400", description = "Senha atual incorreta ou ausente (exclusao da propria conta)")
+    @ApiResponse(responseCode = "404", description = "Usuario nao encontrado ou ja excluido")
+    @ApiResponse(responseCode = "403", description = "Usuario nao possui autorizacao para acessar a rota")
+    public ResponseEntity<Void> deleteUser(@PathVariable UUID id, @RequestBody(required = false) CurrentPasswordDTO body,
+                                           @AuthenticationPrincipal User user){
+        this.accountDeletionService.requestDeletion(id, user, body == null ? null : body.currentPassword());
         return ResponseEntity.noContent().build();
     }
 }

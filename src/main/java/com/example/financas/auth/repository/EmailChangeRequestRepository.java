@@ -16,6 +16,11 @@ public interface EmailChangeRequestRepository extends JpaRepository<EmailChangeR
 
     List<EmailChangeRequest> findByUserAndValidTrue(User user);
 
+    /** Purga da conta: o pedido guarda o novo e-mail (PII). */
+    @Modifying(flushAutomatically = true)
+    @Query("delete from EmailChangeRequest r where r.user.id = :userId")
+    int deleteAllByUserId(@Param("userId") UUID userId);
+
     /** Consome o pedido de forma atomica: so uma requisicao concorrente recebe 1. */
     @Modifying(flushAutomatically = true)
     @Query("update EmailChangeRequest r set r.valid = false, r.updatedAt = :now where r.id = :id and r.valid = true")
