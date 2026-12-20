@@ -1,0 +1,267 @@
+package com.example.financas.pluggy.service;
+
+import com.example.financas.category.domain.entity.Category;
+import com.example.financas.category.domain.entity.CategoryKind;
+import com.example.financas.category.repository.CategoryRepository;
+import com.example.financas.pluggy.domain.dto.CreateTransactionDTO;
+import com.example.financas.pluggy.domain.dto.TransactionDetailDTO;
+import com.example.financas.pluggy.domain.dto.UpdateTransactionDTO;
+import com.example.financas.pluggy.domain.entity.TransactionSource;
+import com.example.financas.pluggy.domain.entity.TransactionType;
+import com.example.financas.pluggy.domain.entity.Transactions;
+import com.example.financas.pluggy.repository.TransactionsRepository;
+import com.example.financas.shared.exception.NotFoundException;
+import com.example.financas.shared.exception.dto.BadRequestException;
+import com.example.financas.user.domain.entity.User;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class TransactionCrudServiceTest {
+
+    private static final OffsetDateTime NOW = OffsetDateTime.parse("2026-12-20T12:00:00Z");
+
+    private TransactionsRepository transactionsRepository;
+    private CategoryRepository categoryRepository;
+    private TransactionCrudService service;
+    private User user;
+    private Category food;
+
+    @BeforeEach
+    void setup() {
+        transactionsRepository = mock(TransactionsRepository.class);
+        categoryRepository = mock(CategoryRepository.class);
+        service = new TransactionCrudService(transactionsRepository, categoryRepository,
+                Clock.fixed(NOW.toInstant(), ZoneOffset.UTC));
+        user = new User();
+        user.setId(UUID.randomUUID());
+        food = category(null, CategoryKind.EXPENSE, true);
+        when(transactionsRepository.saveAndFlush(any(Transactions.class))).thenAnswer(i -> i.getArgument(0));
+    }
+
+    private Category category(UUID owner, CategoryKind kind, boolean active) {
+        Category c = new Category();
+        c.setId(UUID.randomUUID());
+        c.setOwnerId(owner);
+        c.setName("Cat");
+        c.setKind(kind);
+        c.setActive(active);
+        when(categoryRepository.findById(c.getId())).thenReturn(Optional.of(c));
+        return c;
+    }
+
+    private CreateTransactionDTO create(String amount, TransactionType type, OffsetDateTime date, UUID cat) {
+        return new CreateTransactionDTO("Mercado", new BigDecimal(amount), type, date, cat);
+    }
+
+    private Transactions existing(TransactionSource source, String amount, UUID cat) {
+        Transactions t = new Transactions();
+        t.setId(UUID.randomUUID());
+        t.setSource(source);
+        t.setDescription("Orig");
+        t.setAmount(new BigDecimal(amount));
+        t.setType(new BigDecimal(amount).signum() < 0 ? "DEBIT" : "CREDIT");
+        t.setDate(NOW);
+        t.setMonthYear("12/2026");
+        t.setCategoryId(cat);
+        t.setUser(user);
+        when(transactionsRepository.findByUserIdAndTransactionId(user.getId(), t.getId())).thenReturn(Optional.of(t));
+        return t;
+    }
+
+    @Test
+    void create_debito_gravaValorNegativoManualEMonthYearDeSaoPaulo() {
+        OffsetDateTime date = OffsetDateTime.parse("2026-12-01T01:00:00Z"); // 30/11 22h em Sao Paulo
+        TransactionDetailDTO out = service.create(create("10.5", TransactionType.DEBIT, date, food.getId()), user);
+
+        assertThat(out.amount()).isEqualByComparingTo("-10.50");
+        assertThat(out.source()).isEqualTo(TransactionSource.MANUAL);
+        assertThat(out.monthYear()).isEqualTo("11/2026");
+        assertThat(out.type()).isEqualTo("DEBIT");
+        ArgumentCaptor<Transactions> cap = ArgumentCaptor.forClass(Transactions.class);
+        verify(transactionsRepository).saveAndFlush(cap.capture());
+        assertThat(cap.getValue().getUser()).isSameAs(user);
+        assertThat(cap.getValue().getAccount()).isNull();
+    }
+
+    @Test
+    void create_credito_gravaValorPositivo() {
+        Category income = category(user.getId(), CategoryKind.INCOME, true);
+        assertThat(service.create(create("100", TransactionType.CREDIT, NOW, income.getId()), user).amount())
+                .isEqualByComparingTo("100.00");
+    }
+
+    @Test
+    void create_dataExatamenteUmAnoAFrente_aceita() {
+        service.create(create("1", TransactionType.DEBIT, NOW.plusYears(1), food.getId()), user);
+    }
+
+    @Test
+    void create_dataAlemDeUmAno_lancaBadRequest() {
+        assertThatThrownBy(() -> service.create(create("1", TransactionType.DEBIT, NOW.plusYears(1).plusSeconds(1), food.getId()), user))
+                .isInstanceOf(BadRequestException.class);
+        verify(transactionsRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void create_dataNoPassadoDistante_aceita() {
+        service.create(create("1", TransactionType.DEBIT, NOW.minusYears(20), food.getId()), user);
+    }
+
+    @Test
+    void create_categoriaDeOutroUsuario_lancaNotFound() {
+        Category other = category(UUID.randomUUID(), CategoryKind.EXPENSE, true);
+        assertThatThrownBy(() -> service.create(create("1", TransactionType.DEBIT, NOW, other.getId()), user))
+                .isInstanceOf(NotFoundException.class);
+    }
+
+    @Test
+    void create_categoriaInexistente_lancaNotFound() {
+        UUID id = UUID.randomUUID();
+        when(categoryRepository.findById(id)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.create(create("1", TransactionType.DEBIT, NOW, id), user))
+                .isInstanceOf(NotFoundException.class);
+    }
+
+    @Test
+    void create_categoriaInativa_lancaBadRequest() {
+        Category inactive = category(user.getId(), CategoryKind.EXPENSE, false);
+        assertThatThrownBy(() -> service.create(create("1", TransactionType.DEBIT, NOW, inactive.getId()), user))
+                .isInstanceOf(BadRequestException.class);
+    }
+
+    @Test
+    void create_categoriaIncompativelComTipo_lancaBadRequest() {
+        assertThatThrownBy(() -> service.create(create("1", TransactionType.CREDIT, NOW, food.getId()), user))
+                .isInstanceOf(BadRequestException.class);
+    }
+
+    @Test
+    void create_categoriaBoth_aceitaAmbosOsTipos() {
+        Category both = category(null, CategoryKind.BOTH, true);
+        service.create(create("1", TransactionType.CREDIT, NOW, both.getId()), user);
+        service.create(create("1", TransactionType.DEBIT, NOW, both.getId()), user);
+    }
+
+    @Test
+    void update_manual_trocaValorETipoMantendoSinal() {
+        Category both = category(null, CategoryKind.BOTH, true);
+        Transactions t = existing(TransactionSource.MANUAL, "-10.00", both.getId());
+
+        TransactionDetailDTO out = service.update(t.getId(),
+                new UpdateTransactionDTO("  Novo ", new BigDecimal("20"), TransactionType.CREDIT, null, null), user);
+
+        assertThat(out.amount()).isEqualByComparingTo("20.00");
+        assertThat(out.description()).isEqualTo("Novo");
+        assertThat(out.type()).isEqualTo("CREDIT");
+    }
+
+    @Test
+    void update_manualSoValor_preservaSinalDoDebito() {
+        Transactions t = existing(TransactionSource.MANUAL, "-10.00", food.getId());
+
+        assertThat(service.update(t.getId(), new UpdateTransactionDTO(null, new BigDecimal("7.25"), null, null, null), user)
+                .amount()).isEqualByComparingTo("-7.25");
+    }
+
+    @Test
+    void update_manualTipoIncompativelComCategoriaAtual_lancaBadRequest() {
+        Transactions t = existing(TransactionSource.MANUAL, "-10.00", food.getId());
+
+        assertThatThrownBy(() -> service.update(t.getId(), new UpdateTransactionDTO(null, null, TransactionType.CREDIT, null, null), user))
+                .isInstanceOf(BadRequestException.class);
+    }
+
+    @Test
+    void update_manualDataAlemDoLimite_lancaBadRequest() {
+        Transactions t = existing(TransactionSource.MANUAL, "-10.00", food.getId());
+
+        assertThatThrownBy(() -> service.update(t.getId(), new UpdateTransactionDTO(null, null, null, NOW.plusYears(2), null), user))
+                .isInstanceOf(BadRequestException.class);
+    }
+
+    @Test
+    void update_manualCategoriaDeOutroUsuario_lancaNotFound() {
+        Transactions t = existing(TransactionSource.MANUAL, "-10.00", food.getId());
+        Category other = category(UUID.randomUUID(), CategoryKind.EXPENSE, true);
+
+        assertThatThrownBy(() -> service.update(t.getId(), new UpdateTransactionDTO(null, null, null, null, other.getId()), user))
+                .isInstanceOf(NotFoundException.class);
+    }
+
+    @Test
+    void update_pluggySoCategoria_marcaOverridden() {
+        Transactions t = existing(TransactionSource.PLUGGY, "-10.00", Category.OTHERS_ID);
+
+        TransactionDetailDTO out = service.update(t.getId(), new UpdateTransactionDTO(null, null, null, null, food.getId()), user);
+
+        assertThat(out.categoryOverridden()).isTrue();
+        assertThat(out.categoryId()).isEqualTo(food.getId());
+    }
+
+    @Test
+    void update_pluggyOutroCampoOuSemCategoria_lancaBadRequest() {
+        Transactions t = existing(TransactionSource.PLUGGY, "-10.00", Category.OTHERS_ID);
+
+        assertThatThrownBy(() -> service.update(t.getId(), new UpdateTransactionDTO("x", null, null, null, food.getId()), user))
+                .isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> service.update(t.getId(), new UpdateTransactionDTO(null, null, null, null, null), user))
+                .isInstanceOf(BadRequestException.class);
+    }
+
+    @Test
+    void update_deOutroUsuario_lancaNotFound() {
+        UUID id = UUID.randomUUID();
+        when(transactionsRepository.findByUserIdAndTransactionId(user.getId(), id)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.update(id, new UpdateTransactionDTO("x", null, null, null, null), user))
+                .isInstanceOf(NotFoundException.class);
+    }
+
+    @Test
+    void delete_manual_apaga() {
+        Transactions t = existing(TransactionSource.MANUAL, "-10.00", food.getId());
+
+        service.delete(t.getId(), user);
+
+        verify(transactionsRepository).delete(t);
+    }
+
+    @Test
+    void delete_pluggy_lancaBadRequest() {
+        Transactions t = existing(TransactionSource.PLUGGY, "-10.00", food.getId());
+
+        assertThatThrownBy(() -> service.delete(t.getId(), user)).isInstanceOf(BadRequestException.class);
+        verify(transactionsRepository, never()).delete(any(Transactions.class));
+    }
+
+    @Test
+    void delete_deOutroUsuario_lancaNotFound() {
+        UUID id = UUID.randomUUID();
+        when(transactionsRepository.findByUserIdAndTransactionId(user.getId(), id)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.delete(id, user)).isInstanceOf(NotFoundException.class);
+    }
+
+    @Test
+    void findById_proprio_retornaComNomeDaCategoria() {
+        Transactions t = existing(TransactionSource.MANUAL, "-10.00", food.getId());
+
+        assertThat(service.findById(t.getId(), user).categoryName()).isEqualTo("Cat");
+    }
+}
