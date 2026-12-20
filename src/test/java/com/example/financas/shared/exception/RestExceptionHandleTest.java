@@ -48,6 +48,8 @@ class RestExceptionHandleTest {
         void external() { throw new ExternalServiceException("upstream down"); }
         @GetMapping("/t/too-many")
         void tooMany() { throw new TooManyRequestsException("Too many attempts. Try again later", 120); }
+        @GetMapping("/t/unavailable")
+        void unavailable() { throw new ServiceUnavailableException("quota exceeded for key AIza-segredo"); }
         @GetMapping("/t/no-resource")
         void noResource() throws Exception { throw new org.springframework.web.servlet.resource.NoResourceFoundException(org.springframework.http.HttpMethod.GET, "/x", "x"); }
         @GetMapping("/t/no-handler")
@@ -82,6 +84,13 @@ class RestExceptionHandleTest {
     void notFound_returns404() throws Exception {
         mockMvc.perform(get("/t/not-found")).andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message").value("nope"));
+    }
+
+    @Test
+    void serviceUnavailable_returns503WithGenericMessage() throws Exception {
+        mockMvc.perform(get("/t/unavailable")).andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.message").value("Assistente indisponível no momento"))
+                .andExpect(content().string(not(containsString("AIza"))));
     }
 
     @Test

@@ -35,6 +35,7 @@ public class RestExceptionHandle extends ResponseEntityExceptionHandler {
     static final String CONFLICT_MESSAGE = "Operation conflicts with existing data";
     static final String VALIDATION_MESSAGE = "Validation failed";
     static final String INTERNAL_MESSAGE = "Internal server error";
+    static final String UNAVAILABLE_MESSAGE = "Assistente indisponível no momento";
     static final String PAYLOAD_TOO_LARGE_MESSAGE = "Uploaded file exceeds the maximum allowed size";
 
     @ExceptionHandler(NotFoundException.class)
@@ -62,6 +63,12 @@ public class RestExceptionHandle extends ResponseEntityExceptionHandler {
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                 .header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfterSeconds()))
                 .body(new RestErrorMessage(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage()));
+    }
+
+    // Mensagem fixa: nunca expoe a mensagem do provedor (Gemini).
+    @ExceptionHandler(ServiceUnavailableException.class)
+    private ResponseEntity<RestErrorMessage> serviceUnavailable(ServiceUnavailableException ex) {
+        return error(HttpStatus.SERVICE_UNAVAILABLE, UNAVAILABLE_MESSAGE);
     }
 
     @ExceptionHandler(ExternalServiceException.class)
