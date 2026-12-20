@@ -83,6 +83,22 @@ class PluggyTransactionStoreTest {
     }
 
     @Test
+    void upsert_loteComRepetidoNaMesmaChave_mantemOUltimoESalvaUmaVez() {
+        AccountEntity acc = account();
+        Transactions first = tx(acc, "p1", "-1.00", "A", UUID.randomUUID());
+        Transactions last = tx(acc, "p1", "-7.00", "B", UUID.randomUUID());
+        when(repository.findByAccountInAndPluggyTransactionsIdIn(any(), any())).thenReturn(List.of());
+
+        PluggyTransactionStore.UpsertResult result = store.upsert(List.of(first, last));
+
+        assertThat(result.inserted()).isEqualTo(1);
+        assertThat(result.updated()).isZero();
+        ArgumentCaptor<List<Transactions>> saved = ArgumentCaptor.forClass(List.class);
+        verify(repository).saveAll(saved.capture());
+        assertThat(saved.getValue()).containsExactly(last);
+    }
+
+    @Test
     void upsert_listaVazia_naoAcessaORepositorio() {
         assertThat(store.upsert(List.of()).inserted()).isZero();
         verify(repository, never()).saveAll(any());

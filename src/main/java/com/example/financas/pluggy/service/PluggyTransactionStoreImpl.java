@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -37,6 +38,12 @@ public class PluggyTransactionStoreImpl implements PluggyTransactionStore {
         if (incoming == null || incoming.isEmpty()) {
             return new UpsertResult(0, 0);
         }
+        // Lote repetido por (conta, id Pluggy): fica o ultimo.
+        Map<String, Transactions> dedup = new LinkedHashMap<>();
+        for (Transactions t : incoming) {
+            dedup.put(key(t.getAccount().getId(), t.getPluggyTransactionsId()), t);
+        }
+        incoming = new ArrayList<>(dedup.values());
         List<AccountEntity> accounts = incoming.stream().map(Transactions::getAccount).distinct().toList();
         List<String> pluggyIds = incoming.stream().map(Transactions::getPluggyTransactionsId).distinct().toList();
 

@@ -100,6 +100,17 @@ class UnifiedTransactionsMigrationIT extends PostgresIT {
                 + "WHERE table_name = 'tb_transactions' AND column_name = 'account_id'", String.class)).isEqualTo("YES");
     }
 
+    @Test
+    void migrate_transacaoOrfa_abortaENaoAltera() {
+        Db db = newDbAtV8();
+        db.jdbc().execute("ALTER TABLE tb_transactions DROP CONSTRAINT fk_tb_transactions_account_id");
+        UUID orphan = tx(db.jdbc(), UUID.randomUUID(), "p1", "Groceries");
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> db.flyway().migrate())
+                .hasMessageContaining("sem dono");
+        assertThat(db.jdbc().queryForObject("SELECT count(*) FROM tb_transactions WHERE id = ?", Integer.class, orphan)).isEqualTo(1);
+    }
+
     private static UUID owner(Db db, UUID tx) {
         return db.jdbc().queryForObject("SELECT user_id FROM tb_transactions WHERE id = ?", UUID.class, tx);
     }
