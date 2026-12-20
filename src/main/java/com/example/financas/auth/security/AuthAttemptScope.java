@@ -6,5 +6,6 @@ public enum AuthAttemptScope {
     RECOVERY_EMAIL,
     RECOVERY_IP,
     TWO_FACTOR,
-    ACCOUNT_PASSWORD
+    ACCOUNT_PASSWORD,
+    ACCOUNT_CODE_REQUEST
 }

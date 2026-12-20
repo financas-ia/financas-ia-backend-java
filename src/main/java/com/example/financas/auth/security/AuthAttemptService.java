@@ -127,6 +127,20 @@ public class AuthAttemptService {
         inTx(() -> repository.deleteByScopeAndKey(AuthAttemptScope.ACCOUNT_PASSWORD, accountPasswordKey(email)));
     }
 
+    static final int CODE_REQUEST_MAX = 5;
+
+    /** Conta um pedido de codigo por e-mail (enable 2FA, troca de e-mail), bem-sucedido ou nao; 429 quando os 5/hora do usuario ja foram usados. */
+    public void checkAndRecordCodeRequest(java.util.UUID userId) {
+        Key key = new Key(AuthAttemptScope.ACCOUNT_CODE_REQUEST, hash("code-request:" + userId));
+        assertNotBlocked(key);
+        inTx(() -> registerFailure(key.scope(), key.keyHash(), props.twoFactorWindow(), CODE_REQUEST_MAX));
+    }
+
+    /** Codigo confirmado com sucesso: zera o contador de erros de 2FA do usuario. */
+    public void resetTwoFactorFailures(String email) {
+        inTx(() -> repository.deleteByScopeAndKey(AuthAttemptScope.TWO_FACTOR, twoFactorKey(email)));
+    }
+
     private static String accountPasswordKey(String email) {
         return hash("pwd:" + normalize(email));
     }
@@ -141,7 +155,7 @@ public class AuthAttemptService {
                         now.minus(props.loginWindow()).minus(grace))
                 + repository.deleteExpired(List.of(AuthAttemptScope.RECOVERY_EMAIL, AuthAttemptScope.RECOVERY_IP),
                         now.minus(props.recoveryWindow()).minus(grace))
-                + repository.deleteExpired(List.of(AuthAttemptScope.TWO_FACTOR),
+                + repository.deleteExpired(List.of(AuthAttemptScope.TWO_FACTOR, AuthAttemptScope.ACCOUNT_CODE_REQUEST),
                         now.minus(props.twoFactorWindow()).minus(grace));
     }
 

@@ -73,6 +73,24 @@ class AccountSecurityServiceTest {
     }
 
     @Test
+    void requestEnableTwoFactor_codeRequestLimitExceeded_propagates429AndSendsNothing() {
+        doThrow(new TooManyRequestsException("x", 5)).when(authAttemptService).checkAndRecordCodeRequest(user.getId());
+
+        assertThrows(TooManyRequestsException.class, () -> service.requestEnableTwoFactor(user, "Senha1234"));
+        verify(twoFactorCodeService, never()).sendTwoFactorCode(anyString(), anyString());
+    }
+
+    @Test
+    void requestEmailChange_codeRequestLimitExceeded_propagates429BeforeCheckingEmail() {
+        doThrow(new TooManyRequestsException("x", 5)).when(authAttemptService).checkAndRecordCodeRequest(user.getId());
+
+        assertThrows(TooManyRequestsException.class,
+                () -> service.requestEmailChange(user, new ChangeEmailRequestDTO("Senha1234", "novo@x.com")));
+        verify(mailService, never()).sendEmailChangeCode(anyString(), anyString());
+        verify(emailChangeRequestRepository, never()).save(any());
+    }
+
+    @Test
     void requestEnableTwoFactor_blocked_propagates429() {
         doThrow(new TooManyRequestsException("x", 5)).when(authAttemptService).assertAccountPasswordAllowed("a@x.com");
 
@@ -115,6 +133,7 @@ class AccountSecurityServiceTest {
         assertTrue(user.isTwoFactorEnabled());
         verify(twoFactorCodeService).validTwoFactorCode(user, "123456");
         verify(userRepository).save(user);
+        verify(authAttemptService).resetTwoFactorFailures("a@x.com");
     }
 
     @Test
@@ -232,6 +251,7 @@ class AccountSecurityServiceTest {
 
         assertEquals("novo@x.com", user.getEmail());
         verify(refreshTokenService).revokeAll(user);
+        verify(authAttemptService).resetTwoFactorFailures("a@x.com");
     }
 
     @Test
@@ -243,6 +263,7 @@ class AccountSecurityServiceTest {
 
         assertEquals("a@x.com", user.getEmail());
         verify(authAttemptService).recordTwoFactorFailure("a@x.com");
+        verify(authAttemptService, never()).resetTwoFactorFailures(anyString());
         verify(refreshTokenService, never()).revokeAll(any());
     }
 

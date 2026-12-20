@@ -69,6 +69,7 @@ public class AccountSecurityService {
     /** Passo 1 do enable: valida a senha atual e envia o codigo ao e-mail do usuario. */
     public void requestEnableTwoFactor(User principal, String currentPassword) {
         checkCurrentPassword(principal, currentPassword);
+        this.authAttemptService.checkAndRecordCodeRequest(principal.getId());
         this.authAttemptService.assertTwoFactorAllowed(principal.getEmail());
         String code = this.twoFactorCodeService.genareteTwoFactorCode();
         inTx(() -> {
@@ -111,6 +112,7 @@ public class AccountSecurityService {
             onCodeFailure(principal);
             throw new BadRequestException(INVALID_CODE);
         }
+        this.authAttemptService.resetTwoFactorFailures(principal.getEmail());
     }
 
     public void disableTwoFactor(User principal, String currentPassword) {
@@ -152,6 +154,7 @@ public class AccountSecurityService {
         if (newEmail == null || newEmail.equals(principal.getEmail())) {
             throw new BadRequestException("New email must be different from the current email");
         }
+        this.authAttemptService.checkAndRecordCodeRequest(principal.getId());
         assertEmailAvailable(newEmail);
         this.authAttemptService.assertTwoFactorAllowed(principal.getEmail());
         String code = this.twoFactorCodeService.genareteTwoFactorCode();
@@ -180,6 +183,7 @@ public class AccountSecurityService {
 
     /** Passo 2: confirma o codigo enviado ao novo e-mail, troca o e-mail e revoga todas as sessoes. */
     public void confirmEmailChange(User principal, String code) {
+        String oldEmail = principal.getEmail();
         this.authAttemptService.assertTwoFactorAllowed(principal.getEmail());
         Pending pending = inTx(() -> {
             User user = load(principal);
@@ -212,6 +216,8 @@ public class AccountSecurityService {
         } catch (DataIntegrityViolationException e) {
             throw new ConflictException("Email already used");
         }
+        // O contador e chaveado pelo e-mail antigo, que deixou de existir para este usuario.
+        this.authAttemptService.resetTwoFactorFailures(oldEmail);
     }
 
     // ---- internos ----

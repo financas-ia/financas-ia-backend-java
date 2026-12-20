@@ -37,8 +37,8 @@ public class MailService {
         SimpleMailMessage message = new SimpleMailMessage();
         applyFrom(message);
         message.setTo(newEmail);
-        message.setSubject("ConfirmaÁ„o de novo e-mail - FinanÁas");
-        message.setText("Seu cÛdigo para confirmar o novo e-mail È: " + code + "\n\nEle È v·lido por 10 minutos.");
+        message.setSubject("Confirma√ß√£o de novo e-mail - Finan√ßas");
+        message.setText("Seu c√≥digo para confirmar o novo e-mail √©: " + code + "\n\nEle √© v√°lido por 10 minutos.");
         mailSender.send(message);
     }
 

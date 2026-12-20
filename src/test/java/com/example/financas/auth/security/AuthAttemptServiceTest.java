@@ -256,6 +256,37 @@ class AuthAttemptServiceTest {
     }
 
     @Test
+    void checkAndRecordCodeRequest_registersRequestKeyedByUserId() {
+        UUID userId = UUID.randomUUID();
+        String key = AuthAttemptService.hash("code-request:" + userId);
+        Instant cutoff = NOW.minus(Duration.ofHours(1));
+
+        service.checkAndRecordCodeRequest(userId);
+
+        verify(repository).registerFailure(any(UUID.class), eq("ACCOUNT_CODE_REQUEST"), eq(key), eq(NOW), eq(cutoff));
+    }
+
+    @Test
+    void checkAndRecordCodeRequest_blocked_throws429WithRetryAfterAndDoesNotRecord() {
+        UUID userId = UUID.randomUUID();
+        String key = AuthAttemptService.hash("code-request:" + userId);
+        when(repository.findByScopeAndKeyHash(AuthAttemptScope.ACCOUNT_CODE_REQUEST, key))
+                .thenReturn(Optional.of(attempt(AuthAttemptScope.ACCOUNT_CODE_REQUEST, 5, NOW, NOW.plusSeconds(1200))));
+
+        assertThatThrownBy(() -> service.checkAndRecordCodeRequest(userId))
+                .isInstanceOfSatisfying(TooManyRequestsException.class,
+                        e -> assertThat(e.getRetryAfterSeconds()).isEqualTo(1200));
+        verify(repository, org.mockito.Mockito.never()).registerFailure(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void resetTwoFactorFailures_deletesTwoFactorCounterOfNormalizedEmail() {
+        service.resetTwoFactorFailures(EMAIL);
+
+        verify(repository).deleteByScopeAndKey(AuthAttemptScope.TWO_FACTOR, AuthAttemptService.hash("2fa:maria@exemplo.com"));
+    }
+
+    @Test
     void deleteExpired_usesWindowPlusGracePerScopeGroup() {
         when(repository.deleteExpired(anyCollection(), any())).thenReturn(1);
 
