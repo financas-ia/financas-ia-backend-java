@@ -50,10 +50,12 @@ public class TransactionalController {
         return ResponseEntity.ok().body(transactions);
     }
 
+    @Deprecated
     @GetMapping("/{id}")
-    @Operation(summary = "Retorna uma transação pelo id",
-            description = "Retorna a transação somente se ela pertencer ao usuário autenticado. " +
-                    "Transações de outros usuários (inclusive para ADMIN) retornam 404")
+    @Operation(summary = "Retorna uma transação pelo id", deprecated = true,
+            description = "Legado: use GET /transactions/{id}. Retorna a transação somente se ela pertencer ao usuário autenticado. " +
+                    "Transações de outros usuários (inclusive para ADMIN) retornam 404. " +
+                    "O campo category traz o nome da Category (ex.: Supermercado), não mais o texto cru da Pluggy")
     @ApiResponse(responseCode = "200", description = "Transação retornada com sucesso")
     @ApiResponse(responseCode = "400", description = "Id inválido")
     @ApiResponse(responseCode = "401", description = "Usuário não autenticado")
@@ -68,7 +70,8 @@ public class TransactionalController {
             deprecated = true,
             description = "Recebe categorias (nomes em category e/ou ids em categoryId) e um período obrigatório (startDate e endDate) " +
                     "e retorna, por categoria, a soma dos gastos (lançamentos manuais e Pluggy) e a média mensal (escala 2, arredondamento HALF_UP). " +
-                    "Id de categoria inexistente ou de outro usuário retorna 404")
+                    "Id de categoria inexistente ou de outro usuário retorna 404. Os nomes em category são os da Category (ex.: Supermercado), " +
+                    "não mais o texto cru da Pluggy; nome sem correspondência é ignorado")
     @ApiResponse(responseCode = "200", description = "Cálculo realizado com sucesso")
     @ApiResponse(responseCode = "400", description = "Parâmetros inválidos (nenhuma categoria, datas ausentes ou invertidas)")
     @ApiResponse(responseCode = "401", description = "Usuário não autenticado")

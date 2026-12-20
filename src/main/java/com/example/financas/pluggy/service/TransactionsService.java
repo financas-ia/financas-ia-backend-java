@@ -108,8 +108,9 @@ public class TransactionsService {
     /** Ids pedidos (404 se inexistentes ou de outro usuario) mais os casados pelos nomes legados. */
     private Set<UUID> resolveCategoryIds(TransactionalCategoryAmountRequestDTO requestDTO, UUID userId) {
         Set<UUID> ids = new LinkedHashSet<>();
-        if (requestDTO.categoryId() != null && !requestDTO.categoryId().isEmpty()) {
+        if (requestDTO.categoryId() != null && requestDTO.categoryId().stream().anyMatch(java.util.Objects::nonNull)) {
             Set<UUID> requested = new LinkedHashSet<>(requestDTO.categoryId());
+            requested.remove(null);
             List<Category> found = categoryRepository.findAllById(requested);
             boolean allVisible = found.size() == requested.size()
                     && found.stream().allMatch(c -> c.getOwnerId() == null || c.getOwnerId().equals(userId));
