@@ -342,4 +342,26 @@ class TransactionCrudServiceTest {
 
         assertThat(page.getContent()).isEmpty();
     }
+
+    @Test
+    void list_sortByUnknownProperty_throwsBadRequest() {
+        var pg = org.springframework.data.domain.PageRequest.of(0, 10, org.springframework.data.domain.Sort.by("foo"));
+
+        assertThatThrownBy(() -> service.list(filter(null, null, null, null, null), pg, user))
+                .isInstanceOf(BadRequestException.class);
+    }
+
+    @Test
+    void list_sortByDate_appendsIdDescTieBreaker() {
+        when(transactionsRepository.findAll(any(org.springframework.data.jpa.domain.Specification.class), any(org.springframework.data.domain.Pageable.class)))
+                .thenReturn(org.springframework.data.domain.Page.empty());
+        var pg = org.springframework.data.domain.PageRequest.of(0, 10, org.springframework.data.domain.Sort.by("amount"));
+        ArgumentCaptor<org.springframework.data.domain.Pageable> cap = ArgumentCaptor.forClass(org.springframework.data.domain.Pageable.class);
+
+        service.list(filter(null, null, null, null, null), pg, user);
+
+        verify(transactionsRepository).findAll(any(org.springframework.data.jpa.domain.Specification.class), cap.capture());
+        assertThat(cap.getValue().getSort().getOrderFor("amount")).isNotNull();
+        assertThat(cap.getValue().getSort().getOrderFor("id").getDirection()).isEqualTo(org.springframework.data.domain.Sort.Direction.DESC);
+    }
 }

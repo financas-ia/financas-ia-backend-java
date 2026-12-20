@@ -280,4 +280,35 @@ class TransactionsListingHttpIT extends PostgresIT {
     void listagem_semToken_retorna401() throws Exception {
         mvc.perform(get("/transactions")).andExpect(status().isUnauthorized());
     }
+
+    @Test
+    void listagem_searchComCuringas_ehLiteral() throws Exception {
+        Person a = signup(false);
+        String cat = createCategory(a, "Geral", "BOTH");
+        manual(a, "Taxa 100% ok", "1", "DEBIT", "2026-02-01T15:00:00Z", cat);
+        manual(a, "Taxa 1000 ok", "1", "DEBIT", "2026-02-02T15:00:00Z", cat);
+        manual(a, "a_b", "1", "DEBIT", "2026-02-03T15:00:00Z", cat);
+        manual(a, "axb", "1", "DEBIT", "2026-02-04T15:00:00Z", cat);
+
+        assertThat(descriptions(list(a, "search", "100%"))).containsExactly("Taxa 100% ok");
+        assertThat(descriptions(list(a, "search", "a_b"))).containsExactly("a_b");
+    }
+
+    @Test
+    void listagem_limiteDoDia_fusoSaoPaulo() throws Exception {
+        Person a = signup(false);
+        String cat = createCategory(a, "Geral", "BOTH");
+        manual(a, "dentro", "1", "DEBIT", "2026-02-10T23:30:00-03:00", cat);
+        manual(a, "fora", "1", "DEBIT", "2026-02-11T00:00:00-03:00", cat);
+
+        assertThat(descriptions(list(a, "endDate", "2026-02-10"))).containsExactly("dentro");
+        assertThat(descriptions(list(a, "startDate", "2026-02-11"))).containsExactly("fora");
+    }
+
+    @Test
+    void listagem_sortInvalido_400_eSortValidoFunciona() throws Exception {
+        Person a = signup(false);
+        mvc.perform(as(get("/transactions").param("sort", "foo"), a)).andExpect(status().isBadRequest());
+        mvc.perform(as(get("/transactions").param("sort", "amount,asc"), a)).andExpect(status().isOk());
+    }
 }

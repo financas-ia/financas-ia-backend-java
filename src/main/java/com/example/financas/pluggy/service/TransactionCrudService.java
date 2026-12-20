@@ -91,11 +91,30 @@ public class TransactionCrudService {
                 .and(TransactionSpec.hasAbsAmountAtMost(filter.maxAmount()))
                 .and(TransactionSpec.descriptionContains(filter.search()));
 
-        Page<Transactions> page = transactionsRepository.findAll(spec, pageable);
+        Page<Transactions> page = transactionsRepository.findAll(spec, withSafeSort(pageable));
         Set<UUID> ids = page.getContent().stream().map(Transactions::getCategoryId).collect(Collectors.toSet());
         Map<UUID, String> names = ids.isEmpty() ? Map.of() : categoryRepository.findAllById(ids).stream()
                 .collect(Collectors.toMap(Category::getId, Category::getName));
         return page.map(t -> new TransactionDetailDTO(t, names.get(t.getCategoryId())));
+    }
+
+    private static final Set<String> SORTABLE = Set.of("date", "amount", "description", "id");
+
+    /** Aceita so propriedades da whitelist (senao 400) e garante {@code id desc} como desempate. */
+    private Pageable withSafeSort(Pageable pageable) {
+        if (pageable.isUnpaged()) {
+            return pageable;
+        }
+        org.springframework.data.domain.Sort sort = pageable.getSort();
+        for (org.springframework.data.domain.Sort.Order o : sort) {
+            if (!SORTABLE.contains(o.getProperty())) {
+                throw new BadRequestException("Ordenacao invalida: " + o.getProperty() + ". Use date, amount, description ou id.");
+            }
+        }
+        if (sort.getOrderFor("id") == null) {
+            sort = sort.and(org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "id"));
+        }
+        return org.springframework.data.domain.PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), sort);
     }
 
     @Transactional(readOnly = true)
