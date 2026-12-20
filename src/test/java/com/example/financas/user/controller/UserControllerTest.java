@@ -87,7 +87,7 @@ public class UserControllerTest {
                 "Test User",
                 "password123",
                 LocalDate.of(1990, 1, 1),
-                "123456789"
+                "11999999999"
         );
 
         UserResponseDTO userResponseDTO = new UserResponseDTO(
@@ -135,7 +135,7 @@ public class UserControllerTest {
                 "Test User",
                 "password123",
                 LocalDate.of(1990, 1, 1),
-                "123456789"
+                "11999999999"
         );
 
         when(userService.createUser(any(CreateUserDTO.class)))
@@ -236,6 +236,30 @@ public class UserControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.email").value(updatedUser.email()))
                 .andExpect(jsonPath("$.name").value(updatedUser.name()));
+    }
+
+    @Test
+    public void updateUser_withInvalidEmail_shouldReturnBadRequest() throws Exception {
+        mockMvc.perform(patch("/users/{id}", UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"x\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    public void updateUser_withBlankName_shouldReturnBadRequest() throws Exception {
+        mockMvc.perform(patch("/users/{id}", UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"   \"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    public void updateUser_withInvalidPhone_shouldReturnBadRequest() throws Exception {
+        mockMvc.perform(patch("/users/{id}", UUID.randomUUID())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"phoneNumber\":\"abc\"}"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

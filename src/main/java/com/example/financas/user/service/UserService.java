@@ -16,7 +16,9 @@ import com.example.financas.user.repository.UserRepository;
 import com.example.financas.user.repository.spec.UserSpec;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -24,6 +26,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -105,11 +108,32 @@ public class UserService {
                 .and(UserSpec.hasUserId(filter.userId()))
                 .and(UserSpec.hasEmail(filter.email()))
                 .and(UserSpec.hasCpf(filter.cpf()))
+                .and(UserSpec.hasName(filter.name()))
                 .and(UserSpec.hasMaxDateOfBirth(filter.maxDateOfBirth()))
                 .and(UserSpec.hasMinDateOfBirth(filter.minDateOfBirth()))
                 .and(UserSpec.hasRole(filter.role()));
-        Page<User> users = this.userRepository.findAll(spec, pageable);
+        Page<User> users = this.userRepository.findAll(spec, withSafeSort(pageable));
         return users.map(UserResponseDTO::new);
+    }
+
+    private static final Set<String> SORTABLE = Set.of("name", "email", "createdAt", "dateOfBirth", "role", "id");
+
+    /** Aceita so propriedades da whitelist (senao 400; evita ordenar por cpf/password) e garante {@code id desc} como desempate. */
+    private Pageable withSafeSort(Pageable pageable) {
+        if (pageable.isUnpaged()) {
+            return pageable;
+        }
+        Sort sort = pageable.getSort();
+        for (Sort.Order o : sort) {
+            if (!SORTABLE.contains(o.getProperty())) {
+                throw new BadRequestException("Ordenacao invalida: " + o.getProperty()
+                        + ". Use name, email, createdAt, dateOfBirth, role ou id.");
+            }
+        }
+        if (sort.getOrderFor("id") == null) {
+            sort = sort.and(Sort.by(Sort.Direction.DESC, "id"));
+        }
+        return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), sort);
     }
 
     public UserResponseDTO updateUser(UUID id, UpdateUserDTO input, User authenticatedUser) {

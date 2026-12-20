@@ -3,8 +3,6 @@ package com.example.financas.user.repository.spec;
 import com.example.financas.shared.normalization.IdentityNormalizer;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.domain.enums.RoleUser;
-import org.springframework.beans.factory.BeanRegistry;
-import org.springframework.cglib.core.Local;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.time.LocalDate;
