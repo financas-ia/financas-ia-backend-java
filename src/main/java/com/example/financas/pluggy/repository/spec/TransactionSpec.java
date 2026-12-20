@@ -79,4 +79,57 @@ public class TransactionSpec {
             return builder.lessThanOrEqualTo(root.get("date"), endDate);
         });
     }
+
+    // ----- filtros da listagem unificada (GET /transactions) -----
+
+    public static Specification<Transactions> descriptionContains(String search) {
+        return (root, query, builder) -> {
+            if (search == null || search.isBlank()) return null;
+            String escaped = search.trim().toLowerCase()
+                    .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+            return builder.like(builder.lower(root.get("description")), "%" + escaped + "%", '\\');
+        };
+    }
+
+    public static Specification<Transactions> hasCategoryIdIn(java.util.Collection<UUID> categoryIds) {
+        return (root, query, builder) -> {
+            if (categoryIds == null || categoryIds.isEmpty()) return null;
+            return root.get("categoryId").in(categoryIds);
+        };
+    }
+
+    public static Specification<Transactions> hasSource(com.example.financas.pluggy.domain.entity.TransactionSource source) {
+        return (root, query, builder) -> {
+            if (source == null) return null;
+            return builder.equal(root.get("source"), source);
+        };
+    }
+
+    /** Faixa sobre o valor absoluto, limites inclusivos. */
+    public static Specification<Transactions> hasAbsAmountAtLeast(BigDecimal min) {
+        return (root, query, builder) -> {
+            if (min == null) return null;
+            return builder.greaterThanOrEqualTo(builder.abs(root.<BigDecimal>get("amount")), min);
+        };
+    }
+
+    public static Specification<Transactions> hasAbsAmountAtMost(BigDecimal max) {
+        return (root, query, builder) -> {
+            if (max == null) return null;
+            return builder.lessThanOrEqualTo(builder.abs(root.<BigDecimal>get("amount")), max);
+        };
+    }
+
+    /** {@code date >= fromInclusive}. */
+    public static Specification<Transactions> dateFrom(OffsetDateTime fromInclusive) {
+        return hasStartDate(fromInclusive);
+    }
+
+    /** {@code date < toExclusive}. */
+    public static Specification<Transactions> dateBefore(OffsetDateTime toExclusive) {
+        return (root, query, builder) -> {
+            if (toExclusive == null) return null;
+            return builder.lessThan(root.get("date"), toExclusive);
+        };
+    }
 }

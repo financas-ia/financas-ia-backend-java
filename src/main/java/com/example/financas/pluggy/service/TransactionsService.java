@@ -45,14 +45,20 @@ public class TransactionsService {
     public Page<TransactionsResponseDTO> findAllTransactions(Pageable pageable, TransactionsFilterDTO filter, User user){
         UUID userId = user.getId();
 
+        BigDecimal min = filter.minAmount() != null ? filter.minAmount() : filter.amount();
+        BigDecimal max = filter.maxAmount() != null ? filter.maxAmount() : filter.amount();
+        if (min != null && max != null && min.compareTo(max) > 0) {
+            throw new BadRequestException("minAmount must be less than or equal to maxAmount");
+        }
+
         Specification<Transactions> spec = Specification
                 .where(TransactionSpec.hasUserId(userId))
                 .and(TransactionSpec.hasAccountId(filter.accountId()))
                 .and(TransactionSpec.hasCategory(filter.category()))
                 .and(TransactionSpec.hasDescription(filter.description()))
                 .and(TransactionSpec.hasPluggyTransactionalId(filter.pluggyTransactionsId()))
-                .and(TransactionSpec.hasMinAmount(filter.amount()))
-                .and(TransactionSpec.hasMaxAmount(filter.amount()))
+                .and(TransactionSpec.hasMinAmount(min))
+                .and(TransactionSpec.hasMaxAmount(max))
                 .and(TransactionSpec.hasStartDate(filter.startDate()))
                 .and(TransactionSpec.hasEndDate(filter.endDate()))
                 .and(TransactionSpec.hasType(filter.type()));

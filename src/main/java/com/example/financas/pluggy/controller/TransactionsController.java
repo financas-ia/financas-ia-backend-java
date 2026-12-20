@@ -2,6 +2,7 @@ package com.example.financas.pluggy.controller;
 
 import com.example.financas.pluggy.domain.dto.CreateTransactionDTO;
 import com.example.financas.pluggy.domain.dto.TransactionDetailDTO;
+import com.example.financas.pluggy.domain.dto.TransactionListFilterDTO;
 import com.example.financas.pluggy.domain.dto.UpdateTransactionDTO;
 import com.example.financas.pluggy.service.TransactionCrudService;
 import com.example.financas.user.domain.entity.User;
@@ -9,6 +10,10 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -25,6 +30,23 @@ public class TransactionsController {
 
     public TransactionsController(TransactionCrudService transactionCrudService) {
         this.transactionCrudService = transactionCrudService;
+    }
+
+    @GetMapping
+    @Operation(summary = "Lista os lancamentos do usuario (manuais e Pluggy)",
+            description = "Filtros opcionais: startDate/endDate (yyyy-MM-dd, inclusivos, fuso America/Sao_Paulo), categoryId (repetivel), "
+                    + "type, source, accountId, minAmount/maxAmount (sobre o valor absoluto, inclusivos) e search (trecho da descricao). "
+                    + "Ordem padrao: data decrescente. Sempre filtra pelo usuario autenticado (inclusive ADMIN); um userId enviado e ignorado. "
+                    + "Pagina limitada a 100 itens. Lista vazia retorna content vazio")
+    @ApiResponse(responseCode = "200", description = "Pagina de lancamentos")
+    @ApiResponse(responseCode = "400", description = "Filtro invalido (startDate > endDate, minAmount > maxAmount, valor negativo, enum ou data malformados)")
+    @ApiResponse(responseCode = "401", description = "Usuario nao autenticado")
+    @ApiResponse(responseCode = "404", description = "Categoria do filtro nao encontrada para o usuario")
+    public ResponseEntity<Page<TransactionDetailDTO>> list(
+            TransactionListFilterDTO filter,
+            @PageableDefault(size = 20, sort = {"date", "id"}, direction = Sort.Direction.DESC) Pageable pageable,
+            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(transactionCrudService.list(filter, pageable, user));
     }
 
     @GetMapping("/{id}")

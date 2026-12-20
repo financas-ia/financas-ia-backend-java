@@ -5,14 +5,19 @@ import com.example.financas.category.domain.entity.CategoryKind;
 import com.example.financas.category.repository.CategoryRepository;
 import com.example.financas.pluggy.domain.dto.CreateTransactionDTO;
 import com.example.financas.pluggy.domain.dto.TransactionDetailDTO;
+import com.example.financas.pluggy.domain.dto.TransactionListFilterDTO;
 import com.example.financas.pluggy.domain.dto.UpdateTransactionDTO;
 import com.example.financas.pluggy.domain.entity.TransactionSource;
 import com.example.financas.pluggy.domain.entity.TransactionType;
 import com.example.financas.pluggy.domain.entity.Transactions;
 import com.example.financas.pluggy.repository.TransactionsRepository;
+import com.example.financas.pluggy.repository.spec.TransactionSpec;
 import com.example.financas.shared.exception.NotFoundException;
 import com.example.financas.shared.exception.dto.BadRequestException;
 import com.example.financas.user.domain.entity.User;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,7 +27,12 @@ import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /** Lancamentos manuais (criar, editar, excluir, consultar) no modelo unificado (ADR-013). */
 @Service
@@ -42,6 +52,50 @@ public class TransactionCrudService {
         this.transactionsRepository = transactionsRepository;
         this.categoryRepository = categoryRepository;
         this.clock = clock;
+    }
+
+    /** Listagem unificada (manual e Pluggy) do usuario autenticado; ordenacao e pagina vem do {@code pageable}. */
+    @Transactional(readOnly = true)
+    public Page<TransactionDetailDTO> list(TransactionListFilterDTO filter, Pageable pageable, User user) {
+        if (filter.startDate() != null && filter.endDate() != null && filter.startDate().isAfter(filter.endDate())) {
+            throw new BadRequestException("startDate deve ser anterior ou igual a endDate.");
+        }
+        if (filter.minAmount() != null && filter.maxAmount() != null && filter.minAmount().compareTo(filter.maxAmount()) > 0) {
+            throw new BadRequestException("minAmount deve ser menor ou igual a maxAmount.");
+        }
+        if ((filter.minAmount() != null && filter.minAmount().signum() < 0)
+                || (filter.maxAmount() != null && filter.maxAmount().signum() < 0)) {
+            throw new BadRequestException("minAmount e maxAmount nao podem ser negativos (faixa sobre o valor absoluto).");
+        }
+        Set<UUID> categoryIds = filter.categoryId() == null ? Set.of() : new LinkedHashSet<>(filter.categoryId());
+        if (!categoryIds.isEmpty()) {
+            List<Category> found = categoryRepository.findAllById(categoryIds);
+            boolean allVisible = found.size() == categoryIds.size()
+                    && found.stream().allMatch(c -> c.getOwnerId() == null || c.getOwnerId().equals(user.getId()));
+            if (!allVisible) {
+                throw new NotFoundException(CATEGORY_NOT_FOUND);
+            }
+        }
+        OffsetDateTime from = filter.startDate() == null ? null : filter.startDate().atStartOfDay(SAO_PAULO).toOffsetDateTime();
+        OffsetDateTime before = filter.endDate() == null ? null : filter.endDate().plusDays(1).atStartOfDay(SAO_PAULO).toOffsetDateTime();
+
+        Specification<Transactions> spec = Specification
+                .where(TransactionSpec.hasUserId(user.getId()))
+                .and(TransactionSpec.dateFrom(from))
+                .and(TransactionSpec.dateBefore(before))
+                .and(TransactionSpec.hasCategoryIdIn(categoryIds))
+                .and(TransactionSpec.hasType(filter.type() == null ? null : filter.type().name()))
+                .and(TransactionSpec.hasSource(filter.source()))
+                .and(TransactionSpec.hasAccountId(filter.accountId()))
+                .and(TransactionSpec.hasAbsAmountAtLeast(filter.minAmount()))
+                .and(TransactionSpec.hasAbsAmountAtMost(filter.maxAmount()))
+                .and(TransactionSpec.descriptionContains(filter.search()));
+
+        Page<Transactions> page = transactionsRepository.findAll(spec, pageable);
+        Set<UUID> ids = page.getContent().stream().map(Transactions::getCategoryId).collect(Collectors.toSet());
+        Map<UUID, String> names = ids.isEmpty() ? Map.of() : categoryRepository.findAllById(ids).stream()
+                .collect(Collectors.toMap(Category::getId, Category::getName));
+        return page.map(t -> new TransactionDetailDTO(t, names.get(t.getCategoryId())));
     }
 
     @Transactional(readOnly = true)

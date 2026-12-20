@@ -25,6 +25,7 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -64,7 +65,7 @@ class TransactionsControllerTest {
             }
         };
         mockMvc = MockMvcBuilders.standaloneSetup(controller).setControllerAdvice(new RestExceptionHandle())
-                .setCustomArgumentResolvers(userResolver).build();
+                .setCustomArgumentResolvers(userResolver, new org.springframework.data.web.PageableHandlerMethodArgumentResolver()).build();
     }
 
     private TransactionDetailDTO detail() {
@@ -153,5 +154,59 @@ class TransactionsControllerTest {
     @Test
     void findById_idInvalido_retorna400() throws Exception {
         mockMvc.perform(get("/transactions/abc")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void list_semFiltros_retorna200EPassaFiltroVazio() throws Exception {
+        when(service.list(any(), any(), any())).thenReturn(new org.springframework.data.domain.PageImpl<>(java.util.List.of(detail()), org.springframework.data.domain.PageRequest.of(0, 20), 1));
+
+        mockMvc.perform(get("/transactions"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].description").value("Mercado"));
+    }
+
+    @Test
+    void list_comFiltros_bindaParametros() throws Exception {
+        when(service.list(any(), any(), any())).thenReturn(new org.springframework.data.domain.PageImpl<>(java.util.List.of(), org.springframework.data.domain.PageRequest.of(0, 20), 0));
+        org.mockito.ArgumentCaptor<com.example.financas.pluggy.domain.dto.TransactionListFilterDTO> cap =
+                org.mockito.ArgumentCaptor.forClass(com.example.financas.pluggy.domain.dto.TransactionListFilterDTO.class);
+
+        mockMvc.perform(get("/transactions").param("startDate", "2026-01-01").param("endDate", "2026-01-31")
+                        .param("type", "DEBIT").param("source", "MANUAL").param("minAmount", "10.50")
+                        .param("categoryId", cat.toString()).param("search", "mer")
+                        .param("userId", UUID.randomUUID().toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isEmpty());
+
+        verify(service).list(cap.capture(), any(), any());
+        assertThat(cap.getValue().startDate()).isEqualTo(java.time.LocalDate.of(2026, 1, 1));
+        assertThat(cap.getValue().type()).isEqualTo(com.example.financas.pluggy.domain.entity.TransactionType.DEBIT);
+        assertThat(cap.getValue().categoryId()).containsExactly(cat);
+        assertThat(cap.getValue().minAmount()).isEqualByComparingTo("10.50");
+    }
+
+    @Test
+    void list_tipoInvalido_retorna400() throws Exception {
+        mockMvc.perform(get("/transactions").param("type", "XYZ")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void list_dataMalformada_retorna400() throws Exception {
+        mockMvc.perform(get("/transactions").param("startDate", "ontem")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void list_filtroInvalidoNoService_retorna400() throws Exception {
+        when(service.list(any(), any(), any())).thenThrow(new BadRequestException("min > max"));
+
+        mockMvc.perform(get("/transactions").param("minAmount", "9").param("maxAmount", "1"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void list_categoriaDeOutroUsuario_retorna404() throws Exception {
+        when(service.list(any(), any(), any())).thenThrow(new NotFoundException("Categoria nao encontrada."));
+
+        mockMvc.perform(get("/transactions").param("categoryId", cat.toString())).andExpect(status().isNotFound());
     }
 }

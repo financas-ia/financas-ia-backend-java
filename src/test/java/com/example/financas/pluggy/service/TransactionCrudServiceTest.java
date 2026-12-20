@@ -5,6 +5,7 @@ import com.example.financas.category.domain.entity.CategoryKind;
 import com.example.financas.category.repository.CategoryRepository;
 import com.example.financas.pluggy.domain.dto.CreateTransactionDTO;
 import com.example.financas.pluggy.domain.dto.TransactionDetailDTO;
+import com.example.financas.pluggy.domain.dto.TransactionListFilterDTO;
 import com.example.financas.pluggy.domain.dto.UpdateTransactionDTO;
 import com.example.financas.pluggy.domain.entity.TransactionSource;
 import com.example.financas.pluggy.domain.entity.TransactionType;
@@ -21,6 +22,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -263,5 +265,81 @@ class TransactionCrudServiceTest {
         Transactions t = existing(TransactionSource.MANUAL, "-10.00", food.getId());
 
         assertThat(service.findById(t.getId(), user).categoryName()).isEqualTo("Cat");
+    }
+
+    // ----- list -----
+
+    private TransactionListFilterDTO filter(java.time.LocalDate start, java.time.LocalDate end, List<UUID> cats,
+                                            BigDecimal min, BigDecimal max) {
+        return new TransactionListFilterDTO(start, end, cats, null, null, null, min, max, null);
+    }
+
+    @Test
+    void list_startAfterEnd_throwsBadRequest() {
+        var f = filter(java.time.LocalDate.of(2026, 5, 2), java.time.LocalDate.of(2026, 5, 1), null, null, null);
+
+        assertThatThrownBy(() -> service.list(f, org.springframework.data.domain.PageRequest.of(0, 10), user))
+                .isInstanceOf(BadRequestException.class);
+        verify(transactionsRepository, never()).findAll(any(org.springframework.data.jpa.domain.Specification.class), any(org.springframework.data.domain.Pageable.class));
+    }
+
+    @Test
+    void list_minGreaterThanMax_throwsBadRequest() {
+        var f = filter(null, null, null, new BigDecimal("50"), new BigDecimal("10"));
+
+        assertThatThrownBy(() -> service.list(f, org.springframework.data.domain.PageRequest.of(0, 10), user))
+                .isInstanceOf(BadRequestException.class);
+    }
+
+    @Test
+    void list_negativeAmount_throwsBadRequest() {
+        var f = filter(null, null, null, new BigDecimal("-1"), null);
+
+        assertThatThrownBy(() -> service.list(f, org.springframework.data.domain.PageRequest.of(0, 10), user))
+                .isInstanceOf(BadRequestException.class);
+    }
+
+    @Test
+    void list_categoryOfOtherUser_throwsNotFound() {
+        Category foreign = category(UUID.randomUUID(), CategoryKind.EXPENSE, true);
+        when(categoryRepository.findAllById(any(Iterable.class))).thenReturn(List.of(foreign));
+        var f = filter(null, null, List.of(foreign.getId()), null, null);
+
+        assertThatThrownBy(() -> service.list(f, org.springframework.data.domain.PageRequest.of(0, 10), user))
+                .isInstanceOf(NotFoundException.class);
+    }
+
+    @Test
+    void list_unknownCategory_throwsNotFound() {
+        when(categoryRepository.findAllById(any(Iterable.class))).thenReturn(List.of());
+        var f = filter(null, null, List.of(UUID.randomUUID()), null, null);
+
+        assertThatThrownBy(() -> service.list(f, org.springframework.data.domain.PageRequest.of(0, 10), user))
+                .isInstanceOf(NotFoundException.class);
+    }
+
+    @Test
+    void list_validFilter_returnsPageWithCategoryNames() {
+        Transactions t = existing(TransactionSource.MANUAL, "-10.00", food.getId());
+        when(categoryRepository.findAllById(any(Iterable.class))).thenReturn(List.of(food));
+        when(transactionsRepository.findAll(any(org.springframework.data.jpa.domain.Specification.class), any(org.springframework.data.domain.Pageable.class)))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(t)));
+        var f = filter(java.time.LocalDate.of(2026, 1, 1), java.time.LocalDate.of(2026, 1, 31), List.of(food.getId()),
+                new BigDecimal("1"), new BigDecimal("20"));
+
+        var page = service.list(f, org.springframework.data.domain.PageRequest.of(0, 10), user);
+
+        assertThat(page.getContent()).hasSize(1);
+        assertThat(page.getContent().get(0).categoryName()).isEqualTo("Cat");
+    }
+
+    @Test
+    void list_emptyResult_returnsEmptyPage() {
+        when(transactionsRepository.findAll(any(org.springframework.data.jpa.domain.Specification.class), any(org.springframework.data.domain.Pageable.class)))
+                .thenReturn(org.springframework.data.domain.Page.empty());
+
+        var page = service.list(filter(null, null, null, null, null), org.springframework.data.domain.PageRequest.of(0, 10), user);
+
+        assertThat(page.getContent()).isEmpty();
     }
 }
