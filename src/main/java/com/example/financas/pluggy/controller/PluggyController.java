@@ -4,9 +4,9 @@ import ai.pluggy.client.PluggyClient;
 import ai.pluggy.client.request.CreateConnectTokenRequest;
 import ai.pluggy.client.response.ConnectTokenResponse;
 import ai.pluggy.client.response.WebhookEventPayload;
-import com.example.financas.shared.exception.ExternalServiceException;
 import com.example.financas.pluggy.domain.dto.SaveItemDTO;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
+import com.example.financas.pluggy.service.PluggyCalls;
 import com.example.financas.pluggy.service.PluggyService;
 import com.example.financas.user.domain.entity.User;
 import jakarta.validation.Valid;
@@ -15,10 +15,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
-import retrofit2.Response;
-import retrofit2.Call;
 
-import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -55,24 +52,16 @@ public class PluggyController {
         CreateConnectTokenRequest request = new CreateConnectTokenRequest(
                 webhook,
                 user.getId().toString());
-        Response<ConnectTokenResponse> response;
-        try {
-            Call<ConnectTokenResponse> call = pluggyClient.service().createConnectToken(request);
-            response = call.execute();
-        } catch (IOException e) {
-            throw new ExternalServiceException("Error generating token in Pluggy", e);
-        }
-        if (!response.isSuccessful() || response.body() == null) {
-            throw new ExternalServiceException("Error generating token in Pluggy");
-        }
-        return ResponseEntity.ok(response.body());
+        ConnectTokenResponse token = PluggyCalls.execute(
+                pluggyClient.service().createConnectToken(request), "createConnectToken");
+        return ResponseEntity.ok(token);
     }
 
     @PostMapping("/save-item")
     public ResponseEntity<Void> saveItem(
             @RequestBody @Valid SaveItemDTO data,
             @AuthenticationPrincipal User user
-            ) throws IOException {
+            ) {
         pluggyService.startAccount(data, user);
         return ResponseEntity.ok().build();
     }
@@ -80,7 +69,7 @@ public class PluggyController {
     @PostMapping("/webhook")
     public ResponseEntity<Void> update(
             @RequestParam(name = "token", required = false) String token,
-            @RequestBody @Valid WebhookEventPayload payload) throws IOException {
+            @RequestBody @Valid WebhookEventPayload payload) {
         if (!isValidWebhookToken(token)) {
             return ResponseEntity.status(401).build();
         }

@@ -1,0 +1,99 @@
+package com.example.financas.pluggy.service;
+
+import ai.pluggy.client.response.Transaction;
+import ai.pluggy.client.response.TransactionType;
+import com.example.financas.pluggy.domain.entity.AccountEntity;
+import com.example.financas.pluggy.domain.entity.Transactions;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class PluggyTransactionMapperTest {
+
+    private final PluggyTransactionMapper mapper = new PluggyTransactionMapper();
+
+    private Transaction tx(String id, Double amount, String date, String category, TransactionType type) {
+        Transaction t = new Transaction();
+        t.setId(id);
+        t.setDescription("desc " + id);
+        t.setAmount(amount);
+        t.setDate(date);
+        t.setCategory(category);
+        t.setType(type);
+        return t;
+    }
+
+    @Test
+    @DisplayName("toEntity - Copia todos os campos e usa o mes de Sao Paulo")
+    void toEntity_complete_mapsAllFields() {
+        AccountEntity account = new AccountEntity();
+
+        Transactions t = mapper.toEntity(
+                tx("t1", -50.0, "2026-03-31T23:30:00.000-03:00", "Food", TransactionType.DEBIT), account).orElseThrow();
+
+        assertEquals("t1", t.getPluggyTransactionsId());
+        assertEquals("desc t1", t.getDescription());
+        assertEquals(0, new BigDecimal("-50.0").compareTo(t.getAmount()));
+        assertEquals(OffsetDateTime.parse("2026-03-31T23:30:00.000-03:00"), t.getDate());
+        assertEquals("Food", t.getCategory());
+        assertEquals("DEBIT", t.getType());
+        assertEquals("03/2026", t.getMonthYear());
+        assertSame(account, t.getAccount());
+    }
+
+    @Test
+    @DisplayName("toEntity - Categoria ausente ou em branco vira Others e tipo ausente fica nulo")
+    void toEntity_noCategoryNoType_usesDefaults() {
+        Transactions a = mapper.toEntity(tx("a", 1.0, "2026-03-10T10:00:00.000Z", null, null), new AccountEntity()).orElseThrow();
+        Transactions b = mapper.toEntity(tx("b", 1.0, "2026-03-10T10:00:00.000Z", "  ", null), new AccountEntity()).orElseThrow();
+
+        assertEquals("Others", a.getCategory());
+        assertEquals("Others", b.getCategory());
+        assertNull(a.getType());
+    }
+
+    @Test
+    @DisplayName("toEntity - 02:00Z do dia 1 pertence ao mes anterior em Sao Paulo")
+    void toEntity_monthBoundary_usesSaoPauloMonth() {
+        Transactions t = mapper.toEntity(
+                tx("t1", -1.0, "2026-04-01T02:00:00.000Z", "Food", TransactionType.DEBIT), new AccountEntity()).orElseThrow();
+
+        assertEquals("03/2026", t.getMonthYear());
+    }
+
+    @Test
+    @DisplayName("toEntity - Transacao antiga importada hoje usa o mes da propria data, nao o da importacao")
+    void toEntity_oldTransaction_usesTransactionMonthNotImportMonth() {
+        Transactions t = mapper.toEntity(
+                tx("t1", -1.0, "2025-03-15T12:00:00.000Z", "Food", TransactionType.DEBIT), new AccountEntity()).orElseThrow();
+
+        assertEquals("03/2025", t.getMonthYear());
+    }
+
+    @Test
+    @DisplayName("toEntity - Meia-noite em Sao Paulo (03:00Z) ja pertence ao mes seguinte")
+    void toEntity_midnightSaoPaulo_usesNextMonth() {
+        Transactions t = mapper.toEntity(
+                tx("t1", -1.0, "2026-04-01T03:00:00.000Z", "Food", TransactionType.DEBIT), new AccountEntity()).orElseThrow();
+
+        assertEquals("04/2026", t.getMonthYear());
+    }
+
+    @Test
+    @DisplayName("toEntity - Sem data ou sem valor e ignorada")
+    void toEntity_missingDateOrAmount_returnsEmpty() {
+        assertEquals(Optional.empty(), mapper.toEntity(tx("t1", -1.0, null, "Food", TransactionType.DEBIT), new AccountEntity()));
+        assertEquals(Optional.empty(), mapper.toEntity(tx("t2", null, "2026-03-10T10:00:00.000Z", "Food", TransactionType.DEBIT), new AccountEntity()));
+    }
+
+    @Test
+    @DisplayName("monthYear - Formato MM/yyyy no fuso America/Sao_Paulo")
+    void monthYear_utcInstant_formatsInSaoPaulo() {
+        assertEquals("12/2025", PluggyTransactionMapper.monthYear(OffsetDateTime.parse("2026-01-01T01:00:00Z")));
+    }
+}
