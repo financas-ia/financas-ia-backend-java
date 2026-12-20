@@ -84,6 +84,7 @@ class ChatControllerTest {
 
         send("{\"message\":\"oi\",\"conversationId\":\"user:outro\"}")
                 .andExpect(status().isOk());
+        verify(chatService).chat("oi", user);
     }
 
     @Test

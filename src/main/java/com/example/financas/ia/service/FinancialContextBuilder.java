@@ -103,7 +103,7 @@ public class FinancialContextBuilder {
         if (name == null) {
             return "Sem categoria";
         }
-        String clean = name.replaceAll("[\\p{Cntrl}<>{}]", " ").replaceAll("\\s+", " ").trim();
+        String clean = name.replaceAll("[\\p{Cntrl}\\p{Zl}\\p{Zp}<>{}]", " ").replaceAll("\\s+", " ").trim();
         if (clean.length() > MAX_CATEGORY_NAME) {
             clean = clean.substring(0, MAX_CATEGORY_NAME);
         }
