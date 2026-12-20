@@ -12,7 +12,6 @@ import com.example.financas.pluggy.repository.AccountRepository;
 import com.example.financas.pluggy.repository.ItemRepository;
 import com.example.financas.pluggy.repository.TransactionsRepository;
 import com.example.financas.shared.exception.ExternalServiceException;
-import com.example.financas.shared.exception.ForbiddenException;
 import com.example.financas.shared.exception.NotFoundException;
 import com.example.financas.shared.exception.dto.BadRequestException;
 import com.example.financas.user.domain.entity.User;
@@ -66,7 +65,7 @@ public class WebhookService {
             throw new BadRequestException("UserId is Null");
         }
         if (!userId.equals(authenticatedUser.getId().toString())) {
-            throw new ForbiddenException("Item does not belong to the authenticated user");
+            throw new NotFoundException("Item nao encontrado");
         }
         return item;
     }
@@ -83,8 +82,15 @@ public class WebhookService {
     public Map<String, List<Transaction>> fetchTransactions(Collection<String> pluggyAccountIds) {
         Map<String, List<Transaction>> result = new LinkedHashMap<>();
         for (String accountId : pluggyAccountIds) {
+            UUID accountUuid;
+            try {
+                accountUuid = UUID.fromString(accountId);
+            } catch (IllegalArgumentException e) {
+                log.warn("Pluggy: id de conta fora do formato UUID");
+                throw new ExternalServiceException(PluggyCalls.UNAVAILABLE_MESSAGE, e);
+            }
             var response = PluggyCalls.execute(
-                    pluggyApiFactory.v2Api().getTransactionsV2(UUID.fromString(accountId)), "getTransactionsV2");
+                    pluggyApiFactory.v2Api().getTransactionsV2(accountUuid), "getTransactionsV2");
             result.put(accountId, response.getResults() == null ? List.of() : response.getResults());
         }
         return result;

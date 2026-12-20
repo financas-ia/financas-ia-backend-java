@@ -4,7 +4,6 @@ import ai.pluggy.client.PluggyApiService;
 import ai.pluggy.client.PluggyClient;
 import ai.pluggy.client.response.*;
 import com.example.financas.shared.exception.ExternalServiceException;
-import com.example.financas.shared.exception.ForbiddenException;
 import com.example.financas.shared.exception.NotFoundException;
 import com.example.financas.shared.exception.dto.BadRequestException;
 import com.example.financas.pluggy.domain.PluggyCustomV2Api;
@@ -106,13 +105,13 @@ class WebhookServiceTest {
     }
 
     @Test
-    @DisplayName("fetchItem - Item de outro usuario lanca ForbiddenException")
-    void fetchItem_otherUser_throwsForbidden() throws IOException {
+    @DisplayName("fetchItem - Item de outro usuario lanca NotFoundException")
+    void fetchItem_otherUser_throwsNotFound() throws IOException {
         stubGetItem("item-123", Response.success(itemResponse(UUID.randomUUID().toString())));
         User other = new User();
         other.setId(UUID.randomUUID());
 
-        assertThrows(ForbiddenException.class, () -> webhookService.fetchItem(new SaveItemDTO("item-123"), other));
+        assertThrows(NotFoundException.class, () -> webhookService.fetchItem(new SaveItemDTO("item-123"), other));
     }
 
     @Test
@@ -227,6 +226,13 @@ class WebhookServiceTest {
         stubV2(id, Response.error(503, ResponseBody.create(null, "down")));
 
         assertThrows(ExternalServiceException.class, () -> webhookService.fetchTransactions(List.of(id)));
+    }
+
+    @Test
+    @DisplayName("fetchTransactions - Id de conta fora do formato UUID vira ExternalServiceException")
+    void fetchTransactions_invalidUuid_throwsExternal() {
+        assertThrows(ExternalServiceException.class, () -> webhookService.fetchTransactions(List.of("nao-e-uuid")));
+        verifyNoInteractions(v2Api);
     }
 
     @Test
