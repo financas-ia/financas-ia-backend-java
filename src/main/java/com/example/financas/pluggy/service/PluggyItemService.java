@@ -100,6 +100,10 @@ public class PluggyItemService {
     /** Connect token de atualizacao do item (o widget reabre a conexao existente). */
     public ConnectTokenResponse reconnectToken(UUID itemId, User user) {
         Item item = findOwned(itemId, user.getId());
+        if (item.getDisconnectedAt() != null) {
+            // O item ja foi apagado na Pluggy: reconectar exige uma conexao nova (connect-token + save-item).
+            throw new ConflictException("Item desconectado");
+        }
         String webhook = (webhookUrl == null || webhookUrl.isBlank())
                 ? null
                 : webhookUrl + "?token=" + URLEncoder.encode(webhookSecret, StandardCharsets.UTF_8);

@@ -101,6 +101,7 @@ public class PluggyController {
     @Operation(summary = "Gera o connect token de atualizacao do item")
     @ApiResponse(responseCode = "200", description = "Connect token")
     @ApiResponse(responseCode = "404", description = "Item inexistente ou de outro usuario")
+    @ApiResponse(responseCode = "409", description = "Item desconectado; faca uma conexao nova")
     public ResponseEntity<ConnectTokenResponse> reconnectItem(@PathVariable UUID id, @AuthenticationPrincipal User user) {
         return ResponseEntity.ok(itemService.reconnectToken(id, user));
     }

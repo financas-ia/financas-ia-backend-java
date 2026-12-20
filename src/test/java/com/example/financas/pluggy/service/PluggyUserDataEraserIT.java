@@ -51,6 +51,11 @@ class PluggyUserDataEraserIT extends PluggyPostgresBase {
         seedTransaction(b.account1(), "-20.00", "Food", "2026-03-01T00:00:00-03:00");
         seedBudget(a.userId(), "03/2026", "10.00");
         seedBudget(b.userId(), "03/2026", "20.00");
+        UUID categoryA = UUID.randomUUID();
+        UUID categoryB = UUID.randomUUID();
+        owner().update("INSERT INTO category (id, owner_id, name, kind) VALUES (?, ?, 'Minha A', 'EXPENSE')", categoryA, a.userId());
+        owner().update("INSERT INTO category (id, owner_id, name, kind) VALUES (?, ?, 'Minha B', 'EXPENSE')", categoryB, b.userId());
+        long defaults = owner().queryForObject("SELECT count(*) FROM category WHERE owner_id IS NULL", Long.class);
 
         asSystem(() -> {
             eraser.erase(a.userId());
@@ -65,5 +70,8 @@ class PluggyUserDataEraserIT extends PluggyPostgresBase {
         assertThat(count("tb_transactions", "user_id", b.userId())).isEqualTo(1);
         assertThat(count("budget", "users_id", b.userId())).isEqualTo(1);
         assertThat(count("tb_items", "users_id", b.userId())).isEqualTo(1);
+        assertThat(count("category", "owner_id", a.userId())).isZero();
+        assertThat(count("category", "owner_id", b.userId())).isEqualTo(1);
+        assertThat(owner().queryForObject("SELECT count(*) FROM category WHERE owner_id IS NULL", Long.class)).isEqualTo(defaults);
     }
 }

@@ -148,6 +148,14 @@ class PluggyItemServiceTest {
     }
 
     @Test
+    void reconnectToken_itemDesconectado_lancaConflict() {
+        item.setDisconnectedAt(NOW);
+        com.example.financas.user.domain.entity.User owner = new com.example.financas.user.domain.entity.User();
+        owner.setId(userId);
+        assertThrows(ConflictException.class, () -> service.reconnectToken(itemId, owner));
+    }
+
+    @Test
     void sync_itemAlheio_lancaNotFound() {
         assertThrows(NotFoundException.class, () -> service.sync(UUID.randomUUID(), userId));
     }
