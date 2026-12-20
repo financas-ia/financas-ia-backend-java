@@ -62,11 +62,30 @@ public class PluggyService {
         try {
             persistStartAccount(itemResponse, user, accounts, transactions);
         } catch (DataIntegrityViolationException e) {
+            if (!violatesItemUnique(e)) {
+                throw e;
+            }
             // Corrida (ou item de outro usuario, invisivel pelo RLS): o unique de pluggy_item_id barrou a insercao.
             // Se o item ja e do usuario, repete como atualizacao idempotente; senao resolveItemAfterConflict da 409.
             webhookService.resolveItemAfterConflict(itemResponse.getId());
             persistStartAccount(itemResponse, user, accounts, transactions);
         }
+    }
+
+    static final String ITEM_UNIQUE_CONSTRAINT = "uk_tb_items_pluggy_item_id";
+
+    /** True so se a violacao for do unique de {@code pluggy_item_id} (nome da constraint na cadeia de causas). */
+    static boolean violatesItemUnique(Throwable error) {
+        for (Throwable t = error; t != null; t = t.getCause() == t ? null : t.getCause()) {
+            if (t instanceof org.hibernate.exception.ConstraintViolationException cve
+                    && ITEM_UNIQUE_CONSTRAINT.equalsIgnoreCase(cve.getConstraintName())) {
+                return true;
+            }
+            if (t.getMessage() != null && t.getMessage().contains(ITEM_UNIQUE_CONSTRAINT)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void persistStartAccount(ItemResponse itemResponse, User user, List<Account> accounts,

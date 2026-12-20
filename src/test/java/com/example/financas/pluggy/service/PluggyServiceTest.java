@@ -239,6 +239,31 @@ class PluggyServiceTest {
         verify(webhookService, never()).saveItem(any(), any());
     }
 
+    private static org.springframework.dao.DataIntegrityViolationException itemUniqueViolation() {
+        return new org.springframework.dao.DataIntegrityViolationException("could not execute statement",
+                new java.sql.SQLException("duplicate key value violates unique constraint \"uk_tb_items_pluggy_item_id\""));
+    }
+
+    @Test
+    @DisplayName("startAccount - Outra violacao de constraint e relancada, sem virar 409 de item")
+    void startAccount_otherConstraintViolation_rethrowsOriginal() {
+        SaveItemDTO dto = new SaveItemDTO("item-123");
+        User user = new User();
+        ItemResponse itemResponse = mock(ItemResponse.class);
+        when(webhookService.fetchItem(dto, user)).thenReturn(itemResponse);
+        when(webhookService.fetchAccounts("item-123")).thenReturn(List.of());
+        var original = new org.springframework.dao.DataIntegrityViolationException("x",
+                new java.sql.SQLException("null value in column \"name\" violates not-null constraint"));
+        when(webhookService.saveItem(itemResponse, user)).thenThrow(original);
+
+        var thrown = assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+                () -> pluggyService.startAccount(dto, user));
+
+        assertSame(original, thrown);
+        verify(webhookService, never()).resolveItemAfterConflict(any());
+        verify(webhookService, times(1)).saveItem(itemResponse, user);
+    }
+
     @Test
     @DisplayName("startAccount - Corrida no unique do item repete a persistencia de forma idempotente")
     void startAccount_uniqueViolationOwnItem_retriesPersistence() {
@@ -250,7 +275,7 @@ class PluggyServiceTest {
         when(webhookService.fetchItem(dto, user)).thenReturn(itemResponse);
         when(webhookService.fetchAccounts("item-123")).thenReturn(List.of());
         when(webhookService.saveItem(itemResponse, user))
-                .thenThrow(new org.springframework.dao.DataIntegrityViolationException("uk"))
+                .thenThrow(itemUniqueViolation())
                 .thenReturn(mockItem);
 
         pluggyService.startAccount(dto, user);
@@ -271,7 +296,7 @@ class PluggyServiceTest {
         when(webhookService.fetchItem(dto, user)).thenReturn(itemResponse);
         when(webhookService.fetchAccounts("item-123")).thenReturn(List.of());
         when(webhookService.saveItem(itemResponse, user))
-                .thenThrow(new org.springframework.dao.DataIntegrityViolationException("uk"));
+                .thenThrow(itemUniqueViolation());
         doThrow(new com.example.financas.shared.exception.ConflictException("x"))
                 .when(webhookService).resolveItemAfterConflict("item-123");
 

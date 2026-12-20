@@ -166,9 +166,8 @@ public class WebhookService {
 
     /**
      * Upsert das contas do item (por id da Pluggy): cria as novas, atualiza saldo e reativa as existentes e marca
-     * {@code active = false} nas contas do item que sumiram da Pluggy (as transacoes sao mantidas). Lista vazia e tratada
-     * como resposta suspeita: so loga aviso e nao inativa nada. Devolve as
-     * contas presentes na Pluggy.
+     * {@code active = false} nas contas do item que sumiram da Pluggy (as transacoes sao mantidas). Lista vazia e
+     * tratada como resposta suspeita: so loga aviso e nao inativa nada. Devolve as contas presentes na Pluggy.
      */
     @Transactional(rollbackFor = Exception.class)
     public List<AccountEntity> saveAccounts(List<Account> accounts, Item item) {
