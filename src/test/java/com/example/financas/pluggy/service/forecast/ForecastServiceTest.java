@@ -171,4 +171,68 @@ class ForecastServiceTest {
         verify(forecastRepository).deleteAll(List.of(oldTotal));
         verify(forecastRepository, never()).saveAll(anyList());
     }
+
+    @Test
+    void findForUser_storedForecast_returnsWithoutRecalculating() {
+        Category food = new Category();
+        food.setId(UUID.randomUUID());
+        food.setName("Food");
+        Forecast total = forecast(null, "300.00");
+        Forecast cat = forecast(food, "120.00");
+        when(forecastRepository.findByUserIdAndMonthYear(userId, "07/2026")).thenReturn(List.of(total, cat));
+
+        var dto = service.findForUser(userId, "2026-07");
+
+        assertThat(dto.insufficientData()).isFalse();
+        assertThat(dto.total()).isEqualByComparingTo("300.00");
+        assertThat(dto.categories()).hasSize(1);
+        assertThat(dto.categories().get(0).categoryName()).isEqualTo("Food");
+        verify(transactionsRepository, never()).findFirstDateByUserId(any());
+    }
+
+    @Test
+    void findForUser_noRowAndNoData_returnsInsufficient() {
+        when(forecastRepository.findByUserIdAndMonthYear(userId, "07/2026")).thenReturn(List.of());
+        when(transactionsRepository.findFirstDateByUserId(userId)).thenReturn(null);
+
+        var dto = service.findForUser(userId, null);
+
+        assertThat(dto.insufficientData()).isTrue();
+        assertThat(dto.total()).isNull();
+        assertThat(dto.categories()).isEmpty();
+        assertThat(dto.month()).isEqualTo("2026-07");
+    }
+
+    @Test
+    void findForUser_invalidMonth_throwsBadRequest() {
+        for (String bad : List.of("2026-13", "abc", "1999-12", "2027-08")) {
+            org.junit.jupiter.api.Assertions.assertThrows(
+                    com.example.financas.shared.exception.dto.BadRequestException.class,
+                    () -> service.findForUser(userId, bad));
+        }
+        verify(forecastRepository, never()).findByUserIdAndMonthYear(any(), any());
+    }
+
+    @Test
+    void findForUser_limitMonths_accepted() {
+        when(forecastRepository.findByUserIdAndMonthYear(any(), any())).thenReturn(List.of());
+        when(transactionsRepository.findFirstDateByUserId(userId)).thenReturn(null);
+
+        assertThat(service.findForUser(userId, "2027-07").month()).isEqualTo("2027-07");
+        assertThat(service.findForUser(userId, "2000-01").month()).isEqualTo("2000-01");
+    }
+
+    @Test
+    void generateTotalForUser_noData_returnsEmpty() {
+        when(transactionsRepository.findFirstDateByUserId(userId)).thenReturn(null);
+
+        assertThat(service.generateTotalForUser(userId, TARGET)).isEmpty();
+    }
+
+    private Forecast forecast(Category category, String amount) {
+        Forecast f = new Forecast();
+        f.setCategory(category);
+        f.setPredictedAmount(new BigDecimal(amount));
+        return f;
+    }
 }

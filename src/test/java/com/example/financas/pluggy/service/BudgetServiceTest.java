@@ -8,6 +8,7 @@ import com.example.financas.pluggy.domain.dto.DefineBudgetDTO;
 import com.example.financas.pluggy.domain.entity.Budget;
 import com.example.financas.pluggy.repository.BudgetRepository;
 import com.example.financas.pluggy.repository.TransactionsRepository;
+import com.example.financas.pluggy.service.forecast.ForecastService;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.repository.UserRepository;
 import com.example.financas.pluggy.domain.dto.UserExpenseDTO;
@@ -39,6 +40,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -60,6 +62,9 @@ public class BudgetServiceTest {
     private BudgetRepository budgetRepository;
 
     @Mock
+    private ForecastService forecastService;
+
+    @Mock
     private PlatformTransactionManager transactionManager;
 
     @Captor
@@ -75,7 +80,7 @@ public class BudgetServiceTest {
     private BudgetService serviceAt(String instant) {
         Clock clock = Clock.fixed(Instant.parse(instant), ZoneOffset.UTC);
         return new BudgetService(userRepository, budgetRepository, transactionsRepository,
-                clock, transactionManager, 500);
+                forecastService, clock, transactionManager, 500);
     }
 
     private User userWithId(UUID id) {
@@ -95,7 +100,7 @@ public class BudgetServiceTest {
     }
 
     @Test
-    void createBudget_usersWithTransactions_savesAverageOfThreeMonths() {
+    void createBudget_usersWithForecast_usesForecastTotalAsMonthForecast() {
         User user1 = userWithId(UUID.randomUUID());
         User user2 = userWithId(UUID.randomUUID());
         List<User> firstList = List.of(user1, user2);
@@ -107,6 +112,10 @@ public class BudgetServiceTest {
                         new CreateBudgetDTO(user1, new BigDecimal("180.00"), new BigDecimal("1500.00")),
                         new CreateBudgetDTO(user2, new BigDecimal("300.00"), new BigDecimal("1500.00"))));
         when(budgetRepository.findByUserIdsAndMonthYear(anyList(), eq("03/2026"))).thenReturn(List.of());
+        when(forecastService.generateTotalForUser(user1.getId(), YearMonth.of(2026, 3)))
+                .thenReturn(Optional.of(new BigDecimal("60.5")));
+        when(forecastService.generateTotalForUser(user2.getId(), YearMonth.of(2026, 3)))
+                .thenThrow(new IllegalStateException("boom"));
 
         budgetService.createBudget();
 
@@ -114,11 +123,12 @@ public class BudgetServiceTest {
         List<Budget> saved = budgetCaptor.getValue();
         assertEquals(2, saved.size());
         assertEquals(user1, saved.get(0).getUser());
-        assertEquals(new BigDecimal("60.00"), saved.get(0).getMonthForecast());
+        assertEquals(new BigDecimal("60.50"), saved.get(0).getMonthForecast());
         assertEquals(new BigDecimal("500.00"), saved.get(0).getExpectedReturns());
         assertEquals(BigDecimal.ZERO, saved.get(0).getMonthExpenses());
         assertEquals("03/2026", saved.get(0).getMonthYear());
-        assertEquals(new BigDecimal("100.00"), saved.get(1).getMonthForecast());
+        // falha isolada: o outro usuario segue com 0.00
+        assertEquals(new BigDecimal("0.00"), saved.get(1).getMonthForecast());
     }
 
     @Test
@@ -180,6 +190,8 @@ public class BudgetServiceTest {
         when(transactionsRepository.calculateMedia(any(), any(), anyList()))
                 .thenReturn(List.of(new CreateBudgetDTO(user, new BigDecimal("90.00"), new BigDecimal("30.00"))));
         when(budgetRepository.findByUserIdsAndMonthYear(anyList(), eq("03/2026"))).thenReturn(List.of(existing));
+        when(forecastService.generateTotalForUser(user.getId(), YearMonth.of(2026, 3)))
+                .thenReturn(Optional.of(new BigDecimal("30.00")));
 
         budgetService.createBudget();
 

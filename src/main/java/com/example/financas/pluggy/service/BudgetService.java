@@ -7,6 +7,7 @@ import com.example.financas.pluggy.domain.entity.Budget;
 import com.example.financas.pluggy.repository.BudgetRepository;
 import com.example.financas.pluggy.repository.TransactionsRepository;
 import com.example.financas.pluggy.repository.spec.BudgetSpec;
+import com.example.financas.pluggy.service.forecast.ForecastService;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.repository.UserRepository;
 import org.slf4j.Logger;
@@ -48,6 +49,7 @@ public class BudgetService {
     private final UserRepository userRepository;
     private final BudgetRepository budgetRepository;
     private final TransactionsRepository transactionsRepository;
+    private final ForecastService forecastService;
     private final Clock clock;
     private final TransactionTemplate transactionTemplate;
     private final int tamanhoLote;
@@ -56,19 +58,24 @@ public class BudgetService {
             UserRepository userRepository,
             BudgetRepository budgetRepository,
             TransactionsRepository transactionsRepository,
+            ForecastService forecastService,
             Clock clock,
             PlatformTransactionManager transactionManager,
             @Value("${financas.budget.batch-size:500}") int tamanhoLote){
         this.userRepository = userRepository;
         this.budgetRepository = budgetRepository;
         this.transactionsRepository = transactionsRepository;
+        this.forecastService = forecastService;
         this.clock = clock;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.tamanhoLote = tamanhoLote;
     }
 
     /**
-     * Job mensal: cada lote de usuarios roda em uma transacao propria.
+     * Job mensal: cada lote de usuarios roda em uma transacao propria. Este job percorre todos os usuarios e, por
+     * usuario, pede o forecast do mes ao {@link ForecastService} (sem HTTP; grava/atualiza o forecast) e usa o total
+     * como monthForecast. Por isso nao ha ForecastJob separado nem dependencia de horario entre jobs. Falha no
+     * forecast de um usuario e registrada e o monthForecast dele fica 0.00; o lote segue.
      */
     @Scheduled(cron = "0 0 0 1 * ?", zone = "America/Sao_Paulo")
     public void createBudget() {
@@ -88,7 +95,7 @@ public class BudgetService {
                 users = this.userRepository.find(lastId, Pageable.ofSize(this.tamanhoLote));
                 if (!users.isEmpty()) {
                     List<User> batch = users;
-                    this.transactionTemplate.executeWithoutResult(status -> this.saveBudgets(batch, start, end, monthYear));
+                    this.transactionTemplate.executeWithoutResult(status -> this.saveBudgets(batch, start, end, monthYear, current));
                     lastId = users.get(users.size() - 1).getId();
                     total += users.size();
                 }
@@ -97,7 +104,7 @@ public class BudgetService {
         });
     }
 
-    void saveBudgets(List<User> users, OffsetDateTime start, OffsetDateTime end, String monthYear) {
+    void saveBudgets(List<User> users, OffsetDateTime start, OffsetDateTime end, String monthYear, YearMonth month) {
         Map<UUID, CreateBudgetDTO> mediaByUser = new HashMap<>();
         for (CreateBudgetDTO dto : this.transactionsRepository.calculateMedia(start, end, users)) {
             mediaByUser.put(dto.user().getId(), dto);
@@ -116,12 +123,23 @@ public class BudgetService {
             if (budget == null) {
                 budget = this.newZeroBudget(user, monthYear);
             }
-            budget.setMonthForecast(average(media == null ? null : media.amountMedia()));
+            budget.setMonthForecast(this.forecastTotal(user, month));
             budget.setExpectedReturns(average(media == null ? null : media.expectedReturn()));
             toSave.add(budget);
         }
 
         this.budgetRepository.saveAll(toSave);
+    }
+
+    private BigDecimal forecastTotal(User user, YearMonth month) {
+        try {
+            return this.forecastService.generateTotalForUser(user.getId(), month)
+                    .map(v -> v.setScale(2, RoundingMode.HALF_UP))
+                    .orElse(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
+        } catch (RuntimeException e) {
+            log.warn("Falha ao gerar forecast do usuario {}: {}", user.getId(), e.getClass().getSimpleName());
+            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        }
     }
 
     private BigDecimal average(BigDecimal total) {

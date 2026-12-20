@@ -10,7 +10,11 @@ import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import com.example.financas.pluggy.domain.dto.ForecastResponseDTO;
+import com.example.financas.shared.exception.dto.BadRequestException;
+import java.time.format.DateTimeParseException;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -33,6 +37,8 @@ public class ForecastService {
     private static final DateTimeFormatter MONTH_YEAR_FORMAT = DateTimeFormatter.ofPattern("MM/yyyy");
     /** Historico lido: janela da media e o mesmo mes do ano anterior (no minimo 12 meses). */
     private static final int MIN_LOOKBACK_MONTHS = 12;
+    private static final YearMonth EARLIEST_MONTH = YearMonth.of(2000, 1);
+    private static final int MAX_MONTHS_AHEAD = 12;
 
     private final ForecastProvider provider;
     private final ForecastRepository forecastRepository;
@@ -93,6 +99,51 @@ public class ForecastService {
             return List.of();
         }
         return this.upsert(userId, monthYear, result.get(), current);
+    }
+
+    /**
+     * Forecast gravado do usuario para o mes (yyyy-MM; nulo = mes atual em Sao Paulo). Sem linha gravada, gera sob
+     * demanda (so consulta o banco, sem HTTP). Sem dados suficientes: total nulo e insufficientData=true.
+     * Mes invalido, anterior a 2000 ou mais de 12 meses no futuro: 400.
+     */
+    @Transactional
+    public ForecastResponseDTO findForUser(UUID userId, String month) {
+        YearMonth currentMonth = YearMonth.now(this.clock.withZone(SAO_PAULO));
+        YearMonth target = this.parseMonth(month, currentMonth);
+        String monthYear = target.format(MONTH_YEAR_FORMAT);
+        List<Forecast> rows = this.forecastRepository.findByUserIdAndMonthYear(userId, monthYear);
+        if (rows.isEmpty()) {
+            rows = this.generateForUser(userId, target);
+        }
+        return ForecastResponseDTO.of(target.toString(), rows);
+    }
+
+    private YearMonth parseMonth(String month, YearMonth currentMonth) {
+        if (month == null || month.isBlank()) {
+            return currentMonth;
+        }
+        YearMonth target;
+        try {
+            target = YearMonth.parse(month.trim());
+        } catch (DateTimeParseException e) {
+            throw new BadRequestException("Mes invalido: use o formato yyyy-MM");
+        }
+        if (target.isBefore(EARLIEST_MONTH) || target.isAfter(currentMonth.plusMonths(MAX_MONTHS_AHEAD))) {
+            throw new BadRequestException("Mes fora do intervalo permitido");
+        }
+        return target;
+    }
+
+    /**
+     * Total previsto do mes para o orcamento (job mensal). Roda em transacao propria (REQUIRES_NEW): se o calculo
+     * falhar, so ela e revertida e o lote do chamador segue. Vazio quando nao ha dados suficientes.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Optional<BigDecimal> generateTotalForUser(UUID userId, YearMonth month) {
+        return this.generateForUser(userId, month).stream()
+                .filter(f -> f.getCategory() == null)
+                .map(Forecast::getPredictedAmount)
+                .findFirst();
     }
 
     private List<Forecast> upsert(UUID userId, String monthYear, ForecastResult result, List<Forecast> current) {

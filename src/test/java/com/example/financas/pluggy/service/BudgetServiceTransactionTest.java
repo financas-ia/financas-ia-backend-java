@@ -61,6 +61,9 @@ class BudgetServiceTransactionTest {
         }
     }
 
+    @MockitoBean
+    private com.example.financas.pluggy.service.forecast.ForecastService forecastService;
+
     @MockitoSpyBean
     private BudgetRepository budgetRepository;
 
