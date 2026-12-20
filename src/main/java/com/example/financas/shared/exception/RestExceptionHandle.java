@@ -35,7 +35,7 @@ public class RestExceptionHandle extends ResponseEntityExceptionHandler {
     static final String CONFLICT_MESSAGE = "Operation conflicts with existing data";
     static final String VALIDATION_MESSAGE = "Validation failed";
     static final String INTERNAL_MESSAGE = "Internal server error";
-    static final String UNAVAILABLE_MESSAGE = "Assistente indisponível no momento";
+    static final String UNAVAILABLE_MESSAGE = "Assistente indisponÃ­vel no momento";
     static final String PAYLOAD_TOO_LARGE_MESSAGE = "Uploaded file exceeds the maximum allowed size";
 
     @ExceptionHandler(NotFoundException.class)

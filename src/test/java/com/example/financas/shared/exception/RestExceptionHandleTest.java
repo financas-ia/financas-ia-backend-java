@@ -89,7 +89,7 @@ class RestExceptionHandleTest {
     @Test
     void serviceUnavailable_returns503WithGenericMessage() throws Exception {
         mockMvc.perform(get("/t/unavailable")).andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.message").value("Assistente indisponível no momento"))
+                .andExpect(jsonPath("$.message").value("Assistente indisponÃ­vel no momento"))
                 .andExpect(content().string(not(containsString("AIza"))));
     }
 
