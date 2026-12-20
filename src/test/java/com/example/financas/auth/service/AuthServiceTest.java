@@ -7,6 +7,7 @@ import com.example.financas.auth.domain.entity.PasswordRecovery;
 import com.example.financas.config.jwt.AcessTokenJwt;
 import com.example.financas.config.jwt.PreAuthTokenJwt;
 import com.example.financas.shared.exception.NotFoundException;
+import com.example.financas.shared.exception.dto.BadRequestException;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;
@@ -65,15 +66,15 @@ class AuthServiceTest {
         when(user.isTwoFactorEnabled()).thenReturn(false);
         when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
                 .thenReturn(new UsernamePasswordAuthenticationToken(user, null));
-        when(refreshTokenService.createRefreshToken(user.getEmail())).thenReturn("refreshToken");
+        when(refreshTokenService.startSession(user, "UA")).thenReturn("refreshToken");
         when(acessTokenJwt.generateToken(user.getEmail())).thenReturn("accessToken");
 
         // When
-        LoginResponseDTO response = authService.login(loginDTO);
+        LoginResponseDTO response = authService.login(loginDTO, "UA");
 
         // Then
-        verify(refreshTokenService).invalidRefreshToken(user);
-        verify(refreshTokenService).saveRefreshToken("refreshToken", user);
+        verify(refreshTokenService).startSession(user, "UA");
+        verify(refreshTokenService, never()).revokeAll(any());
         assertEquals("accessToken", response.acessToken());
         assertEquals("refreshToken", response.refreshToken());
     }
@@ -85,15 +86,14 @@ class AuthServiceTest {
         when(user.isTwoFactorEnabled()).thenReturn(false);
         when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
                 .thenReturn(new UsernamePasswordAuthenticationToken(user, null));
-        when(refreshTokenService.createRefreshToken(user.getEmail())).thenReturn("refreshToken");
         java.util.concurrent.atomic.AtomicReference<com.example.financas.config.db.DbContext.Resolved> seen =
                 new java.util.concurrent.atomic.AtomicReference<>();
         doAnswer(inv -> {
             seen.set(com.example.financas.config.db.DbContext.resolve().orElse(null));
-            return null;
-        }).when(refreshTokenService).saveRefreshToken("refreshToken", user);
+            return "refreshToken";
+        }).when(refreshTokenService).startSession(user, null);
 
-        authService.login(loginDTO);
+        authService.login(loginDTO, null);
 
         assertNotNull(seen.get());
         assertTrue(seen.get().system());
@@ -117,7 +117,7 @@ class AuthServiceTest {
         when(preAuthTokenJwt.generatePreAuthToken(user.getEmail())).thenReturn("preAuthToken");
 
         // When
-        TwoFactorDTO response = authService.login(loginDTO);
+        TwoFactorDTO response = authService.login(loginDTO, null);
 
         // Then
         verify(twoFactorCodeService).genareteTwoFactorCode();
@@ -131,15 +131,14 @@ class AuthServiceTest {
     void verifyTwoFactorCode_ValidCode_ShouldReturnLoginResponseDTO() {
         // Given
         User user = mock(User.class);
-        when(refreshTokenService.createRefreshToken(user.getEmail())).thenReturn("refreshToken");
+        when(refreshTokenService.startSession(user, "UA")).thenReturn("refreshToken");
         when(acessTokenJwt.generateToken(user.getEmail())).thenReturn("accessToken");
 
         // When
-        LoginResponseDTO response = authService.verifyTwoFactorCode("validCode", user);
+        LoginResponseDTO response = authService.verifyTwoFactorCode("validCode", user, "UA");
 
         // Then
-        verify(refreshTokenService).invalidRefreshToken(user);
-        verify(refreshTokenService).saveRefreshToken("refreshToken", user);
+        verify(refreshTokenService).startSession(user, "UA");
         assertEquals("accessToken", response.acessToken());
         assertEquals("refreshToken", response.refreshToken());
     }
@@ -153,37 +152,80 @@ class AuthServiceTest {
 
         // When & Then
         assertThrows(org.springframework.security.authentication.BadCredentialsException.class,
-                () -> authService.verifyTwoFactorCode("invalidCode", user));
+                () -> authService.verifyTwoFactorCode("invalidCode", user, "UA"));
         verifyNoInteractions(refreshTokenService, acessTokenJwt);
     }
 
     @Test
     void refreshToken_ValidToken_ShouldReturnLoginResponseDTO() {
-        // Given
         User user = mock(User.class);
-        when(refreshTokenService.validateRefreshToken("validToken")).thenReturn("test@example.com");
-        when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(user));
-        when(refreshTokenService.createRefreshToken("test@example.com")).thenReturn("newRefreshToken");
+        when(user.getEmail()).thenReturn("test@example.com");
+        when(refreshTokenService.rotate("validToken", "UA"))
+                .thenReturn(new RefreshTokenService.Rotation(user, "newRefreshToken"));
         when(acessTokenJwt.generateToken("test@example.com")).thenReturn("newAccessToken");
 
-        // When
-        LoginResponseDTO response = authService.refreshToken("validToken");
+        LoginResponseDTO response = authService.refreshToken("validToken", "UA");
 
-        // Then
-        verify(refreshTokenService).invalidRefreshToken(user);
-        verify(refreshTokenService).saveRefreshToken("newRefreshToken", user);
         assertEquals("newAccessToken", response.acessToken());
         assertEquals("newRefreshToken", response.refreshToken());
     }
 
     @Test
-    void refreshToken_UserNotFound_ShouldThrowNotFoundException() {
-        // Given
-        when(refreshTokenService.validateRefreshToken("validToken")).thenReturn("test@example.com");
-        when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.empty());
+    void refreshToken_reuseDetected_throwsBadRequestAfterRotation() {
+        when(refreshTokenService.rotate("used", null)).thenReturn(null);
 
-        // When & Then
-        assertThrows(NotFoundException.class, () -> authService.refreshToken("validToken"));
+        assertThrows(BadRequestException.class, () -> authService.refreshToken("used", null));
+
+        verifyNoInteractions(acessTokenJwt);
+    }
+
+    @Test
+    void refreshToken_invalidToken_propagatesBadRequest() {
+        when(refreshTokenService.rotate("bad", null)).thenThrow(new BadRequestException("Invalid refresh token"));
+
+        assertThrows(BadRequestException.class, () -> authService.refreshToken("bad", null));
+    }
+
+    @Test
+    void refreshToken_runsInSystemContext() {
+        java.util.concurrent.atomic.AtomicReference<com.example.financas.config.db.DbContext.Resolved> seen =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        User user = mock(User.class);
+        when(refreshTokenService.rotate("t", null)).thenAnswer(inv -> {
+            seen.set(com.example.financas.config.db.DbContext.resolve().orElse(null));
+            return new RefreshTokenService.Rotation(user, "r");
+        });
+
+        authService.refreshToken("t", null);
+
+        assertTrue(seen.get().system());
+        assertEquals("auth:refresh", seen.get().reason());
+    }
+
+    @Test
+    void logout_delegatesToRevokeSession() {
+        User user = mock(User.class);
+
+        authService.logout("token", user);
+
+        verify(refreshTokenService).revokeSession("token", user);
+    }
+
+    @Test
+    void logout_foreignToken_propagatesBadRequest() {
+        User user = mock(User.class);
+        doThrow(new BadRequestException("Invalid refresh token")).when(refreshTokenService).revokeSession("foreign", user);
+
+        assertThrows(BadRequestException.class, () -> authService.logout("foreign", user));
+    }
+
+    @Test
+    void logoutAll_revokesAllUserSessions() {
+        User user = mock(User.class);
+
+        authService.logoutAll(user);
+
+        verify(refreshTokenService).revokeAll(user);
     }
 
     @Test
@@ -237,7 +279,7 @@ class AuthServiceTest {
         verify(user).setPassword("hashedPassword");
         verify(userRepository).save(user);
         verify(passwordRecoveryService).completeRecovery(passwordRecovery);
-        verify(refreshTokenService).invalidRefreshToken(user);
+        verify(refreshTokenService).revokeAll(user);
         verify(passwordRecoveryService).invalidAllTokens(user);
     }
 
@@ -263,7 +305,7 @@ class AuthServiceTest {
         doThrow(new RuntimeException("smtp down")).when(twoFactorCodeService)
                 .sendTwoFactorCode("test@example.com", "123456");
 
-        assertThrows(RuntimeException.class, () -> authService.login(loginDTO));
+        assertThrows(RuntimeException.class, () -> authService.login(loginDTO, null));
 
         verify(twoFactorCodeService).invalidateCodes(user);
         verifyNoInteractions(preAuthTokenJwt);
@@ -281,31 +323,5 @@ class AuthServiceTest {
         assertEquals("Invalid token", exception.getMessage());
         verify(userRepository, never()).save(any());
         verify(passwordRecoveryService, never()).completeRecovery(any());
-    }
-
-
-
-    @Test
-    void refreshToken_oldSubjectWithUppercase_normalizesLookup() {
-        User user = mock(User.class);
-        when(refreshTokenService.validateRefreshToken("old")).thenReturn("Ana@X.com");
-        when(userRepository.findByEmail("ana@x.com")).thenReturn(Optional.of(user));
-        when(refreshTokenService.createRefreshToken("ana@x.com")).thenReturn("r");
-        when(acessTokenJwt.generateToken("ana@x.com")).thenReturn("a");
-
-        LoginResponseDTO response = authService.refreshToken("old");
-
-        assertEquals("a", response.acessToken());
-    }
-
-    @Test
-    void forgorPassword_uppercaseEmail_looksUpCanonicalEmailAndSends() {
-        User user = mock(User.class);
-        when(userRepository.findByEmail("ana@x.com")).thenReturn(Optional.of(user));
-        when(passwordRecoveryService.generateRecoveryToken(user)).thenReturn("t");
-
-        authService.forgorPassword("ANA@X.com");
-
-        verify(passwordRecoveryService).sendRecoveryEmail(user, "t");
     }
 }

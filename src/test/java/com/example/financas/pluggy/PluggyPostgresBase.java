@@ -94,7 +94,7 @@ public abstract class PluggyPostgresBase extends PostgresIT {
         UUID account2 = UUID.randomUUID();
         owner().update("INSERT INTO users (id, email, cpf, name, password, date_of_birth, phone_number, role, two_factor_enabled, created_at) "
                 + "VALUES (?, ?, ?, 'Nome', 'hash', '1990-01-01', '11999999999', 'USER', false, now())",
-                user, suffix + "@teste.com", suffix.substring(0, 11));
+                user, suffix + "@teste.com", cpfDigits(suffix));
         seededUsers.add(user);
         owner().update("INSERT INTO tb_items (id, pluggy_item_id, status, institution_name, institution_image_url, users_id) "
                 + "VALUES (?, ?, 'UPDATED', 'Banco', 'http://img', ?)", item, "pl-" + suffix, user);
@@ -116,5 +116,14 @@ public abstract class PluggyPostgresBase extends PostgresIT {
     protected void seedBudget(UUID userId, String monthYear, String monthExpenses) {
         owner().update("INSERT INTO budget (id, month_budget, month_forecast, month_expenses, month_year, expected_returns, users_id, created_at) "
                 + "VALUES (?, 100.00, 0, ?::numeric, ?, 0, ?, now())", UUID.randomUUID(), monthExpenses, monthYear, userId);
+    }
+
+    /** 11 digitos derivados do sufixo hexadecimal (a V7 exige CPF so com digitos). */
+    private static String cpfDigits(String hex) {
+        StringBuilder sb = new StringBuilder(11);
+        for (int i = 0; i < 11; i++) {
+            sb.append(Character.digit(hex.charAt(i), 16) % 10);
+        }
+        return sb.toString();
     }
 }

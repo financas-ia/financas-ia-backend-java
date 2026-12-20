@@ -27,6 +27,11 @@ public class RefreshTokenJwt {
     }
 
     public String generateToken(String email) {
+        return generateToken(email, null);
+    }
+
+    /** Gera o token da sessao (familia {@code fid}); o claim {@code jti} e unico por token. */
+    public String generateToken(String email, UUID familyId) {
         try {
             Algorithm algorithm = Algorithm.HMAC256(secret);
             Instant now = Instant.now(clock);
@@ -36,10 +41,16 @@ public class RefreshTokenJwt {
                     .withIssuedAt(now)
                     .withExpiresAt(now.plus(ttl))
                     .withJWTId(UUID.randomUUID().toString())
+                    .withClaim("fid", familyId == null ? null : familyId.toString())
                     .sign(algorithm);
         } catch (JWTCreationException exception) {
             throw new RuntimeException("Error generating refresh token", exception);
         }
+    }
+
+    /** Expiracao de um token que a propria API acabou de gerar (so decodifica, nao valida assinatura). */
+    public Instant expiresAt(String token) {
+        return JWT.decode(token).getExpiresAtAsInstant();
     }
 
     public String validadeToken(String token) {

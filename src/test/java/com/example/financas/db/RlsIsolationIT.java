@@ -167,8 +167,9 @@ class RlsIsolationIT extends PostgresIT {
             jdbc.update("INSERT INTO forecast (id, type, month_budget, media_average, month_year, budget_id, created_at) "
                     + "VALUES (?, 'T', 1.00, 1.00, '2026-12', ?, now())", forecast, budget);
             jdbc.update("INSERT INTO tb_ia (id, insight, user_id, created_at, updated_at) VALUES (?, 'x', ?, now(), now())", ia, user);
-            jdbc.update("INSERT INTO refresh_tokens (id, token, valid, user_id, created_at, updated_at) VALUES (?, ?, true, ?, now(), now())",
-                    refresh, "rt-" + suffix, user);
+            jdbc.update("INSERT INTO refresh_tokens (id, token_hash, family_id, expires_at, user_id, created_at, updated_at) "
+                    + "VALUES (?, ?, ?, now() + interval '7 days', ?, now(), now())",
+                    refresh, hash64("rt-" + suffix), UUID.randomUUID(), user);
             jdbc.update("INSERT INTO password_recovery (id, user_id, token, valid, expiration_date, created_at, updated_at) "
                     + "VALUES (?, ?, ?, true, now() + interval '10 minutes', now(), now())", recovery, user, "pr-" + suffix);
             Long codeId = jdbc.queryForObject("INSERT INTO two_factor_codes (user_id, valid, code, expiration_time, created_at, updated_at) "
@@ -343,11 +344,13 @@ class RlsIsolationIT extends PostgresIT {
 
         // Refresh token do proprio usuario pode ser gravado no verify-2fa; o de outro, nao.
         assertThat(as(a.userId(), "ROLE_PRE_AUTH", () -> jdbc.update(
-                "INSERT INTO refresh_tokens (id, token, valid, user_id, created_at, updated_at) VALUES (?, ?, true, ?, now(), now())",
-                UUID.randomUUID(), "n-" + UUID.randomUUID(), a.userId()))).isEqualTo(1);
+                "INSERT INTO refresh_tokens (id, token_hash, family_id, expires_at, user_id, created_at, updated_at) "
+                        + "VALUES (?, ?, ?, now() + interval '7 days', ?, now(), now())",
+                UUID.randomUUID(), hash64("n-" + UUID.randomUUID()), UUID.randomUUID(), a.userId()))).isEqualTo(1);
         assertThatThrownBy(() -> as(a.userId(), "ROLE_PRE_AUTH", () -> jdbc.update(
-                "INSERT INTO refresh_tokens (id, token, valid, user_id, created_at, updated_at) VALUES (?, ?, true, ?, now(), now())",
-                UUID.randomUUID(), "n-" + UUID.randomUUID(), b.userId())))
+                "INSERT INTO refresh_tokens (id, token_hash, family_id, expires_at, user_id, created_at, updated_at) "
+                        + "VALUES (?, ?, ?, now() + interval '7 days', ?, now(), now())",
+                UUID.randomUUID(), hash64("n-" + UUID.randomUUID()), UUID.randomUUID(), b.userId())))
                 .isInstanceOf(DataAccessException.class).rootCause().hasMessageContaining("row-level security");
     }
 
@@ -430,5 +433,15 @@ class RlsIsolationIT extends PostgresIT {
             sb.append(Character.digit(hex.charAt(i), 16) % 10);
         }
         return sb.toString();
+    }
+
+    /** token_hash e varchar(64) unico: o teste usa um hex de 64 caracteres derivado do valor. */
+    private static String hash64(String value) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 }
