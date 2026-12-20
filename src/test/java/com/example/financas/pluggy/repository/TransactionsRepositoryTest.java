@@ -171,7 +171,7 @@ class TransactionsRepositoryTest {
         userRepository.saveAndFlush(userA);
         saveTransaction(accountA1, "a1", "-10.00", "Food", day(3, 1));
         saveTransaction(accountB, "b1", "-20.00", "Food", day(3, 2));
-        TransactionsFilterDTO filter = new TransactionsFilterDTO(null, null, null, null, null, null, null, null);
+        TransactionsFilterDTO filter = new TransactionsFilterDTO(null, null, null, null, null, null, null, null, null, null);
 
         Page<TransactionsResponseDTO> result =
                 transactionsService.findAllTransactions(PageRequest.of(0, 10), filter, userA);
@@ -183,11 +183,70 @@ class TransactionsRepositoryTest {
     @Test
     void findAllTransactions_accountIdOfOtherUser_returnsEmpty() {
         saveTransaction(accountB, "b1", "-20.00", "Food", day(3, 2));
-        TransactionsFilterDTO filter = new TransactionsFilterDTO(accountB.getId(), null, null, null, null, null, null, null);
+        TransactionsFilterDTO filter = new TransactionsFilterDTO(accountB.getId(), null, null, null, null, null, null, null, null, null);
 
         Page<TransactionsResponseDTO> result =
                 transactionsService.findAllTransactions(PageRequest.of(0, 10), filter, userA);
 
         assertTrue(result.isEmpty());
+    }
+
+    @Test
+    void absAmountRange_mixedSigns_includesLimitsAndIgnoresSign() {
+        saveTransaction(accountA1, "d10", "-10.00", "Food", day(3, 1));
+        saveTransaction(accountA1, "c50", "50.00", "Food", day(3, 2));
+        saveTransaction(accountA1, "d80", "-80.00", "Food", day(3, 3));
+        saveTransaction(accountA1, "c100", "100.00", "Food", day(3, 4));
+
+        var spec = org.springframework.data.jpa.domain.Specification
+                .where(com.example.financas.pluggy.repository.spec.TransactionSpec.hasUserId(userA.getId()))
+                .and(com.example.financas.pluggy.repository.spec.TransactionSpec.hasAbsAmountAtLeast(new BigDecimal("20")))
+                .and(com.example.financas.pluggy.repository.spec.TransactionSpec.hasAbsAmountAtMost(new BigDecimal("80")));
+
+        List<String> ids = transactionsRepository.findAll(spec).stream().map(Transactions::getPluggyTransactionsId).sorted().toList();
+
+        assertEquals(List.of("c50", "d80"), ids);
+    }
+
+    @Test
+    void descriptionContains_wildcardCharacters_areLiteral() {
+        saveTransaction(accountA1, "x1", "-10.00", "Food", day(3, 1));
+        Transactions t = saveTransaction(accountA1, "x2", "-10.00", "Food", day(3, 2));
+        t.setDescription("Desconto 50% off");
+        transactionsRepository.saveAndFlush(t);
+        var spec = com.example.financas.pluggy.repository.spec.TransactionSpec.descriptionContains("50%");
+
+        assertEquals(1, transactionsRepository.findAll(spec).size());
+        assertEquals(1, transactionsRepository.findAll(
+                com.example.financas.pluggy.repository.spec.TransactionSpec.descriptionContains("%")).size());
+        assertEquals(0, transactionsRepository.findAll(
+                com.example.financas.pluggy.repository.spec.TransactionSpec.descriptionContains("d_sc")).size());
+    }
+
+    @Test
+    void descriptionContains_percentAndUnderscoreTerms_matchLiterally() {
+        String[] descs = {"Taxa 100% ok", "Taxa 1000 ok", "a_b", "axb"};
+        for (int i = 0; i < descs.length; i++) {
+            Transactions t = saveTransaction(accountA1, "e" + i, "-1.00", "Food", day(3, 1 + i));
+            t.setDescription(descs[i]);
+            transactionsRepository.saveAndFlush(t);
+        }
+        assertEquals(List.of("Taxa 100% ok"), transactionsRepository.findAll(
+                com.example.financas.pluggy.repository.spec.TransactionSpec.descriptionContains("100%")).stream().map(Transactions::getDescription).toList());
+        assertEquals(List.of("a_b"), transactionsRepository.findAll(
+                com.example.financas.pluggy.repository.spec.TransactionSpec.descriptionContains("a_b")).stream().map(Transactions::getDescription).toList());
+    }
+
+    @Test
+    void dateRange_endOfDayBoundary_includes2330AndExcludesNextMidnightSaoPaulo() {
+        java.time.ZoneId sp = java.time.ZoneId.of("America/Sao_Paulo");
+        saveTransaction(accountA1, "in", "-1.00", "Food", java.time.LocalDate.of(2026, 3, 10).atTime(23, 30).atZone(sp).toOffsetDateTime());
+        saveTransaction(accountA1, "out", "-1.00", "Food", java.time.LocalDate.of(2026, 3, 11).atStartOfDay(sp).toOffsetDateTime());
+        java.time.LocalDate end = java.time.LocalDate.of(2026, 3, 10);
+        var spec = org.springframework.data.jpa.domain.Specification
+                .where(com.example.financas.pluggy.repository.spec.TransactionSpec.hasUserId(userA.getId()))
+                .and(com.example.financas.pluggy.repository.spec.TransactionSpec.dateBefore(end.plusDays(1).atStartOfDay(sp).toOffsetDateTime()));
+
+        assertEquals(List.of("in"), transactionsRepository.findAll(spec).stream().map(Transactions::getPluggyTransactionsId).toList());
     }
 }

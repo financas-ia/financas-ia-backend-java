@@ -11,6 +11,8 @@ public record TransactionsFilterDTO(
         String type,
         String category,
         BigDecimal amount,
+        BigDecimal minAmount,
+        BigDecimal maxAmount,
         OffsetDateTime startDate,
         OffsetDateTime endDate
 ) {

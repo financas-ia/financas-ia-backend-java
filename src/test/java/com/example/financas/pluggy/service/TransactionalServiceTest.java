@@ -59,6 +59,8 @@ class TransactionsServiceTest {
                 null,
                 null,
                 null,
+                null,
+                null,
                 null);
         Transactions transaction = new Transactions();
         transaction.setId(UUID.randomUUID());
@@ -223,5 +225,16 @@ class TransactionsServiceTest {
         verify(transactionsRepository).find3MonthsAgo(org.mockito.ArgumentMatchers.eq(user), captor.capture());
         assertEquals(java.time.LocalDate.of(2025, 11, 1).atStartOfDay(java.time.ZoneId.of("America/Sao_Paulo")).toInstant(),
                 captor.getValue().toInstant());
+    }
+
+    @Test
+    void findAllTransactions_minGreaterThanMax_throwsBadRequest() {
+        User user = new User();
+        user.setId(UUID.randomUUID());
+        TransactionsFilterDTO filter = new TransactionsFilterDTO(null, null, null, null, null, null,
+                new java.math.BigDecimal("50"), new java.math.BigDecimal("10"), null, null);
+
+        org.junit.jupiter.api.Assertions.assertThrows(com.example.financas.shared.exception.dto.BadRequestException.class,
+                () -> transactionsService.findAllTransactions(PageRequest.of(0, 10), filter, user));
     }
 }

@@ -33,8 +33,10 @@ public class TransactionalController {
     }
 
     @GetMapping()
+    @Deprecated
     @Operation(summary = "Retorna todas as transações do banco de dados",
-            description = "Recebe um DTO de filtros e retorna as transações compativeis do usuario autenticado. " +
+            deprecated = true,
+            description = "DEPRECADO: use GET /transactions (modelo unificado, faixa de valor absoluta). Filtros de valor (com sinal, ou seja, debito e negativo): minAmount e maxAmount definem a faixa (inclusiva); amount continua sendo valor exato. Combinado com so um dos dois, amount vale como o limite que faltar (ex.: amount=50 e minAmount=20 => faixa 20 a 50); min > max retorna 400. Recebe um DTO de filtros e retorna as transações compativeis do usuario autenticado. " +
                     "O filtro sempre usa o usuario autenticado (inclusive para ADMIN); " +
                     "transações de outros usuarios nunca sao retornadas e um userId enviado e ignorado")
     @ApiResponse(responseCode = "200", description = "Transações retornadas com sucesso")
