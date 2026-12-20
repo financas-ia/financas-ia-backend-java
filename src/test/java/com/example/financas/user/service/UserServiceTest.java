@@ -168,7 +168,7 @@ class UserServiceTest {
         UserFilterDTO filterDTO = new UserFilterDTO(null, null, null, null, null, null, null);
         Page<User> userPage = new PageImpl<>(List.of(user));
 
-        when(userRepository.findAll(any(Specification.class), eq(pageable)))
+        when(userRepository.findAll(any(Specification.class), any(org.springframework.data.domain.Pageable.class)))
                 .thenReturn(userPage);
 
         // Act
@@ -179,7 +179,32 @@ class UserServiceTest {
         assertEquals(1, response.getTotalElements());
 
         // Verifica se o repository foi chamado com qualquer Specification e o pageable exato
-        verify(userRepository, times(1)).findAll(any(Specification.class), eq(pageable));
+        verify(userRepository, times(1)).findAll(any(Specification.class), any(org.springframework.data.domain.Pageable.class));
+    }
+
+    @Test
+    void findAllUsers_invalidSort_throwsBadRequest() {
+        PageRequest pageable = PageRequest.of(0, 10, org.springframework.data.domain.Sort.by("cpf"));
+        UserFilterDTO filter = new UserFilterDTO(null, null, null, null, null, null, null);
+
+        assertThrows(BadRequestException.class, () -> userService.findAllUsers(pageable, filter));
+        verify(userRepository, never()).findAll(any(Specification.class), any(org.springframework.data.domain.Pageable.class));
+    }
+
+    @Test
+    void findAllUsers_validSort_addsIdTieBreaker() {
+        PageRequest pageable = PageRequest.of(0, 10, org.springframework.data.domain.Sort.by("name"));
+        UserFilterDTO filter = new UserFilterDTO(null, null, null, "ana", null, null, null);
+        when(userRepository.findAll(any(Specification.class), any(org.springframework.data.domain.Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(user)));
+
+        userService.findAllUsers(pageable, filter);
+
+        ArgumentCaptor<org.springframework.data.domain.Pageable> captor =
+                ArgumentCaptor.forClass(org.springframework.data.domain.Pageable.class);
+        verify(userRepository).findAll(any(Specification.class), captor.capture());
+        assertNotNull(captor.getValue().getSort().getOrderFor("name"));
+        assertNotNull(captor.getValue().getSort().getOrderFor("id"));
     }
 
     @Test
