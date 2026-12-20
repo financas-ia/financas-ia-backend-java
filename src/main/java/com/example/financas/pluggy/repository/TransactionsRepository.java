@@ -1,6 +1,7 @@
 package com.example.financas.pluggy.repository;
 
 import com.example.financas.pluggy.domain.dto.CreateBudgetDTO;
+import com.example.financas.pluggy.domain.dto.MonthlyExpenseDTO;
 import com.example.financas.pluggy.domain.dto.TransactionalCategoryAmountDTO;
 import com.example.financas.pluggy.domain.dto.UserExpenseDTO;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
@@ -144,4 +145,26 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
                                                               @Param("start") OffsetDateTime start,
                                                               @Param("end") OffsetDateTime end,
                                                               Pageable pageable);
+
+    /** Despesas (amount < 0, mesmo criterio do budget) do usuario por mes ("MM/yyyy") e categoria em [start, end). */
+    @Query("""
+            SELECT new com.example.financas.pluggy.domain.dto.MonthlyExpenseDTO(
+             t.monthYear,
+             t.categoryId,
+             COALESCE(-SUM(t.amount), 0)
+            )
+            FROM Transactions t
+            WHERE t.user.id = :userId
+            AND t.date >= :start
+            AND t.date < :end
+            AND t.amount < 0
+            GROUP BY t.monthYear, t.categoryId
+            """)
+    List<MonthlyExpenseDTO> sumMonthlyExpensesByCategory(@Param("userId") UUID userId,
+                                                         @Param("start") OffsetDateTime start,
+                                                         @Param("end") OffsetDateTime end);
+
+    /** Data do primeiro lancamento do usuario (qualquer sinal); nulo se nao ha lancamentos. */
+    @Query("SELECT MIN(t.date) FROM Transactions t WHERE t.user.id = :userId")
+    OffsetDateTime findFirstDateByUserId(@Param("userId") UUID userId);
 }
