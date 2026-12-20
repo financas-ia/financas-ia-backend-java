@@ -6,7 +6,6 @@ import com.example.financas.pluggy.domain.dto.MonthlyExpenseDTO;
 import com.example.financas.pluggy.domain.entity.Forecast;
 import com.example.financas.pluggy.repository.ForecastRepository;
 import com.example.financas.pluggy.repository.TransactionsRepository;
-import com.example.financas.shared.exception.NotFoundException;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Value;
@@ -83,24 +82,38 @@ public class ForecastService {
         }
         ExpenseHistory history = new ExpenseHistory(firstMonth, currentMonth.minusMonths(1), total, byCategory);
 
+        String monthYear = month.format(MONTH_YEAR_FORMAT);
+        List<Forecast> current = this.forecastRepository.findByUserIdAndMonthYear(userId, monthYear);
         Optional<ForecastResult> result = this.provider.forecast(history, month);
         if (result.isEmpty()) {
+            // Sem dados suficientes agora: previsoes antigas do mes deixam de valer.
+            if (!current.isEmpty()) {
+                this.forecastRepository.deleteAll(current);
+            }
             return List.of();
         }
-        return this.upsert(userId, month.format(MONTH_YEAR_FORMAT), result.get());
+        return this.upsert(userId, monthYear, result.get(), current);
     }
 
-    private List<Forecast> upsert(UUID userId, String monthYear, ForecastResult result) {
-        User user = this.userRepository.findById(userId)
-                .orElseThrow(() -> new NotFoundException("Usuário não encontrado"));
+    private List<Forecast> upsert(UUID userId, String monthYear, ForecastResult result, List<Forecast> current) {
+        User user = this.userRepository.getReferenceById(userId);
         Map<UUID, Forecast> existing = new HashMap<>();
         Forecast existingTotal = null;
-        for (Forecast f : this.forecastRepository.findByUserIdAndMonthYear(userId, monthYear)) {
+        for (Forecast f : current) {
             if (f.getCategory() == null) {
                 existingTotal = f;
             } else {
                 existing.put(f.getCategory().getId(), f);
             }
+        }
+
+        // Categoria que saiu do resultado (lancamentos apagados ou recategorizados) nao fica com valor velho.
+        List<Forecast> stale = existing.entrySet().stream()
+                .filter(e -> !result.byCategory().containsKey(e.getKey()))
+                .map(Map.Entry::getValue)
+                .toList();
+        if (!stale.isEmpty()) {
+            this.forecastRepository.deleteAll(stale);
         }
 
         List<Forecast> toSave = new ArrayList<>();

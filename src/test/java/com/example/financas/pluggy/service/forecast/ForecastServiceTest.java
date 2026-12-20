@@ -22,7 +22,6 @@ import java.time.OffsetDateTime;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -86,7 +85,7 @@ class ForecastServiceTest {
                 .thenReturn(OffsetDateTime.parse("2026-01-05T12:00:00Z"));
         when(transactionsRepository.sumMonthlyExpensesByCategory(any(), any(), any()))
                 .thenReturn(sixMonths(food, "100.00"));
-        when(userRepository.findById(userId)).thenReturn(Optional.of(new User()));
+        when(userRepository.getReferenceById(userId)).thenReturn(new User());
         when(forecastRepository.findByUserIdAndMonthYear(userId, "07/2026")).thenReturn(List.of());
         when(categoryRepository.getReferenceById(food)).thenReturn(foodRef);
         when(forecastRepository.saveAll(anyList())).thenAnswer(i -> i.getArgument(0));
@@ -116,7 +115,7 @@ class ForecastServiceTest {
                 .thenReturn(OffsetDateTime.parse("2026-01-05T12:00:00Z"));
         when(transactionsRepository.sumMonthlyExpensesByCategory(any(), any(), any()))
                 .thenReturn(sixMonths(food, "100.00"));
-        when(userRepository.findById(userId)).thenReturn(Optional.of(new User()));
+        when(userRepository.getReferenceById(userId)).thenReturn(new User());
         when(forecastRepository.findByUserIdAndMonthYear(userId, "07/2026"))
                 .thenReturn(List.of(existing, existingCat));
         when(categoryRepository.getReferenceById(food)).thenReturn(foodRef);
@@ -129,5 +128,47 @@ class ForecastServiceTest {
         assertThat(captor.getValue()).hasSize(2).contains(existing, existingCat);
         assertThat(saved).hasSize(2);
         assertThat(existing.getPredictedAmount()).isEqualByComparingTo("100.00");
+    }
+
+    @Test
+    void generateForUser_categoryDroppedFromResult_deletesStaleRow() {
+        UUID food = UUID.randomUUID();
+        UUID transport = UUID.randomUUID();
+        Category foodRef = new Category();
+        foodRef.setId(food);
+        Category transportRef = new Category();
+        transportRef.setId(transport);
+        Forecast existingFood = new Forecast();
+        existingFood.setCategory(foodRef);
+        Forecast staleTransport = new Forecast();
+        staleTransport.setCategory(transportRef);
+        when(transactionsRepository.findFirstDateByUserId(userId))
+                .thenReturn(OffsetDateTime.parse("2026-01-05T12:00:00Z"));
+        when(transactionsRepository.sumMonthlyExpensesByCategory(any(), any(), any()))
+                .thenReturn(sixMonths(food, "100.00"));
+        when(userRepository.getReferenceById(userId)).thenReturn(new User());
+        when(forecastRepository.findByUserIdAndMonthYear(userId, "07/2026"))
+                .thenReturn(List.of(existingFood, staleTransport));
+        when(categoryRepository.getReferenceById(food)).thenReturn(foodRef);
+        when(forecastRepository.saveAll(anyList())).thenAnswer(i -> i.getArgument(0));
+
+        List<Forecast> saved = service.generateForUser(userId, TARGET);
+
+        verify(forecastRepository).deleteAll(List.of(staleTransport));
+        assertThat(saved).hasSize(2).contains(existingFood).doesNotContain(staleTransport);
+    }
+
+    @Test
+    void generateForUser_noLongerEnoughData_deletesExistingRowsOfMonth() {
+        Forecast oldTotal = new Forecast();
+        when(transactionsRepository.findFirstDateByUserId(userId))
+                .thenReturn(OffsetDateTime.parse("2026-01-05T12:00:00Z"));
+        when(transactionsRepository.sumMonthlyExpensesByCategory(any(), any(), any())).thenReturn(List.of());
+        when(forecastRepository.findByUserIdAndMonthYear(userId, "07/2026")).thenReturn(List.of(oldTotal));
+
+        assertThat(service.generateForUser(userId, TARGET)).isEmpty();
+
+        verify(forecastRepository).deleteAll(List.of(oldTotal));
+        verify(forecastRepository, never()).saveAll(anyList());
     }
 }
