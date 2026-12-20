@@ -56,7 +56,11 @@ class WebhookServiceTest {
     private PluggyApiFactory pluggyApiFactory;
 
     @Spy
-    private PluggyTransactionMapper transactionMapper = new PluggyTransactionMapper();
+    private PluggyTransactionMapper transactionMapper = new PluggyTransactionMapper(name -> {
+        com.example.financas.category.domain.entity.Category c = new com.example.financas.category.domain.entity.Category();
+        c.setId(com.example.financas.category.domain.entity.Category.OTHERS_ID);
+        return c;
+    });
 
     @Mock
     private PluggyTransactionStore transactionStore;

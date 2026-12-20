@@ -1,6 +1,7 @@
 package com.example.financas.pluggy.service;
 
 import ai.pluggy.client.response.Transaction;
+import com.example.financas.category.service.PluggyCategoryResolver;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.domain.entity.Transactions;
 import org.slf4j.Logger;
@@ -22,6 +23,12 @@ public class PluggyTransactionMapper {
     private static final DateTimeFormatter MONTH_YEAR = DateTimeFormatter.ofPattern("MM/yyyy");
     private static final String DEFAULT_CATEGORY = "Others";
 
+    private final PluggyCategoryResolver categoryResolver;
+
+    public PluggyTransactionMapper(PluggyCategoryResolver categoryResolver) {
+        this.categoryResolver = categoryResolver;
+    }
+
     /** Vazio (com log sem dados pessoais) quando data ou valor estao ausentes. */
     public Optional<Transactions> toEntity(Transaction dto, AccountEntity account) {
         if (dto.getDate() == null || dto.getAmount() == null) {
@@ -36,6 +43,7 @@ public class PluggyTransactionMapper {
         entity.setAmount(BigDecimal.valueOf(dto.getAmount()));
         entity.setDate(date);
         entity.setCategory(dto.getCategory() == null || dto.getCategory().isBlank() ? DEFAULT_CATEGORY : dto.getCategory());
+        entity.setCategoryId(categoryResolver.resolve(dto.getCategory()).getId());
         entity.setType(dto.getType() != null ? dto.getType().getValue() : null);
         entity.setAccount(account);
         entity.setMonthYear(monthYear(date));

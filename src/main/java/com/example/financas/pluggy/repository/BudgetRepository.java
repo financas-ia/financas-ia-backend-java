@@ -29,4 +29,8 @@ public interface BudgetRepository extends JpaRepository<Budget, UUID>, JpaSpecif
             """)
     List<Budget> findBudgetByRangeAndUser(@Param("user") User user,
                                           @Param("startDate") LocalDateTime startDate);
+
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("DELETE FROM Budget b WHERE b.user.id = :userId")
+    int deleteAllByUserId(@Param("userId") UUID userId);
 }

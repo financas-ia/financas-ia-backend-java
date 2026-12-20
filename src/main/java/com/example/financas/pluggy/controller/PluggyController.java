@@ -6,10 +6,18 @@ import ai.pluggy.client.response.ConnectTokenResponse;
 import ai.pluggy.client.response.WebhookEventPayload;
 import com.example.financas.pluggy.domain.dto.SaveItemDTO;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
+import com.example.financas.pluggy.domain.dto.ItemResponseDTO;
 import com.example.financas.pluggy.service.PluggyCalls;
+import com.example.financas.pluggy.service.PluggyItemService;
 import com.example.financas.pluggy.service.PluggyService;
 import com.example.financas.user.domain.entity.User;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
@@ -20,23 +28,27 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.List;
+import java.util.UUID;
 
 @Slf4j
 @RestController
+@Tag(name = "Pluggy", description = "Conexoes Open Finance (Pluggy)")
 @RequestMapping("/pluggy")
 public class PluggyController {
 
     private final PluggyClient pluggyClient;
     private final PluggyService pluggyService;
+    private final PluggyItemService itemService;
 
     private final String webhookUrl;
     private final String webhookSecret;
 
-    public PluggyController(PluggyClient pluggyClient, PluggyService pluggyService,
+    public PluggyController(PluggyClient pluggyClient, PluggyService pluggyService, PluggyItemService itemService,
                             @Value("${pluggy.webhook.url}") String webhookUrl,
                             @Value("${pluggy.webhook.secret}") String webhookSecret) {
         this.pluggyClient = pluggyClient;
         this.pluggyService = pluggyService;
+        this.itemService = itemService;
         this.webhookUrl = webhookUrl;
         this.webhookSecret = webhookSecret;
         if (webhookUrl == null || webhookUrl.isBlank()) {
@@ -64,6 +76,43 @@ public class PluggyController {
             ) {
         pluggyService.startAccount(data, user);
         return ResponseEntity.ok().build();
+    }
+
+    @GetMapping("/items")
+    @Operation(summary = "Lista as conexoes bancarias do usuario autenticado")
+    @ApiResponse(responseCode = "200", description = "Pagina de itens, com status, instituicao e ultima sincronizacao")
+    public ResponseEntity<Page<ItemResponseDTO>> listItems(
+            @AuthenticationPrincipal User user,
+            @PageableDefault(size = 20, sort = "institutionName") Pageable pageable) {
+        return ResponseEntity.ok(itemService.list(user, pageable));
+    }
+
+    @DeleteMapping("/items/{id}")
+    @Operation(summary = "Desconecta um item: remove na Pluggy e para de sincronizar, mantendo o historico")
+    @ApiResponse(responseCode = "204", description = "Item desconectado")
+    @ApiResponse(responseCode = "404", description = "Item inexistente ou de outro usuario")
+    @ApiResponse(responseCode = "502", description = "Pluggy indisponivel; nada foi alterado")
+    public ResponseEntity<Void> disconnectItem(@PathVariable UUID id, @AuthenticationPrincipal User user) {
+        itemService.disconnect(id, user.getId());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/items/{id}/reconnect")
+    @Operation(summary = "Gera o connect token de atualizacao do item")
+    @ApiResponse(responseCode = "200", description = "Connect token")
+    @ApiResponse(responseCode = "404", description = "Item inexistente ou de outro usuario")
+    public ResponseEntity<ConnectTokenResponse> reconnectItem(@PathVariable UUID id, @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(itemService.reconnectToken(id, user));
+    }
+
+    @PostMapping("/items/{id}/sync")
+    @Operation(summary = "Sincroniza o item manualmente (limite de frequencia por item)")
+    @ApiResponse(responseCode = "200", description = "Sincronizado")
+    @ApiResponse(responseCode = "404", description = "Item inexistente ou de outro usuario")
+    @ApiResponse(responseCode = "409", description = "Item desconectado")
+    @ApiResponse(responseCode = "429", description = "Sincronizacao recente; veja o cabecalho Retry-After")
+    public ResponseEntity<ItemResponseDTO> syncItem(@PathVariable UUID id, @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(itemService.sync(id, user.getId()));
     }
 
     @PostMapping("/webhook")

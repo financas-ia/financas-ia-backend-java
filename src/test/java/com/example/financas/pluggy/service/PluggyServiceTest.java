@@ -108,6 +108,18 @@ class PluggyServiceTest {
     }
 
     @Test
+    @DisplayName("update - Item desconectado nao e sincronizado")
+    void update_itemDesconectado_naoSincroniza() {
+        Item item = itemOf(UUID.randomUUID());
+        item.setDisconnectedAt(java.time.Instant.now());
+        when(itemRepository.findByPluggyItemId("item-123")).thenReturn(Optional.of(item));
+
+        pluggyService.update(payload(WebhookEventType.ITEM_UPDATED));
+
+        verifyNoInteractions(webhookService);
+    }
+
+    @Test
     @DisplayName("update - ITEM_UPDATED busca na Pluggy antes de abrir a transacao e persiste depois")
     void update_ItemUpdated_httpBeforeTransaction() {
         Item item = itemOf(UUID.randomUUID());

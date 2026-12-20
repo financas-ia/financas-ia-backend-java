@@ -21,6 +21,10 @@ import java.util.UUID;
 public interface TransactionsRepository extends JpaRepository<Transactions, UUID>, JpaSpecificationExecutor<Transactions> {
     boolean existsByCategoryId(UUID categoryId);
 
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("DELETE FROM Transactions t WHERE t.user.id = :userId")
+    int deleteAllByUserId(@Param("userId") UUID userId);
+
     @Query("SELECT t.pluggyTransactionsId FROM Transactions t WHERE t.account IN :accounts")
     Set<String> findByAccount(@Param("accounts") List<AccountEntity> accounts);
 

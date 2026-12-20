@@ -17,4 +17,8 @@ public interface CategoryRepository extends JpaRepository<Category, UUID>, JpaSp
             """)
     boolean existsActiveName(@Param("ownerId") UUID ownerId, @Param("name") String name,
                              @Param("excludeId") UUID excludeId);
+
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("DELETE FROM Category c WHERE c.ownerId = :ownerId")
+    int deleteAllByOwnerId(@Param("ownerId") UUID ownerId);
 }

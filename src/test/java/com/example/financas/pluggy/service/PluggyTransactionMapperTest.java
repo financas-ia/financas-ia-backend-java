@@ -15,7 +15,14 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PluggyTransactionMapperTest {
 
-    private final PluggyTransactionMapper mapper = new PluggyTransactionMapper();
+    private static final java.util.UUID FOOD_ID = java.util.UUID.randomUUID();
+    private final com.example.financas.category.service.PluggyCategoryResolver categoryResolver = name -> {
+        com.example.financas.category.domain.entity.Category c = new com.example.financas.category.domain.entity.Category();
+        c.setId("Food".equals(name) ? FOOD_ID : com.example.financas.category.domain.entity.Category.OTHERS_ID);
+        return c;
+    };
+
+    private final PluggyTransactionMapper mapper = new PluggyTransactionMapper(categoryResolver);
 
     private Transaction tx(String id, Double amount, String date, String category, TransactionType type) {
         Transaction t = new Transaction();
@@ -41,6 +48,7 @@ class PluggyTransactionMapperTest {
         assertEquals(0, new BigDecimal("-50.0").compareTo(t.getAmount()));
         assertEquals(OffsetDateTime.parse("2026-03-31T23:30:00.000-03:00"), t.getDate());
         assertEquals("Food", t.getCategory());
+        assertEquals(FOOD_ID, t.getCategoryId());
         assertEquals("DEBIT", t.getType());
         assertEquals("03/2026", t.getMonthYear());
         assertSame(account, t.getAccount());
@@ -52,6 +60,7 @@ class PluggyTransactionMapperTest {
         Transactions a = mapper.toEntity(tx("a", 1.0, "2026-03-10T10:00:00.000Z", null, null), new AccountEntity()).orElseThrow();
         Transactions b = mapper.toEntity(tx("b", 1.0, "2026-03-10T10:00:00.000Z", "  ", null), new AccountEntity()).orElseThrow();
 
+        assertEquals(com.example.financas.category.domain.entity.Category.OTHERS_ID, a.getCategoryId());
         assertEquals("Others", a.getCategory());
         assertEquals("Others", b.getCategory());
         assertNull(a.getType());
