@@ -2,6 +2,7 @@ package com.example.financas.auth.controller;
 
 import com.example.financas.auth.domain.dto.*;
 import com.example.financas.auth.security.AuthAttemptService;
+import com.example.financas.auth.service.AccountSecurityService;
 import com.example.financas.auth.service.AuthService;
 import com.example.financas.auth.service.TwoFactorCodeService;
 import com.example.financas.user.domain.entity.User;
@@ -26,9 +27,11 @@ public class AuthController {
 
     private final AuthAttemptService authAttemptService;
     private final TwoFactorCodeService twoFactorCodeService;
+    private final AccountSecurityService accountSecurityService;
 
     public AuthController(AuthService authService, AuthAttemptService authAttemptService,
-                          TwoFactorCodeService twoFactorCodeService) {
+                          TwoFactorCodeService twoFactorCodeService, AccountSecurityService accountSecurityService) {
+        this.accountSecurityService = accountSecurityService;
         this.authService = authService;
         this.authAttemptService = authAttemptService;
         this.twoFactorCodeService = twoFactorCodeService;
@@ -139,5 +142,86 @@ public class AuthController {
     public ResponseEntity<?> resetPassowrd(@RequestBody @Valid ResetPasswordDTO data, @RequestParam String token) {
         this.authService.resetPassword(token, data.newPassword());
         return ResponseEntity.ok().build();
+    }
+
+    @PostMapping("/2fa/enable/request")
+    @Operation(summary = "Passo 1 para ativar o 2FA: envia o codigo por e-mail",
+            description = "Exige a senha atual. Envia um codigo de 6 digitos (valido por 10 minutos) ao e-mail do usuario; " +
+                    "o 2FA so e ligado no passo 2 (/auth/2fa/enable/confirm).")
+    @ApiResponse(responseCode = "204", description = "Codigo enviado")
+    @ApiResponse(responseCode = "400", description = "Senha atual incorreta (nada e alterado)")
+    @ApiResponse(responseCode = "401", description = "Nao autenticado")
+    @ApiResponse(responseCode = "409", description = "2FA ja esta ativo")
+    @ApiResponse(responseCode = "429", description = "Muitas tentativas; veja o cabecalho Retry-After")
+    public ResponseEntity<Void> requestEnableTwoFactor(@RequestBody @Valid CurrentPasswordDTO data, @AuthenticationPrincipal User user) {
+        this.accountSecurityService.requestEnableTwoFactor(user, data.currentPassword());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/2fa/enable/confirm")
+    @Operation(summary = "Passo 2 para ativar o 2FA: confirma o codigo recebido por e-mail",
+            description = "Confirma o codigo enviado no passo 1 e liga o 2FA; a partir dai o login exige o codigo.")
+    @ApiResponse(responseCode = "204", description = "2FA ativado")
+    @ApiResponse(responseCode = "400", description = "Codigo invalido ou expirado")
+    @ApiResponse(responseCode = "401", description = "Nao autenticado")
+    @ApiResponse(responseCode = "409", description = "2FA ja esta ativo")
+    @ApiResponse(responseCode = "429", description = "2FA bloqueado por excesso de erros; veja o cabecalho Retry-After")
+    public ResponseEntity<Void> confirmEnableTwoFactor(@RequestBody @Valid CodeConfirmationDTO data, @AuthenticationPrincipal User user) {
+        this.accountSecurityService.confirmEnableTwoFactor(user, data.code());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/2fa/disable")
+    @Operation(summary = "Desativa o 2FA",
+            description = "Exige a senha atual (o usuario ja esta autenticado, com 2FA se estiver ligado).")
+    @ApiResponse(responseCode = "204", description = "2FA desativado")
+    @ApiResponse(responseCode = "400", description = "Senha atual incorreta (nada e alterado)")
+    @ApiResponse(responseCode = "401", description = "Nao autenticado")
+    @ApiResponse(responseCode = "409", description = "2FA nao esta ativo")
+    @ApiResponse(responseCode = "429", description = "Muitas tentativas; veja o cabecalho Retry-After")
+    public ResponseEntity<Void> disableTwoFactor(@RequestBody @Valid CurrentPasswordDTO data, @AuthenticationPrincipal User user) {
+        this.accountSecurityService.disableTwoFactor(user, data.currentPassword());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/change-password")
+    @Operation(summary = "Troca a senha estando autenticado",
+            description = "Recebe a senha atual e a nova (mesma regra de forca do cadastro). Revoga as outras sessoes: " +
+                    "se o refreshToken da sessao atual for enviado, ela e mantida; sem ele, todas as sessoes sao revogadas. " +
+                    "Access tokens ja emitidos valem ate expirar (10 minutos).")
+    @ApiResponse(responseCode = "204", description = "Senha alterada")
+    @ApiResponse(responseCode = "400", description = "Senha atual incorreta, nova senha fraca ou igual a atual (nada e alterado)")
+    @ApiResponse(responseCode = "401", description = "Nao autenticado")
+    @ApiResponse(responseCode = "429", description = "Muitas tentativas; veja o cabecalho Retry-After")
+    public ResponseEntity<Void> changePassword(@RequestBody @Valid ChangePasswordDTO data, @AuthenticationPrincipal User user) {
+        this.accountSecurityService.changePassword(user, data);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/change-email/request")
+    @Operation(summary = "Passo 1 da troca de e-mail: envia o codigo ao novo e-mail",
+            description = "Exige a senha atual. O e-mail so muda no passo 2 (/auth/change-email/confirm), depois de confirmar " +
+                    "o codigo enviado ao novo e-mail (valido por 10 minutos). O novo e-mail e normalizado e deve ser unico.")
+    @ApiResponse(responseCode = "204", description = "Codigo enviado ao novo e-mail")
+    @ApiResponse(responseCode = "400", description = "Senha atual incorreta ou e-mail igual ao atual (nada e alterado)")
+    @ApiResponse(responseCode = "401", description = "Nao autenticado")
+    @ApiResponse(responseCode = "409", description = "E-mail ja utilizado")
+    @ApiResponse(responseCode = "429", description = "Muitas tentativas; veja o cabecalho Retry-After")
+    public ResponseEntity<Void> requestEmailChange(@RequestBody @Valid ChangeEmailRequestDTO data, @AuthenticationPrincipal User user) {
+        this.accountSecurityService.requestEmailChange(user, data);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/change-email/confirm")
+    @Operation(summary = "Passo 2 da troca de e-mail: confirma o codigo e efetiva a troca",
+            description = "Troca o e-mail e revoga todas as sessoes (o e-mail e o subject do JWT): o usuario deve fazer login de novo.")
+    @ApiResponse(responseCode = "204", description = "E-mail alterado; sessoes revogadas")
+    @ApiResponse(responseCode = "400", description = "Codigo invalido ou expirado")
+    @ApiResponse(responseCode = "401", description = "Nao autenticado")
+    @ApiResponse(responseCode = "409", description = "E-mail ja utilizado")
+    @ApiResponse(responseCode = "429", description = "2FA bloqueado por excesso de erros; veja o cabecalho Retry-After")
+    public ResponseEntity<Void> confirmEmailChange(@RequestBody @Valid CodeConfirmationDTO data, @AuthenticationPrincipal User user) {
+        this.accountSecurityService.confirmEmailChange(user, data.code());
+        return ResponseEntity.noContent().build();
     }
 }

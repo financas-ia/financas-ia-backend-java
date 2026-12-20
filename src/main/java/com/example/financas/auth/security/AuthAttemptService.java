@@ -111,13 +111,33 @@ public class AuthAttemptService {
         return hash("2fa:" + normalize(email));
     }
 
+    // ---- senha atual (2FA, troca de senha e de e-mail autenticados) ----
+
+    /** Lanca 429 se o usuario errou a senha atual demais na janela (mesmos limites do login por e-mail+IP, chave so do e-mail). */
+    public void assertAccountPasswordAllowed(String email) {
+        assertNotBlocked(new Key(AuthAttemptScope.ACCOUNT_PASSWORD, accountPasswordKey(email)));
+    }
+
+    public void recordAccountPasswordFailure(String email) {
+        inTx(() -> registerFailure(AuthAttemptScope.ACCOUNT_PASSWORD, accountPasswordKey(email),
+                props.loginWindow(), props.loginMaxPerEmailIp()));
+    }
+
+    public void resetAccountPasswordFailures(String email) {
+        inTx(() -> repository.deleteByScopeAndKey(AuthAttemptScope.ACCOUNT_PASSWORD, accountPasswordKey(email)));
+    }
+
+    private static String accountPasswordKey(String email) {
+        return hash("pwd:" + normalize(email));
+    }
+
     // ---- limpeza ----
 
     /** Apaga janelas vencidas ha mais de {@code cleanup-grace} (1 h). Chamado em SystemContext pelo job. */
     public int deleteExpired() {
         Instant now = Instant.now(clock);
         Duration grace = props.cleanupGrace();
-        return repository.deleteExpired(List.of(AuthAttemptScope.LOGIN_EMAIL_IP, AuthAttemptScope.LOGIN_IP),
+        return repository.deleteExpired(List.of(AuthAttemptScope.LOGIN_EMAIL_IP, AuthAttemptScope.LOGIN_IP, AuthAttemptScope.ACCOUNT_PASSWORD),
                         now.minus(props.loginWindow()).minus(grace))
                 + repository.deleteExpired(List.of(AuthAttemptScope.RECOVERY_EMAIL, AuthAttemptScope.RECOVERY_IP),
                         now.minus(props.recoveryWindow()).minus(grace))

@@ -33,6 +33,15 @@ public class MailService {
         mailSender.send(message);
     }
 
+    public void sendEmailChangeCode(String newEmail, String code) {
+        SimpleMailMessage message = new SimpleMailMessage();
+        applyFrom(message);
+        message.setTo(newEmail);
+        message.setSubject("ConfirmaÁ„o de novo e-mail - FinanÁas");
+        message.setText("Seu cÛdigo para confirmar o novo e-mail È: " + code + "\n\nEle È v·lido por 10 minutos.");
+        mailSender.send(message);
+    }
+
     /**
      * Envia o link de redefini√ß√£o. Sem FRONTEND_URL configurada n√£o h√° link v√°lido: n√£o envia e loga ERROR
      * (o token nunca √© logado).
