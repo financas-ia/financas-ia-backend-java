@@ -9,6 +9,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
+import java.time.Instant;
 import java.util.UUID;
 
 @Entity
@@ -27,7 +28,7 @@ public class Item {
     @UuidV7
     private UUID id;
 
-    @Column(nullable = false, name = "pluggy_item_id")
+    @Column(nullable = false, name = "pluggy_item_id", unique = true)
     private String pluggyItemId;
 
     @Column(nullable = false)
@@ -42,4 +43,11 @@ public class Item {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "users_id", nullable = false)
     private User user;
+
+    /** Ultima sincronizacao concluida; base do filtro {@code from} da sincronizacao incremental. */
+    @Column(name = "last_synced_at")
+    private Instant lastSyncedAt;
+
+    @Column(name = "disconnected_at")
+    private Instant disconnectedAt;
 }

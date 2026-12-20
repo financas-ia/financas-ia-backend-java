@@ -68,7 +68,7 @@ class AccountRepositoryTest {
 
     private AccountEntity saveAccount(Item item, String name) {
         AccountEntity account = new AccountEntity();
-        account.setPluggyAcountId(UUID.randomUUID().toString());
+        account.setPluggyAccountId(UUID.randomUUID().toString());
         account.setType("BANK");
         account.setSubtype("CHECKING_ACCOUNT");
         account.setNumber("123");

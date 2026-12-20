@@ -72,7 +72,7 @@ class AccountControllerTest {
     void findMyAccounts_authenticatedUser_returnsOk() throws Exception {
         AccountEntity accountEntity = new AccountEntity();
         accountEntity.setId(UUID.randomUUID());
-        accountEntity.setPluggyAcountId("pluggy123");
+        accountEntity.setPluggyAccountId("pluggy123");
         accountEntity.setType("Corrente");
         accountEntity.setSubtype("Pessoal");
         accountEntity.setNumber("12345-6");
@@ -85,6 +85,7 @@ class AccountControllerTest {
 
         mockMvc.perform(get("/account"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].pluggyAcountId").value("pluggy123"))
                 .andExpect(jsonPath("$.content[0].number").value("12345-6"))
                 .andExpect(jsonPath("$.content[0].type").value("Corrente"))
                 .andExpect(jsonPath("$.content[0].balance").value(1000.0));

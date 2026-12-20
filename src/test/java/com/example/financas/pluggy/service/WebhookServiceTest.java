@@ -3,6 +3,7 @@ package com.example.financas.pluggy.service;
 import ai.pluggy.client.PluggyApiService;
 import ai.pluggy.client.PluggyClient;
 import ai.pluggy.client.response.*;
+import com.example.financas.shared.exception.ConflictException;
 import com.example.financas.shared.exception.ExternalServiceException;
 import com.example.financas.shared.exception.NotFoundException;
 import com.example.financas.shared.exception.dto.BadRequestException;
@@ -12,12 +13,11 @@ import com.example.financas.pluggy.domain.entity.Transactions;
 import org.mockito.ArgumentCaptor;
 import java.math.BigDecimal;
 import java.util.Map;
-import java.util.Set;
+import java.time.LocalDate;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.domain.entity.Item;
 import com.example.financas.pluggy.repository.AccountRepository;
 import com.example.financas.pluggy.repository.ItemRepository;
-import com.example.financas.pluggy.repository.TransactionsRepository;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.repository.UserRepository;
 import okhttp3.ResponseBody;
@@ -39,6 +39,8 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -57,7 +59,7 @@ class WebhookServiceTest {
     private PluggyTransactionMapper transactionMapper = new PluggyTransactionMapper();
 
     @Mock
-    private TransactionsRepository transactionsRepository;
+    private PluggyTransactionStore transactionStore;
 
     @Mock
     private AccountRepository accountRepository;
@@ -76,6 +78,7 @@ class WebhookServiceTest {
     @BeforeEach
     void setUp() {
         lenient().when(pluggyClient.service()).thenReturn(apiServiceMock);
+        webhookService.retryBackoffMillis = 0;
         v2Api = mock(PluggyCustomV2Api.class);
         lenient().when(pluggyApiFactory.v2Api()).thenReturn(v2Api);
     }
@@ -160,13 +163,67 @@ class WebhookServiceTest {
         when(connector.getName()).thenReturn("Banco Itaú");
         when(connector.getImageUrl()).thenReturn("http://image.png");
         when(userRepository.findById(userId)).thenReturn(Optional.of(user));
-        when(itemRepository.save(any(Item.class))).thenAnswer(i -> i.getArguments()[0]);
+        when(itemRepository.saveAndFlush(any(Item.class))).thenAnswer(i -> i.getArguments()[0]);
 
         Item result = webhookService.saveItem(itemResponse, user);
 
         assertEquals("item-123", result.getPluggyItemId());
         assertEquals("Banco Itaú", result.getInstitutionName());
         assertEquals(user, result.getUser());
+    }
+
+    private ItemResponse itemResponseFor(String pluggyId) {
+        ItemResponse itemResponse = mock(ItemResponse.class);
+        Connector connector = mock(Connector.class);
+        when(itemResponse.getId()).thenReturn(pluggyId);
+        lenient().when(itemResponse.getStatus()).thenReturn(ItemStatus.UPDATED);
+        lenient().when(itemResponse.getConnector()).thenReturn(connector);
+        return itemResponse;
+    }
+
+    @Test
+    @DisplayName("saveItem - Item ja existente do mesmo usuario e reaproveitado, sem criar outro")
+    void saveItem_existingOwnItem_reusesIt() {
+        User user = new User();
+        user.setId(UUID.randomUUID());
+        Item existing = new Item();
+        existing.setId(UUID.randomUUID());
+        existing.setUser(user);
+        existing.setPluggyItemId("item-123");
+        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+        when(itemRepository.findByPluggyItemId("item-123")).thenReturn(Optional.of(existing));
+        when(itemRepository.saveAndFlush(any(Item.class))).thenAnswer(i -> i.getArguments()[0]);
+
+        Item result = webhookService.saveItem(itemResponseFor("item-123"), user);
+
+        assertSame(existing, result);
+    }
+
+    @Test
+    @DisplayName("saveItem - Item de outro usuario lanca ConflictException")
+    void saveItem_itemOfOtherUser_throwsConflict() {
+        User user = new User();
+        user.setId(UUID.randomUUID());
+        User other = new User();
+        other.setId(UUID.randomUUID());
+        Item existing = new Item();
+        existing.setId(UUID.randomUUID());
+        existing.setUser(other);
+        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+        when(itemRepository.findByPluggyItemId("item-123")).thenReturn(Optional.of(existing));
+
+        assertThrows(ConflictException.class, () -> webhookService.saveItem(itemResponseFor("item-123"), user));
+        verify(itemRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("resolveItemAfterConflict - Item invisivel (de outro usuario) vira 409; visivel passa")
+    void resolveItemAfterConflict_invisibleThrowsConflict_visiblePasses() {
+        when(itemRepository.findByPluggyItemId("mine")).thenReturn(Optional.of(new Item()));
+        when(itemRepository.findByPluggyItemId("theirs")).thenReturn(Optional.empty());
+
+        assertDoesNotThrow(() -> webhookService.resolveItemAfterConflict("mine"));
+        assertThrows(ConflictException.class, () -> webhookService.resolveItemAfterConflict("theirs"));
     }
 
     @Test
@@ -201,37 +258,120 @@ class WebhookServiceTest {
     }
 
     @SuppressWarnings("unchecked")
-    private void stubV2(String accountId, Response<TransactionsResponse> response) throws IOException {
+    private Call<TransactionsResponse> stubV2(String accountId, int page, String from,
+                                              Response<TransactionsResponse> response) throws IOException {
         Call<TransactionsResponse> call = mock(Call.class);
         when(call.execute()).thenReturn(response);
-        when(v2Api.getTransactionsV2(UUID.fromString(accountId))).thenReturn(call);
+        when(v2Api.getTransactionsV2(UUID.fromString(accountId), page, WebhookService.PAGE_SIZE, from)).thenReturn(call);
+        return call;
+    }
+
+    private TransactionsResponse pageOf(int page, int totalPages, Transaction... items) {
+        TransactionsResponse body = new TransactionsResponse();
+        body.setPage(page);
+        body.setTotalPages(totalPages);
+        body.setResults(List.of(items));
+        return body;
     }
 
     @Test
     @DisplayName("fetchTransactions - Indexa por id da conta na Pluggy")
     void fetchTransactions_success_keyedByAccountId() throws IOException {
         String id = UUID.randomUUID().toString();
-        TransactionsResponse body = mock(TransactionsResponse.class);
         Transaction t = pluggyTransaction("t1", -1.0, "2026-03-10T10:00:00.000Z", "Food", TransactionType.DEBIT);
-        when(body.getResults()).thenReturn(List.of(t));
-        stubV2(id, Response.success(body));
+        stubV2(id, 1, null, Response.success(pageOf(1, 1, t)));
 
-        assertEquals(Map.of(id, List.of(t)), webhookService.fetchTransactions(List.of(id)));
+        assertEquals(Map.of(id, List.of(t)), webhookService.fetchTransactions(List.of(id), null));
+    }
+
+    @Test
+    @DisplayName("fetchTransactions - Conta com 3 paginas traz todas as transacoes")
+    void fetchTransactions_threePages_returnsAll() throws IOException {
+        String id = UUID.randomUUID().toString();
+        Transaction t1 = pluggyTransaction("t1", -1.0, "2026-03-10T10:00:00.000Z", "Food", TransactionType.DEBIT);
+        Transaction t2 = pluggyTransaction("t2", -2.0, "2026-03-10T10:00:00.000Z", "Food", TransactionType.DEBIT);
+        Transaction t3 = pluggyTransaction("t3", -3.0, "2026-03-10T10:00:00.000Z", "Food", TransactionType.DEBIT);
+        stubV2(id, 1, null, Response.success(pageOf(1, 3, t1)));
+        stubV2(id, 2, null, Response.success(pageOf(2, 3, t2)));
+        stubV2(id, 3, null, Response.success(pageOf(3, 3, t3)));
+
+        assertEquals(List.of(t1, t2, t3), webhookService.fetchTransactions(List.of(id), null).get(id));
+    }
+
+    @Test
+    @DisplayName("fetchTransactions - Repassa o filtro from em todas as paginas")
+    void fetchTransactions_withFrom_passesFilter() throws IOException {
+        String id = UUID.randomUUID().toString();
+        Transaction t1 = pluggyTransaction("t1", -1.0, "2026-03-10T10:00:00.000Z", "Food", TransactionType.DEBIT);
+        stubV2(id, 1, "2026-02-01", Response.success(pageOf(1, 2, t1)));
+        stubV2(id, 2, "2026-02-01", Response.success(pageOf(2, 2)));
+
+        assertEquals(List.of(t1), webhookService.fetchTransactions(List.of(id), LocalDate.of(2026, 2, 1)).get(id));
+    }
+
+    @Test
+    @DisplayName("fetchTransactions - 429 e repetido e depois da certo")
+    void fetchTransactions_429ThenOk_retries() throws IOException {
+        String id = UUID.randomUUID().toString();
+        Transaction t1 = pluggyTransaction("t1", -1.0, "2026-03-10T10:00:00.000Z", "Food", TransactionType.DEBIT);
+        Call<TransactionsResponse> limited = stubV2(id, 1, null, Response.error(429, ResponseBody.create(null, "x")));
+        when(limited.execute()).thenReturn(Response.error(429, ResponseBody.create(null, "x")));
+        Call<TransactionsResponse> ok = mock(Call.class);
+        when(ok.execute()).thenReturn(Response.success(pageOf(1, 1, t1)));
+        when(v2Api.getTransactionsV2(UUID.fromString(id), 1, WebhookService.PAGE_SIZE, null))
+                .thenReturn(limited, ok);
+
+        assertEquals(List.of(t1), webhookService.fetchTransactions(List.of(id), null).get(id));
+        verify(v2Api, times(2)).getTransactionsV2(UUID.fromString(id), 1, WebhookService.PAGE_SIZE, null);
+    }
+
+    @Test
+    @DisplayName("fetchTransactions - 429 persistente esgota as tentativas e falha com ExternalServiceException")
+    void fetchTransactions_persistent429_failsAfterMaxAttempts() throws IOException {
+        String id = UUID.randomUUID().toString();
+        Call<TransactionsResponse> limited = stubV2(id, 1, null, Response.error(429, ResponseBody.create(null, "x")));
+        when(limited.execute()).thenAnswer(i -> Response.error(429, ResponseBody.create(null, "x")));
+
+        assertThrows(ExternalServiceException.class, () -> webhookService.fetchTransactions(List.of(id), null));
+        verify(v2Api, times(3)).getTransactionsV2(UUID.fromString(id), 1, WebhookService.PAGE_SIZE, null);
+    }
+
+    @Test
+    @DisplayName("fetchTransactions - Erro 4xx (nao 429) nao e repetido")
+    void fetchTransactions_clientError_noRetry() throws IOException {
+        String id = UUID.randomUUID().toString();
+        stubV2(id, 1, null, Response.error(400, ResponseBody.create(null, "x")));
+
+        assertThrows(ExternalServiceException.class, () -> webhookService.fetchTransactions(List.of(id), null));
+        verify(v2Api, times(1)).getTransactionsV2(UUID.fromString(id), 1, WebhookService.PAGE_SIZE, null);
     }
 
     @Test
     @DisplayName("fetchTransactions - Erro da Pluggy v2 vira ExternalServiceException")
     void fetchTransactions_pluggyError_throwsExternal() throws IOException {
         String id = UUID.randomUUID().toString();
-        stubV2(id, Response.error(503, ResponseBody.create(null, "down")));
+        Call<TransactionsResponse> down = stubV2(id, 1, null, Response.error(503, ResponseBody.create(null, "down")));
+        when(down.execute()).thenAnswer(i -> Response.error(503, ResponseBody.create(null, "down")));
 
-        assertThrows(ExternalServiceException.class, () -> webhookService.fetchTransactions(List.of(id)));
+        assertThrows(ExternalServiceException.class, () -> webhookService.fetchTransactions(List.of(id), null));
+    }
+
+    @Test
+    @DisplayName("fetchTransactions - Paginacao que nunca termina e abortada")
+    void fetchTransactions_runawayPagination_aborts() throws IOException {
+        String id = UUID.randomUUID().toString();
+        Call<TransactionsResponse> call = mock(Call.class);
+        when(call.execute()).thenAnswer(i -> Response.success(pageOf(1, 100000)));
+        when(v2Api.getTransactionsV2(eq(UUID.fromString(id)), anyInt(), eq(WebhookService.PAGE_SIZE), any()))
+                .thenReturn(call);
+
+        assertThrows(ExternalServiceException.class, () -> webhookService.fetchTransactions(List.of(id), null));
     }
 
     @Test
     @DisplayName("fetchTransactions - Id de conta fora do formato UUID vira ExternalServiceException")
     void fetchTransactions_invalidUuid_throwsExternal() {
-        assertThrows(ExternalServiceException.class, () -> webhookService.fetchTransactions(List.of("nao-e-uuid")));
+        assertThrows(ExternalServiceException.class, () -> webhookService.fetchTransactions(List.of("nao-e-uuid"), null));
         verifyNoInteractions(v2Api);
     }
 
@@ -251,7 +391,7 @@ class WebhookServiceTest {
         List<AccountEntity> result = webhookService.saveAccounts(List.of(accResponse), item);
 
         assertEquals(1, result.size());
-        assertEquals("acc-pluggy-1", result.get(0).getPluggyAcountId());
+        assertEquals("acc-pluggy-1", result.get(0).getPluggyAccountId());
         assertSame(item, result.get(0).getItem());
     }
 
@@ -262,13 +402,49 @@ class WebhookServiceTest {
         when(accResponse.getId()).thenReturn("acc-pluggy-1");
         when(accResponse.getBalance()).thenReturn(500.0);
         AccountEntity existingAcc = new AccountEntity();
-        existingAcc.setPluggyAcountId("acc-pluggy-1");
+        existingAcc.setPluggyAccountId("acc-pluggy-1");
         when(accountRepository.findByIds(List.of("acc-pluggy-1"))).thenReturn(List.of(existingAcc));
         when(accountRepository.saveAll(anyList())).thenAnswer(i -> i.getArguments()[0]);
 
         webhookService.saveAccounts(List.of(accResponse), new Item());
 
         assertEquals(0, existingAcc.getBalance().compareTo(new BigDecimal("500")));
+    }
+
+    @Test
+    @DisplayName("saveAccounts - Conta que sumiu da Pluggy fica inativa e a existente e reativada")
+    void saveAccounts_vanishedAccount_becomesInactive() {
+        Item item = new Item();
+        item.setId(UUID.randomUUID());
+        Account accResponse = mock(Account.class);
+        when(accResponse.getId()).thenReturn("kept");
+        when(accResponse.getBalance()).thenReturn(10.005);
+        AccountEntity kept = new AccountEntity();
+        kept.setPluggyAccountId("kept");
+        kept.setActive(false);
+        AccountEntity gone = new AccountEntity();
+        gone.setPluggyAccountId("gone");
+        when(accountRepository.findByIds(List.of("kept"))).thenReturn(List.of(kept));
+        when(accountRepository.saveAll(anyList())).thenAnswer(i -> i.getArguments()[0]);
+        when(accountRepository.findByItem(item)).thenReturn(List.of(kept, gone));
+
+        webhookService.saveAccounts(List.of(accResponse), item);
+
+        assertTrue(kept.isActive());
+        assertFalse(gone.isActive());
+        assertEquals(new BigDecimal("10.00"), kept.getBalance());
+    }
+
+    @Test
+    @DisplayName("saveAccounts - Lista vazia da Pluggy nao inativa as contas existentes")
+    void saveAccounts_emptyListWithPersistedItem_keepsAccountsActive() {
+        Item item = new Item();
+        item.setId(UUID.randomUUID());
+
+        assertTrue(webhookService.saveAccounts(List.of(), item).isEmpty());
+
+        verify(accountRepository, never()).findByItem(any());
+        verify(accountRepository, never()).saveAll(anyList());
     }
 
     @Test
@@ -291,34 +467,32 @@ class WebhookServiceTest {
 
     private AccountEntity accountWithPluggyId() {
         AccountEntity acc = new AccountEntity();
-        acc.setPluggyAcountId(UUID.randomUUID().toString());
+        acc.setPluggyAccountId(UUID.randomUUID().toString());
         return acc;
     }
 
     @SuppressWarnings("unchecked")
-    private List<Transactions> capturedSaveAll() {
+    private List<Transactions> capturedUpsert() {
         ArgumentCaptor<List<Transactions>> captor = ArgumentCaptor.forClass(List.class);
-        verify(transactionsRepository).saveAll(captor.capture());
+        verify(transactionStore).upsert(captor.capture());
         return captor.getValue();
     }
 
     @Test
-    @DisplayName("saveNewTransactions - Salva so as novas, deduplica no payload e ignora sem data/valor/id")
-    void saveNewTransactions_mixed_savesOnlyNewDistinctValid() {
+    @DisplayName("saveTransactions - Envia ao upsert as validas e ignora sem data/valor/id")
+    void saveTransactions_mixed_upsertsOnlyValid() {
         AccountEntity account = accountWithPluggyId();
-        when(transactionsRepository.findByAccount(List.of(account))).thenReturn(Set.of("old"));
-        Map<String, List<Transaction>> fetched = Map.of(account.getPluggyAcountId(), List.of(
+        Map<String, List<Transaction>> fetched = Map.of(account.getPluggyAccountId(), List.of(
                 pluggyTransaction("old", -1.0, "2026-03-10T10:00:00.000Z", "Food", TransactionType.DEBIT),
-                pluggyTransaction("new", 10.0, "2026-03-11T10:00:00.000Z", null, TransactionType.CREDIT),
                 pluggyTransaction("new", 10.0, "2026-03-11T10:00:00.000Z", null, TransactionType.CREDIT),
                 pluggyTransaction("nodate", 10.0, null, null, TransactionType.CREDIT),
                 pluggyTransaction(null, 10.0, "2026-03-11T10:00:00.000Z", null, TransactionType.CREDIT)));
 
-        webhookService.saveNewTransactions(fetched, List.of(account));
+        webhookService.saveTransactions(fetched, List.of(account));
 
-        List<Transactions> saved = capturedSaveAll();
-        assertEquals(1, saved.size());
-        Transactions t = saved.get(0);
+        List<Transactions> saved = capturedUpsert();
+        assertEquals(2, saved.size());
+        Transactions t = saved.get(1);
         assertEquals("new", t.getPluggyTransactionsId());
         assertEquals("Others", t.getCategory());
         assertEquals("CREDIT", t.getType());
@@ -327,21 +501,20 @@ class WebhookServiceTest {
     }
 
     @Test
-    @DisplayName("saveNewTransactions - Sem contas nao consulta nem grava")
-    void saveNewTransactions_noAccounts_doesNothing() {
-        webhookService.saveNewTransactions(Map.of(), List.of());
+    @DisplayName("saveTransactions - Sem contas nao grava")
+    void saveTransactions_noAccounts_doesNothing() {
+        webhookService.saveTransactions(Map.of(), List.of());
 
-        verifyNoInteractions(transactionsRepository);
+        verifyNoInteractions(transactionStore);
     }
 
     @Test
-    @DisplayName("saveNewTransactions - Nada novo nao chama saveAll")
-    void saveNewTransactions_nothingNew_doesNotSave() {
+    @DisplayName("saveTransactions - Nada a gravar nao chama o upsert")
+    void saveTransactions_nothing_doesNotUpsert() {
         AccountEntity account = accountWithPluggyId();
-        when(transactionsRepository.findByAccount(List.of(account))).thenReturn(Set.of());
 
-        webhookService.saveNewTransactions(Map.of(account.getPluggyAcountId(), List.of()), List.of(account));
+        webhookService.saveTransactions(Map.of(account.getPluggyAccountId(), List.of()), List.of(account));
 
-        verify(transactionsRepository, never()).saveAll(any());
+        verifyNoInteractions(transactionStore);
     }
 }
