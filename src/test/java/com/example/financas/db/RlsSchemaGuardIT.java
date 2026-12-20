@@ -52,7 +52,7 @@ class RlsSchemaGuardIT extends PostgresIT {
         assertThat(semRls("public")).isEmpty();
         assertThat(jdbc.queryForList(TABLES_BY_SCHEMA + "AND c.relforcerowsecurity", String.class, "public")).isEmpty();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
-                + "WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity", Integer.class)).isEqualTo(14);
+                + "WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity", Integer.class)).isEqualTo(15);
     }
 
     @Test

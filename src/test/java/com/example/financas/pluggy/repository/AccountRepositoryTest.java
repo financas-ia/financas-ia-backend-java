@@ -59,7 +59,7 @@ class AccountRepositoryTest {
     private Item saveItem(User user) {
         Item item = new Item();
         item.setPluggyItemId(UUID.randomUUID().toString());
-        item.setStatus("UPDATED");
+        item.setStatus(com.example.financas.pluggy.domain.entity.ItemStatus.UPDATED);
         item.setInstitutionName("Banco");
         item.setInstitutionImageUrl("http://img");
         item.setUser(user);

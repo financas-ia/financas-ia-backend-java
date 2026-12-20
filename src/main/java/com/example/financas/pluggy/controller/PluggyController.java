@@ -3,7 +3,8 @@ package com.example.financas.pluggy.controller;
 import ai.pluggy.client.PluggyClient;
 import ai.pluggy.client.request.CreateConnectTokenRequest;
 import ai.pluggy.client.response.ConnectTokenResponse;
-import ai.pluggy.client.response.WebhookEventPayload;
+import com.example.financas.pluggy.domain.dto.PluggyWebhookRequest;
+import com.example.financas.pluggy.service.PluggyWebhookService;
 import com.example.financas.pluggy.domain.dto.SaveItemDTO;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.domain.dto.ItemResponseDTO;
@@ -39,16 +40,19 @@ public class PluggyController {
     private final PluggyClient pluggyClient;
     private final PluggyService pluggyService;
     private final PluggyItemService itemService;
+    private final PluggyWebhookService webhookService;
 
     private final String webhookUrl;
     private final String webhookSecret;
 
     public PluggyController(PluggyClient pluggyClient, PluggyService pluggyService, PluggyItemService itemService,
+                            PluggyWebhookService webhookService,
                             @Value("${pluggy.webhook.url}") String webhookUrl,
                             @Value("${pluggy.webhook.secret}") String webhookSecret) {
         this.pluggyClient = pluggyClient;
         this.pluggyService = pluggyService;
         this.itemService = itemService;
+        this.webhookService = webhookService;
         this.webhookUrl = webhookUrl;
         this.webhookSecret = webhookSecret;
         if (webhookUrl == null || webhookUrl.isBlank()) {
@@ -119,11 +123,11 @@ public class PluggyController {
     @PostMapping("/webhook")
     public ResponseEntity<Void> update(
             @RequestParam(name = "token", required = false) String token,
-            @RequestBody @Valid WebhookEventPayload payload) {
+            @RequestBody @Valid PluggyWebhookRequest payload) {
         if (!isValidWebhookToken(token)) {
             return ResponseEntity.status(401).build();
         }
-        this.pluggyService.update(payload);
+        this.webhookService.receive(payload);
         return ResponseEntity.ok().build();
     }
 

@@ -32,8 +32,14 @@ public interface ItemRepository extends JpaRepository<Item, UUID> {
     Optional<Item> findByIdAndUserId(@Param("id") UUID id, @Param("userId") UUID userId);
 
     @Transactional(readOnly = true)
-    @Query("SELECT i.id FROM Item i WHERE i.user.id = :userId AND i.disconnectedAt IS NULL")
+    @Query("SELECT i.id FROM Item i WHERE i.user.id = :userId AND i.disconnectedAt IS NULL AND i.disconnectPendingAt IS NULL")
     List<UUID> findActiveIdsByUserId(@Param("userId") UUID userId);
+
+    /** Ids dos itens com desconexao pendente e tentativas restantes (uso do job, em SystemContext). */
+    @Transactional(readOnly = true)
+    @Query("SELECT i.id FROM Item i WHERE i.disconnectedAt IS NULL AND i.disconnectPendingAt IS NOT NULL "
+            + "AND i.disconnectAttempts < :maxAttempts ORDER BY i.disconnectPendingAt")
+    List<UUID> findPendingDisconnectIds(@Param("maxAttempts") int maxAttempts, Pageable pageable);
 
     // Purga da conta (apaga o item depois de contas e transacoes).
     @Modifying

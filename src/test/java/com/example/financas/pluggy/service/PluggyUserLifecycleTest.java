@@ -20,12 +20,12 @@ class PluggyUserLifecycleTest {
         UUID a = UUID.randomUUID();
         UUID b = UUID.randomUUID();
         when(items.findActiveIdsByUserId(user)).thenReturn(List.of(a, b));
-        doThrow(new RuntimeException("falha")).when(itemService).disconnect(a, user);
+        doThrow(new RuntimeException("falha")).when(itemService).disconnectOrMarkPending(a, user);
 
         new PluggyUserDeletionListener(items, itemService).onDeletionRequested(user);
 
-        verify(itemService).disconnect(a, user);
-        verify(itemService).disconnect(b, user);
+        verify(itemService).disconnectOrMarkPending(a, user);
+        verify(itemService).disconnectOrMarkPending(b, user);
     }
 
     @Test

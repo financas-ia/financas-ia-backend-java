@@ -73,23 +73,86 @@ public class PluggyItemService {
 
     /**
      * Desconecta: DELETE na Pluggy (404 da Pluggy conta como sucesso) e, so depois, marca o item como desconectado e
-     * inativa as contas; o historico de transacoes e mantido. Erro da Pluggy: 502 sem alterar nada. Idempotente.
+     * inativa as contas; o historico de transacoes e mantido. Erro da Pluggy: 502 sem alterar nada (o usuario
+     * logado pode tentar de novo na hora; por isso este caminho nao usa o estado pendente). Idempotente.
      */
     public void disconnect(UUID itemId, UUID userId) {
         Item item = findOwned(itemId, userId);
         if (item.getDisconnectedAt() != null) {
             return;
         }
+        deleteInPluggy(item.getPluggyItemId());
+        completeLocalDisconnect(() -> itemRepository.findByIdAndUserId(itemId, userId));
+    }
+
+    /**
+     * Desconexao disparada pela exclusao de conta (sem usuario esperando resposta): se a Pluggy falhar, o item fica
+     * com desconexao pendente (sem sincronizar) e o job {@link PluggyDisconnectRetryJob} tenta de novo.
+     */
+    public void disconnectOrMarkPending(UUID itemId, UUID userId) {
         try {
-            PluggyCalls.execute(pluggyClient.service().deleteItem(item.getPluggyItemId()),
+            disconnect(itemId, userId);
+        } catch (RuntimeException e) {
+            log.warn("Pluggy: desconexao do item {} falhou na exclusao de conta ({}); marcada como pendente",
+                    itemId, e.getClass().getSimpleName());
+            transactionTemplate.executeWithoutResult(status -> itemRepository.findByIdAndUserId(itemId, userId)
+                    .ifPresent(current -> registerFailedAttempt(current)));
+        }
+    }
+
+    /**
+     * Uma nova tentativa de desconexao pendente. Chamado pelo job dentro de {@code SystemContext}; as transacoes
+     * abrem aqui dentro e o HTTP na Pluggy fica fora delas. Falha: soma a tentativa; ao atingir o limite o item
+     * deixa de ser tentado (fica pendente, sem sincronizar) e o log avisa.
+     */
+    public void retryPendingDisconnect(UUID itemId, int maxAttempts) {
+        String pluggyItemId = transactionTemplate.execute(status -> itemRepository.findById(itemId)
+                .filter(i -> i.getDisconnectedAt() == null && i.getDisconnectPendingAt() != null)
+                .map(Item::getPluggyItemId).orElse(null));
+        if (pluggyItemId == null) {
+            return;
+        }
+        try {
+            deleteInPluggy(pluggyItemId);
+        } catch (RuntimeException e) {
+            int attempts = transactionTemplate.execute(status -> itemRepository.findById(itemId)
+                    .map(this::registerFailedAttempt).orElse(0));
+            if (attempts >= maxAttempts) {
+                log.error("Pluggy: desconexao do item {} esgotou {} tentativas ({})", itemId, attempts,
+                        e.getClass().getSimpleName());
+            } else {
+                log.warn("Pluggy: nova tentativa de desconexao do item {} falhou, tentativa {} ({})", itemId, attempts,
+                        e.getClass().getSimpleName());
+            }
+            return;
+        }
+        completeLocalDisconnect(() -> itemRepository.findById(itemId));
+        log.info("Pluggy: desconexao pendente do item {} concluida", itemId);
+    }
+
+    private void deleteInPluggy(String pluggyItemId) {
+        try {
+            PluggyCalls.execute(pluggyClient.service().deleteItem(pluggyItemId),
                     "deleteItem", "Item nao encontrado na Pluggy");
         } catch (NotFoundException alreadyGone) {
             log.info("Pluggy: item ja inexistente na Pluggy, concluindo desconexao local");
         }
+    }
+
+    private int registerFailedAttempt(Item item) {
+        if (item.getDisconnectPendingAt() == null) {
+            item.setDisconnectPendingAt(Instant.now(clock));
+        }
+        item.setDisconnectAttempts(item.getDisconnectAttempts() + 1);
+        itemRepository.save(item);
+        return item.getDisconnectAttempts();
+    }
+
+    private void completeLocalDisconnect(java.util.function.Supplier<java.util.Optional<Item>> loader) {
         transactionTemplate.executeWithoutResult(status -> {
-            Item current = itemRepository.findByIdAndUserId(itemId, userId)
-                    .orElseThrow(() -> new NotFoundException("Item nao encontrado"));
+            Item current = loader.get().orElseThrow(() -> new NotFoundException("Item nao encontrado"));
             current.setDisconnectedAt(Instant.now(clock));
+            current.setDisconnectPendingAt(null);
             itemRepository.save(current);
             List<AccountEntity> accounts = accountRepository.findByItem(current);
             accounts.forEach(a -> a.setActive(false));

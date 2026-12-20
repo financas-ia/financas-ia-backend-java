@@ -11,8 +11,8 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Pedido de exclusao de conta: desconecta na Pluggy todos os itens ativos do usuario. Falha de um item e registrada
- * (so o id interno, sem PII) e nao impede os outros; o historico fica ate a purga.
+ * Pedido de exclusao de conta: desconecta na Pluggy todos os itens ativos do usuario. Falha na Pluggy deixa o item
+ * com desconexao pendente (o job tenta de novo); falha de um item nao impede os outros. So o id interno e logado.
  */
 @Component
 public class PluggyUserDeletionListener implements UserDeletionListener {
@@ -33,7 +33,7 @@ public class PluggyUserDeletionListener implements UserDeletionListener {
             List<UUID> itemIds = itemRepository.findActiveIdsByUserId(userId);
             for (UUID itemId : itemIds) {
                 try {
-                    itemService.disconnect(itemId, userId);
+                    itemService.disconnectOrMarkPending(itemId, userId);
                 } catch (RuntimeException e) {
                     log.warn("Falha ao desconectar item {} na exclusao de conta: {}", itemId, e.getClass().getSimpleName());
                 }

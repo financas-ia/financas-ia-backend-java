@@ -119,6 +119,68 @@ class PluggyItemServiceTest {
     }
 
     @Test
+    void disconnectOrMarkPending_falhaNaPluggy_marcaPendenteEContaTentativa() throws Exception {
+        deleteReturns(Response.error(500, ResponseBody.create("", MediaType.parse("application/json"))));
+
+        service.disconnectOrMarkPending(itemId, userId);
+
+        assertNull(item.getDisconnectedAt());
+        assertEquals(NOW, item.getDisconnectPendingAt());
+        assertEquals(1, item.getDisconnectAttempts());
+        verify(itemRepository).save(item);
+    }
+
+    @Test
+    void disconnectOrMarkPending_sucesso_desconectaSemPendencia() throws Exception {
+        deleteReturns(Response.success(mock(DeleteItemResponse.class)));
+        when(accountRepository.findByItem(item)).thenReturn(List.of());
+
+        service.disconnectOrMarkPending(itemId, userId);
+
+        assertEquals(NOW, item.getDisconnectedAt());
+        assertNull(item.getDisconnectPendingAt());
+    }
+
+    @Test
+    void retryPendingDisconnect_sucesso_concluiELimpaPendencia() throws Exception {
+        item.setDisconnectPendingAt(NOW.minusSeconds(900));
+        item.setDisconnectAttempts(1);
+        when(itemRepository.findById(itemId)).thenReturn(Optional.of(item));
+        deleteReturns(Response.success(mock(DeleteItemResponse.class)));
+        AccountEntity account = new AccountEntity();
+        when(accountRepository.findByItem(item)).thenReturn(List.of(account));
+
+        service.retryPendingDisconnect(itemId, 5);
+
+        assertEquals(NOW, item.getDisconnectedAt());
+        assertNull(item.getDisconnectPendingAt());
+        assertFalse(account.isActive());
+    }
+
+    @Test
+    void retryPendingDisconnect_falha_somaTentativaEMantemPendente() throws Exception {
+        item.setDisconnectPendingAt(NOW.minusSeconds(900));
+        item.setDisconnectAttempts(1);
+        when(itemRepository.findById(itemId)).thenReturn(Optional.of(item));
+        deleteReturns(Response.error(500, ResponseBody.create("", MediaType.parse("application/json"))));
+
+        service.retryPendingDisconnect(itemId, 5);
+
+        assertNull(item.getDisconnectedAt());
+        assertEquals(2, item.getDisconnectAttempts());
+        assertNotNull(item.getDisconnectPendingAt());
+    }
+
+    @Test
+    void retryPendingDisconnect_itemNaoPendente_naoChamaPluggy() {
+        when(itemRepository.findById(itemId)).thenReturn(Optional.of(item));
+
+        service.retryPendingDisconnect(itemId, 5);
+
+        verifyNoInteractions(api);
+    }
+
+    @Test
     void sync_dentroDoIntervalo_lanca429ComRetryAfter() {
         item.setLastSyncedAt(NOW.minusSeconds(60));
 

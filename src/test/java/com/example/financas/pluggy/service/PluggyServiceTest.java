@@ -3,15 +3,15 @@ package com.example.financas.pluggy.service;
 import ai.pluggy.client.response.Account;
 import ai.pluggy.client.response.ItemResponse;
 import ai.pluggy.client.response.Transaction;
-import ai.pluggy.client.response.WebhookEventPayload;
 import com.example.financas.shared.exception.ExternalServiceException;
 import com.example.financas.shared.exception.ForbiddenException;
 import org.mockito.InOrder;
-import ai.pluggy.client.response.WebhookEventType;
 import com.example.financas.shared.exception.NotFoundException;
 import com.example.financas.pluggy.domain.dto.SaveItemDTO;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.domain.entity.Item;
+import com.example.financas.pluggy.domain.entity.ItemStatus;
+import com.example.financas.pluggy.domain.entity.PluggyWebhookEvent;
 import com.example.financas.pluggy.repository.AccountRepository;
 import com.example.financas.pluggy.repository.ItemRepository;
 import com.example.financas.user.domain.entity.User;
@@ -72,13 +72,6 @@ class PluggyServiceTest {
         return acc;
     }
 
-    private static WebhookEventPayload payload(WebhookEventType type) {
-        WebhookEventPayload payload = new WebhookEventPayload();
-        payload.setItemId("item-123");
-        payload.setEvent(type);
-        return payload;
-    }
-
     @Test
     @DisplayName("update - Deve buscar o item em contexto de sistema e persistir como o dono")
     void update_ItemUpdated_LooksUpAsSystemAndProcessesAsOwner() {
@@ -96,7 +89,7 @@ class PluggyServiceTest {
             return List.of();
         });
 
-        pluggyService.update(payload(WebhookEventType.ITEM_UPDATED));
+        pluggyService.process(PluggyWebhookEvent.ITEM_UPDATED, "item-123");
 
         assertEquals(4, seen.size());
         assertTrue(seen.get(0).system());
@@ -114,7 +107,7 @@ class PluggyServiceTest {
         item.setDisconnectedAt(java.time.Instant.now());
         when(itemRepository.findByPluggyItemId("item-123")).thenReturn(Optional.of(item));
 
-        pluggyService.update(payload(WebhookEventType.ITEM_UPDATED));
+        pluggyService.process(PluggyWebhookEvent.ITEM_UPDATED, "item-123");
 
         verifyNoInteractions(webhookService);
     }
@@ -127,7 +120,7 @@ class PluggyServiceTest {
         Account acc = account("acc-1");
         when(webhookService.fetchAccounts("item-123")).thenReturn(List.of(acc));
 
-        pluggyService.update(payload(WebhookEventType.ITEM_UPDATED));
+        pluggyService.process(PluggyWebhookEvent.ITEM_UPDATED, "item-123");
 
         InOrder order = inOrder(webhookService, transactionManager);
         order.verify(webhookService).fetchAccounts("item-123");
@@ -145,7 +138,7 @@ class PluggyServiceTest {
         when(itemRepository.findByPluggyItemId("item-123")).thenReturn(Optional.of(item));
         when(webhookService.fetchAccounts("item-123")).thenThrow(new ExternalServiceException("fora"));
 
-        assertThrows(ExternalServiceException.class, () -> pluggyService.update(payload(WebhookEventType.ITEM_UPDATED)));
+        assertThrows(ExternalServiceException.class, () -> pluggyService.process(PluggyWebhookEvent.ITEM_UPDATED, "item-123"));
 
         verify(transactionManager, never()).getTransaction(any());
         verify(webhookService, never()).saveAccounts(any(), any());
@@ -156,27 +149,24 @@ class PluggyServiceTest {
     @DisplayName("update - Falha na persistencia faz rollback e nao marca o item como UPDATED")
     void update_persistFails_rollsBack() {
         Item item = itemOf(UUID.randomUUID());
-        item.setStatus("OUTDATED");
+        item.setStatus(ItemStatus.OUTDATED);
         when(itemRepository.findByPluggyItemId("item-123")).thenReturn(Optional.of(item));
         when(webhookService.fetchAccounts("item-123")).thenReturn(List.of());
         doThrow(new IllegalStateException("db")).when(webhookService).saveTransactions(any(), anyList());
 
-        assertThrows(IllegalStateException.class, () -> pluggyService.update(payload(WebhookEventType.ITEM_UPDATED)));
+        assertThrows(IllegalStateException.class, () -> pluggyService.process(PluggyWebhookEvent.ITEM_UPDATED, "item-123"));
 
         verify(transactionManager).rollback(any());
         verify(itemRepository, never()).save(any());
-        assertEquals("OUTDATED", item.getStatus());
+        assertEquals(ItemStatus.OUTDATED, item.getStatus());
     }
 
     @Test
     @DisplayName("update - Item inexistente no passo 1 lanca NotFoundException sem chamar o WebhookService")
     void update_ItemMissingInLookup_ThrowsNotFoundAndNeverCallsWebhookService() {
-        WebhookEventPayload payload = new WebhookEventPayload();
-        payload.setItemId("item-x");
-        payload.setEvent(WebhookEventType.ITEM_UPDATED);
         when(itemRepository.findByPluggyItemId("item-x")).thenReturn(Optional.empty());
 
-        assertThrows(NotFoundException.class, () -> pluggyService.update(payload));
+        assertThrows(NotFoundException.class, () -> pluggyService.process(PluggyWebhookEvent.ITEM_UPDATED, "item-x"));
 
         verifyNoInteractions(webhookService);
         verify(itemRepository, never()).save(any());
@@ -187,9 +177,6 @@ class PluggyServiceTest {
     void update_ItemError_SavesErrorStatusAsOwner() {
         UUID ownerId = UUID.randomUUID();
         Item item = itemOf(ownerId);
-        WebhookEventPayload payload = new WebhookEventPayload();
-        payload.setItemId("item-123");
-        payload.setEvent(WebhookEventType.ITEM_ERROR);
         when(itemRepository.findByPluggyItemId("item-123")).thenReturn(Optional.of(item));
         AtomicReference<DbContext.Resolved> seen = new AtomicReference<>();
         when(itemRepository.save(item)).thenAnswer(inv -> {
@@ -197,9 +184,9 @@ class PluggyServiceTest {
             return item;
         });
 
-        pluggyService.update(payload);
+        pluggyService.process(PluggyWebhookEvent.ITEM_ERROR, "item-123");
 
-        assertEquals("ERROR", item.getStatus());
+        assertEquals(ItemStatus.ERROR, item.getStatus());
         assertEquals(ownerId, seen.get().userId());
         assertFalse(seen.get().system());
         verifyNoInteractions(webhookService);
@@ -337,9 +324,9 @@ class PluggyServiceTest {
         Item item = itemOf(UUID.randomUUID());
         when(itemRepository.findByPluggyItemId("item-123")).thenReturn(Optional.of(item));
 
-        pluggyService.update(payload(WebhookEventType.ITEM_UPDATED));
+        pluggyService.process(PluggyWebhookEvent.ITEM_UPDATED, "item-123");
 
-        assertEquals("UPDATED", item.getStatus());
+        assertEquals(ItemStatus.UPDATED, item.getStatus());
         verify(webhookService).saveAccounts(anyList(), eq(item));
         verify(itemRepository, times(1)).save(item);
     }
@@ -347,17 +334,14 @@ class PluggyServiceTest {
     @Test
     @DisplayName("update - Deve apenas alterar status para ERROR quando o evento for item/error")
     void update_ItemError_Success() {
-        WebhookEventPayload payload = new WebhookEventPayload();
-        payload.setItemId("item-123");
-        payload.setEvent(WebhookEventType.ITEM_ERROR);
 
         Item item = itemOf(UUID.randomUUID());
 
         when(itemRepository.findByPluggyItemId("item-123")).thenReturn(Optional.of(item));
 
-        pluggyService.update(payload);
+        pluggyService.process(PluggyWebhookEvent.ITEM_ERROR, "item-123");
 
-        assertEquals("ERROR", item.getStatus());
+        assertEquals(ItemStatus.ERROR, item.getStatus());
         verifyNoInteractions(webhookService);
         verify(itemRepository, times(1)).save(item);
     }
@@ -365,13 +349,62 @@ class PluggyServiceTest {
     @Test
     @DisplayName("update - Deve lancar NotFoundException se o Item nao existir no banco local")
     void update_ItemNotFound_ThrowsException() {
-        WebhookEventPayload payload = new WebhookEventPayload();
-        payload.setItemId("item-inexistente");
-
         when(itemRepository.findByPluggyItemId("item-inexistente")).thenReturn(Optional.empty());
 
-        assertThrows(NotFoundException.class, () -> pluggyService.update(payload));
+        assertThrows(NotFoundException.class, () -> pluggyService.process(PluggyWebhookEvent.ITEM_UPDATED, "item-inexistente"));
         verify(itemRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("process - item/deleted desconecta localmente, inativa contas e nao chama a Pluggy")
+    void process_itemDeleted_marcaDesconectado() {
+        Item item = itemOf(UUID.randomUUID());
+        item.setDisconnectPendingAt(java.time.Instant.EPOCH);
+        AccountEntity account = new AccountEntity();
+        when(itemRepository.findByPluggyItemId("item-123")).thenReturn(Optional.of(item));
+        when(accountRepository.findByItem(item)).thenReturn(List.of(account));
+        when(clock.instant()).thenReturn(java.time.Instant.parse("2026-12-20T12:00:00Z"));
+
+        pluggyService.process(PluggyWebhookEvent.ITEM_DELETED, "item-123");
+
+        assertNotNull(item.getDisconnectedAt());
+        assertNull(item.getDisconnectPendingAt());
+        assertFalse(account.isActive());
+        verifyNoInteractions(webhookService);
+    }
+
+    @Test
+    @DisplayName("process - item com desconexao pendente nao e sincronizado")
+    void process_itemPendente_naoSincroniza() {
+        Item item = itemOf(UUID.randomUUID());
+        item.setDisconnectPendingAt(java.time.Instant.EPOCH);
+        when(itemRepository.findByPluggyItemId("item-123")).thenReturn(Optional.of(item));
+
+        pluggyService.process(PluggyWebhookEvent.TRANSACTIONS_CREATED, "item-123");
+
+        verifyNoInteractions(webhookService);
+    }
+
+    @Test
+    @DisplayName("process - transactions/created sincroniza o item")
+    void process_transactionsCreated_sincroniza() {
+        Item item = itemOf(UUID.randomUUID());
+        when(itemRepository.findByPluggyItemId("item-123")).thenReturn(Optional.of(item));
+
+        pluggyService.process(PluggyWebhookEvent.TRANSACTIONS_CREATED, "item-123");
+
+        verify(webhookService).fetchAccounts("item-123");
+    }
+
+    @Test
+    @DisplayName("process - item/waiting_user_input grava o status do enum")
+    void process_waitingUserInput_gravaStatus() {
+        Item item = itemOf(UUID.randomUUID());
+        when(itemRepository.findByPluggyItemId("item-123")).thenReturn(Optional.of(item));
+
+        pluggyService.process(PluggyWebhookEvent.ITEM_WAITING_USER_INPUT, "item-123");
+
+        assertEquals(ItemStatus.WAITING_USER_INPUT, item.getStatus());
     }
 
 }

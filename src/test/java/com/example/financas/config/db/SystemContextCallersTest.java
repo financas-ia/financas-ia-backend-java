@@ -43,7 +43,10 @@ class SystemContextCallersTest {
             "AccountSecurityService",  // auth:email-unique (troca de e-mail autenticada)
             // trilha de conta (#67): exclusao com carencia
             "AccountDeletionService",   // account:deletion-request
-            "AccountAnonymizationJob"   // job:account-anonymization
+            "AccountAnonymizationJob",  // job:account-anonymization
+            // fase 2, P2: webhook robusto e nova tentativa de desconexao
+            "PluggyWebhookService",     // pluggy:webhook-receive
+            "PluggyDisconnectRetryJob"  // job:pluggy-disconnect-retry
     );
 
     /** Classes de J-a que precisam usar o contexto (garante que a adocao nao foi desfeita sem querer). */

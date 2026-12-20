@@ -3,14 +3,14 @@ package com.example.financas.pluggy.service;
 import ai.pluggy.client.response.Account;
 import ai.pluggy.client.response.ItemResponse;
 import ai.pluggy.client.response.Transaction;
-import ai.pluggy.client.response.WebhookEventPayload;
-import ai.pluggy.client.response.WebhookEventType;
 import com.example.financas.config.db.SystemContext;
 import com.example.financas.config.db.UserContext;
 import com.example.financas.shared.exception.NotFoundException;
 import com.example.financas.pluggy.domain.dto.SaveItemDTO;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.domain.entity.Item;
+import com.example.financas.pluggy.domain.entity.ItemStatus;
+import com.example.financas.pluggy.domain.entity.PluggyWebhookEvent;
 import com.example.financas.pluggy.repository.AccountRepository;
 import com.example.financas.pluggy.repository.ItemRepository;
 import com.example.financas.user.domain.entity.User;
@@ -100,34 +100,66 @@ public class PluggyService {
     }
 
     /**
-     * Webhook publico (sem usuario logado), em dois passos (ADR-010): o passo 1 descobre o dono do item em contexto
-     * de sistema (so o SELECT); o passo 2 processa tudo como esse usuario, de modo que o RLS barre qualquer
-     * escrita em dados de outro usuario. As transacoes abrem dentro dos blocos.
+     * Processa um evento de webhook ja registrado (idempotencia em {@link PluggyWebhookService}), em dois passos
+     * (ADR-010): o passo 1 descobre o dono do item em contexto de sistema (so o SELECT); o passo 2 processa tudo como
+     * esse usuario, de modo que o RLS barre qualquer escrita em dados de outro usuario. As transacoes abrem dentro
+     * dos blocos. Item desconectado ou com desconexao pendente nao e mais sincronizado (so {@code ITEM_DELETED}
+     * conclui a desconexao local).
      */
-    public void update(WebhookEventPayload payload) {
-        String pluggyItemId = payload.getItemId();
-
-        record Owner(UUID id, boolean disconnected) {
+    public void process(PluggyWebhookEvent event, String pluggyItemId) {
+        record Owner(UUID id, boolean disconnected, boolean pending) {
         }
         Owner owner = SystemContext.run("pluggy:webhook-lookup",
                 () -> itemRepository.findByPluggyItemId(pluggyItemId)
-                        .map(i -> new Owner(i.getUser().getId(), i.getDisconnectedAt() != null)))
+                        .map(i -> new Owner(i.getUser().getId(), i.getDisconnectedAt() != null,
+                                i.getDisconnectPendingAt() != null)))
                 .orElseThrow(() -> new NotFoundException("Not Found Item"));
-        if (owner.disconnected()) {
-            return; // item desconectado pelo usuario nao e mais sincronizado
+        if (owner.disconnected() || (owner.pending() && event != PluggyWebhookEvent.ITEM_DELETED)) {
+            return;
         }
-        UUID ownerId = owner.id();
 
-        UserContext.runAs(ownerId, () -> {
-            if (WebhookEventType.ITEM_UPDATED.equals(payload.getEvent())) {
-                syncItem(pluggyItemId);
-            } else if (WebhookEventType.ITEM_ERROR.equals(payload.getEvent())) {
-                transactionTemplate.executeWithoutResult(status -> {
-                    Item item = findItem(pluggyItemId);
-                    item.setStatus("ERROR");
-                    itemRepository.save(item);
-                });
+        UserContext.runAs(owner.id(), () -> {
+            switch (event) {
+                case ITEM_UPDATED, TRANSACTIONS_CREATED, TRANSACTIONS_UPDATED -> syncItem(pluggyItemId);
+                case ITEM_ERROR -> updateStatus(pluggyItemId, ItemStatus.ERROR);
+                case ITEM_CREATED, ITEM_LOGIN_SUCCEEDED -> updateStatus(pluggyItemId, ItemStatus.UPDATING);
+                case ITEM_WAITING_USER_INPUT -> updateStatus(pluggyItemId, ItemStatus.WAITING_USER_INPUT);
+                case ITEM_DELETED -> markDeletedByPluggy(pluggyItemId);
+                case TRANSACTIONS_DELETED -> {
+                    // A Pluggy so informa os ids removidos; o historico local e mantido (a sincronizacao nao apaga).
+                }
             }
+        });
+    }
+
+    /** Marca o item como ERRO depois de uma falha no processamento assincrono (melhor esforco, como o dono). */
+    public void markItemError(String pluggyItemId) {
+        UUID ownerId = SystemContext.run("pluggy:webhook-lookup",
+                () -> itemRepository.findByPluggyItemId(pluggyItemId).map(i -> i.getUser().getId()).orElse(null));
+        if (ownerId == null) {
+            return;
+        }
+        UserContext.runAs(ownerId, () -> updateStatus(pluggyItemId, ItemStatus.ERROR));
+    }
+
+    private void updateStatus(String pluggyItemId, ItemStatus status) {
+        transactionTemplate.executeWithoutResult(s -> {
+            Item item = findItem(pluggyItemId);
+            item.setStatus(status);
+            itemRepository.save(item);
+        });
+    }
+
+    /** Pluggy removeu o item: desconecta localmente (contas inativas, historico mantido), sem chamar a Pluggy. */
+    private void markDeletedByPluggy(String pluggyItemId) {
+        transactionTemplate.executeWithoutResult(s -> {
+            Item item = findItem(pluggyItemId);
+            item.setDisconnectedAt(Instant.now(clock));
+            item.setDisconnectPendingAt(null);
+            itemRepository.save(item);
+            List<AccountEntity> accounts = accountRepository.findByItem(item);
+            accounts.forEach(a -> a.setActive(false));
+            accountRepository.saveAll(accounts);
         });
     }
 
@@ -142,7 +174,7 @@ public class PluggyService {
             Item item = findItem(pluggyItemId);
             List<AccountEntity> saved = webhookService.saveAccounts(accounts, item);
             webhookService.saveTransactions(transactions, saved);
-            item.setStatus("UPDATED");
+            item.setStatus(ItemStatus.UPDATED);
             item.setLastSyncedAt(Instant.now(clock));
             itemRepository.save(item);
         });
