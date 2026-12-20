@@ -29,7 +29,9 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 class ChatServiceTest {
@@ -39,6 +41,7 @@ class ChatServiceTest {
     private ChatClient.CallResponseSpec callSpec;
     private AiRateLimiter rateLimiter;
     private FinancialContextBuilder contextBuilder;
+    private ChatMemory chatMemory;
     private ChatService service;
     private User user;
 
@@ -52,10 +55,11 @@ class ChatServiceTest {
         when(requestSpec.call()).thenReturn(callSpec);
         rateLimiter = mock(AiRateLimiter.class);
         contextBuilder = mock(FinancialContextBuilder.class);
+        chatMemory = mock(ChatMemory.class);
         AiProperties props = new AiProperties(Duration.ofSeconds(2),
                 new AiProperties.Chat(1000, 800, new AiProperties.RateLimit(30, Duration.ofHours(1))), null, null);
         service = new ChatService(chatClient, props, rateLimiter, new AiCallExecutor(props), contextBuilder,
-                new ChatPromptFactory());
+                new ChatPromptFactory(), chatMemory);
         user = new User();
         user.setId(UUID.randomUUID());
         user.setEmail("maria@example.com");
@@ -172,5 +176,21 @@ class ChatServiceTest {
         stubReply("  ");
 
         assertThrows(ServiceUnavailableException.class, () -> service.chat("oi", user));
+    }
+
+    @Test
+    void clearHistory_withUser_clearsOnlyOwnConversation() {
+        service.clearHistory(user);
+
+        verify(chatMemory).clear("user:" + user.getId());
+        verifyNoMoreInteractions(chatMemory);
+    }
+
+    @Test
+    void clearHistory_calledTwice_doesNotFail() {
+        service.clearHistory(user);
+        service.clearHistory(user);
+
+        verify(chatMemory, times(2)).clear(ChatService.conversationId(user));
     }
 }

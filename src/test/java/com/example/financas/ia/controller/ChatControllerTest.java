@@ -27,6 +27,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -122,5 +123,18 @@ class ChatControllerTest {
         send("{\"message\":\"oi\"}")
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.message").value("Assistente indisponível no momento"));
+    }
+
+    @Test
+    void clearHistory_authenticatedUser_returns204AndClearsOwnHistory() throws Exception {
+        mockMvc.perform(delete("/ia/chat")).andExpect(status().isNoContent());
+
+        verify(chatService).clearHistory(user);
+    }
+
+    @Test
+    void clearHistory_withoutHistory_returns204() throws Exception {
+        mockMvc.perform(delete("/ia/chat")).andExpect(status().isNoContent());
+        mockMvc.perform(delete("/ia/chat")).andExpect(status().isNoContent());
     }
 }

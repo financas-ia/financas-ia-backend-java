@@ -10,6 +10,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -40,5 +41,15 @@ public class ChatController {
     public ResponseEntity<ChatResponseDTO> chat(@RequestBody @Valid ChatRequestDTO request,
                                                 @AuthenticationPrincipal User user) {
         return ResponseEntity.ok(new ChatResponseDTO(this.chatService.chat(request.message(), user)));
+    }
+
+    @DeleteMapping("/chat")
+    @Operation(summary = "Apaga o histórico do chat",
+            description = "Apaga a memória de conversa do usuário autenticado. Idempotente: sem histórico, também responde 204")
+    @ApiResponse(responseCode = "204", description = "Histórico apagado")
+    @ApiResponse(responseCode = "401", description = "Usuário não autenticado")
+    public ResponseEntity<Void> clearHistory(@AuthenticationPrincipal User user) {
+        this.chatService.clearHistory(user);
+        return ResponseEntity.noContent().build();
     }
 }

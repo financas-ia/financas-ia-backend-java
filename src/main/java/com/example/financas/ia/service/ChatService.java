@@ -34,23 +34,35 @@ public class ChatService {
     private final AiCallExecutor callExecutor;
     private final FinancialContextBuilder contextBuilder;
     private final ChatPromptFactory promptFactory;
+    private final ChatMemory chatMemory;
 
     public ChatService(ChatClient chatClient,
                        AiProperties properties,
                        AiRateLimiter rateLimiter,
                        AiCallExecutor callExecutor,
                        FinancialContextBuilder contextBuilder,
-                       ChatPromptFactory promptFactory) {
+                       ChatPromptFactory promptFactory,
+                       ChatMemory chatMemory) {
         this.chatClient = chatClient;
         this.properties = properties;
         this.rateLimiter = rateLimiter;
         this.callExecutor = callExecutor;
         this.contextBuilder = contextBuilder;
         this.promptFactory = promptFactory;
+        this.chatMemory = chatMemory;
     }
 
     public static String conversationId(User user) {
-        return "user:" + user.getId();
+        return conversationId(user.getId());
+    }
+
+    public static String conversationId(java.util.UUID userId) {
+        return "user:" + userId;
+    }
+
+    /** Apaga a memoria do chat do proprio usuario; idempotente (sem historico nao faz nada). */
+    public void clearHistory(User user) {
+        this.chatMemory.clear(conversationId(user));
     }
 
     public String chat(String message, User user) {
