@@ -265,6 +265,28 @@ class WebhookServiceTest {
     }
 
     @Test
+    @DisplayName("saveTransactions - Transacao antiga importada hoje usa o mes da propria data, nao o da importacao")
+    void saveTransactions_oldTransaction_usesTransactionMonthNotImportMonth() throws IOException {
+        WebhookService spy = spyWithV2(List.of(
+                pluggyTransaction("t1", -1.0, "2025-03-15T12:00:00.000Z", "Food", TransactionType.DEBIT)));
+
+        spy.saveTransactions("item-1", new Item(), List.of(accountWithPluggyId()));
+
+        assertEquals("03/2025", capturedSaveAll().get(0).getMonthYear());
+    }
+
+    @Test
+    @DisplayName("saveTransactions - Meia-noite em Sao Paulo (03:00Z) ja pertence ao mes seguinte")
+    void saveTransactions_midnightSaoPaulo_usesNextMonth() throws IOException {
+        WebhookService spy = spyWithV2(List.of(
+                pluggyTransaction("t1", -1.0, "2026-04-01T03:00:00.000Z", "Food", TransactionType.DEBIT)));
+
+        spy.saveTransactions("item-1", new Item(), List.of(accountWithPluggyId()));
+
+        assertEquals("04/2026", capturedSaveAll().get(0).getMonthYear());
+    }
+
+    @Test
     @DisplayName("saveTransactions - Deve deduplicar transacoes com o mesmo id no mesmo payload")
     void saveTransactions_duplicatedIdInPayload_savesOnce() throws IOException {
         WebhookService spy = spyWithV2(List.of(
