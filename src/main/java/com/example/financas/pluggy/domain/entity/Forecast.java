@@ -1,19 +1,22 @@
 package com.example.financas.pluggy.domain.entity;
 
+import com.example.financas.category.domain.entity.Category;
 import com.example.financas.config.interfaces.UuidV7;
+import com.example.financas.user.domain.entity.User;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
-import org.hibernate.annotations.UpdateTimestamp;
 import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
+/** Previsao de gasto do usuario no mes: total (category null) ou por categoria. */
 @Entity
 @Table(name = "forecast")
 @Getter
@@ -26,27 +29,31 @@ public class Forecast {
     @UuidV7
     private UUID id;
 
-    @Column(nullable = false)
-    private String type;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "user_id", nullable = false)
+    private User user;
 
-    @Column(name = "month_budget", nullable = false)
-    private BigDecimal monthBudget;
-
-    @Column(name = "media_average", nullable = false)
-    private BigDecimal mediaAverage;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "category_id")
+    private Category category;
 
     @Column(name = "month_year", nullable = false)
     private String monthYear;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "budget_id", nullable = false)
-    private Budget budget;
+    @Column(name = "predicted_amount", nullable = false, precision = 38, scale = 2)
+    private BigDecimal predictedAmount;
+
+    @Column(nullable = false, length = 40)
+    private String method;
+
+    @Column(name = "history_months", nullable = false)
+    private int historyMonths;
 
     @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
-    @UpdateTimestamp
-    @Column(name = "updated_at")
+    @LastModifiedDate
+    @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 }

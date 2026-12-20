@@ -42,7 +42,7 @@ class PluggyUserLifecycleTest {
 
         InOrder order = inOrder(tx, forecast, budget, account, item, category);
         order.verify(tx).deleteAllByUserId(user);
-        order.verify(forecast).deleteAllByUserId(user);
+        order.verify(forecast).deleteByUserId(user);
         order.verify(budget).deleteAllByUserId(user);
         order.verify(account).deleteAllByUserId(user);
         order.verify(item).deleteAllByUserId(user);

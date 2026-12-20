@@ -164,8 +164,8 @@ class RlsIsolationIT extends PostgresIT {
                     + "VALUES (?, ?, 'Compra', 5.00, now(), '2026-12', 'DEBIT', ?, ?)", tx, "pt-" + suffix, account, user);
             jdbc.update("INSERT INTO budget (id, month_budget, month_forecast, month_expenses, month_year, expected_returns, users_id, created_at) "
                     + "VALUES (?, 100.00, 0, 0, '2026-12', 0, ?, now())", budget, user);
-            jdbc.update("INSERT INTO forecast (id, type, month_budget, media_average, month_year, budget_id, created_at) "
-                    + "VALUES (?, 'T', 1.00, 1.00, '2026-12', ?, now())", forecast, budget);
+            jdbc.update("INSERT INTO forecast (id, user_id, month_year, predicted_amount, method, history_months, created_at, updated_at) "
+                    + "VALUES (?, ?, '12/2026', 1.00, 'WMA_SEASONAL', 6, now(), now())", forecast, user);
             jdbc.update("INSERT INTO tb_ia (id, insight, user_id, created_at, updated_at) VALUES (?, 'x', ?, now(), now())", ia, user);
             jdbc.update("INSERT INTO refresh_tokens (id, token_hash, family_id, expires_at, user_id, created_at, updated_at) "
                     + "VALUES (?, ?, ?, now() + interval '7 days', ?, now(), now())",
@@ -267,6 +267,29 @@ class RlsIsolationIT extends PostgresIT {
                 "INSERT INTO budget (id, month_forecast, month_expenses, month_year, expected_returns, users_id, created_at) "
                         + "VALUES (?, 0, 0, '2027-01', 0, ?, now())", UUID.randomUUID(), b.userId())))
                 .isInstanceOf(DataAccessException.class).rootCause().hasMessageContaining("row-level security");
+    }
+
+    @Test
+    void usuarioA_insertEmForecastEmNomeDeB_eRejeitado() {
+        assertThatThrownBy(() -> asUser(a, () -> jdbc.update(
+                "INSERT INTO forecast (id, user_id, month_year, predicted_amount, method, history_months, created_at, updated_at) "
+                        + "VALUES (?, ?, '01/2027', 1.00, 'WMA_SEASONAL', 6, now(), now())", UUID.randomUUID(), b.userId())))
+                .isInstanceOf(DataAccessException.class).rootCause().hasMessageContaining("row-level security");
+    }
+
+    @Test
+    void forecast_unicidadePorUsuarioMesETotalOuCategoria() {
+        String sql = "INSERT INTO forecast (id, user_id, category_id, month_year, predicted_amount, method, history_months, created_at, updated_at) "
+                + "VALUES (?, ?, ?, '02/2027', 1.00, 'WMA_SEASONAL', 6, now(), now())";
+        UUID outros = com.example.financas.category.domain.entity.Category.OTHERS_ID;
+        UUID alimentacao = UUID.fromString("a0000000-0000-7000-8000-000000000002");
+        asUser(a, () -> jdbc.update(sql, UUID.randomUUID(), a.userId(), null));
+        asUser(a, () -> jdbc.update(sql, UUID.randomUUID(), a.userId(), outros));
+        asUser(a, () -> jdbc.update(sql, UUID.randomUUID(), a.userId(), alimentacao));
+        assertThatThrownBy(() -> asUser(a, () -> jdbc.update(sql, UUID.randomUUID(), a.userId(), null)))
+                .isInstanceOf(DataAccessException.class).rootCause().hasMessageContaining("uk_forecast_user_month_total");
+        assertThatThrownBy(() -> asUser(a, () -> jdbc.update(sql, UUID.randomUUID(), a.userId(), outros)))
+                .isInstanceOf(DataAccessException.class).rootCause().hasMessageContaining("uk_forecast_user_month_category");
     }
 
     @Test
