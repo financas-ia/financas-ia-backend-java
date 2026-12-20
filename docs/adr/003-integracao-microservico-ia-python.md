@@ -1,7 +1,7 @@
 # ADR-003: Estratégia de integração do microsserviço de Inteligência de Dados (Python/FastAPI)
 
 ## Status
-Aceito
+Aceito, parcialmente substituído pela [ADR-007](007-forecast-e-autocategorizacao-no-java.md) nos itens RF-06 (autocategorização) e RF-07 (forecast): as decisões 2 e 3 deste ADR (microsserviço Python) deixam de valer. A decisão 1 (chatbot RF-09 no back-end Java via Spring AI) permanece vigente.
 
 ## Contexto
 O escopo original prevê um microsserviço dedicado em Python (FastAPI), responsável por três capacidades de IA: (1) autocategorização de transações via Scikit-Learn, (2) forecasting/projeção de gastos via Statsmodels, e (3) motor conversacional de chatbot via OpenAI API/LangChain ou modelo open-source via Hugging Face.
