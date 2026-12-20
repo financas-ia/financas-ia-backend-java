@@ -1,7 +1,7 @@
 # ADR-007: Forecast e autocategorização de transações implementados no back-end Java
 
 ## Status
-Proposto (quando aceito, substitui parcialmente a ADR-003 nos itens RF-06 e RF-07; o chatbot RF-09 continua conforme a ADR-003)
+Aceito em 20/12/2026. Substitui parcialmente a ADR-003 nos itens RF-06 e RF-07; o chatbot RF-09 continua conforme a ADR-003.
 
 ## Contexto
 A ADR-003 definiu que a autocategorização de transações (RF-06) e o forecasting de gastos (RF-07) seriam responsabilidade de um microsserviço Python (FastAPI) com Scikit-Learn e Statsmodels, consumido pelo back-end Java via HTTP. Em 16/12/2026, esse microsserviço continua inexistente: não há diretório, repositório ou código dele no projeto, e RF-06 e RF-07 permanecem não iniciados.
@@ -44,6 +44,6 @@ A autocategorização (RF-06) e o forecasting (RF-07) serão implementados no pr
 
 ## Relação com outras ADRs
 - **ADR-010:** as tabelas do forecast/budget estão sob RLS; os jobs que calculam previsões rodam em contexto de sistema e a leitura pelo usuário segue o RLS.
-- **ADR-003:** substituída parcialmente por esta ADR nos itens RF-06 e RF-07 (decisões 2 e 3 da ADR-003, relativas ao microsserviço Python). A decisão 1 (chatbot RF-09 no back-end Java via Spring AI) permanece válida. Quando esta ADR for aceita, o status da ADR-003 deve passar a: "Aceito, parcialmente substituído pela ADR-007 nos itens RF-06 (autocategorização) e RF-07 (forecast): as decisões 2 e 3 deste ADR (microsserviço Python) deixam de valer. A decisão 1 (chatbot RF-09 no back-end Java via Spring AI) permanece vigente."
+- **ADR-003:** substituída parcialmente por esta ADR nos itens RF-06 e RF-07 (decisões 2 e 3 da ADR-003, relativas ao microsserviço Python). A decisão 1 (chatbot RF-09 no back-end Java via Spring AI) permanece válida. Com a aceitação desta ADR, o status da ADR-003 passou a: "Aceito, parcialmente substituído pela ADR-007 nos itens RF-06 (autocategorização) e RF-07 (forecast): as decisões 2 e 3 deste ADR (microsserviço Python) deixam de valer. A decisão 1 (chatbot RF-09 no back-end Java via Spring AI) permanece vigente."
 - **ADR-006:** define as categorias nativas (padrão do sistema e customizadas por usuário) que restringem a saída da autocategorização e viabilizam o forecast por categoria.
 - **ADR-001:** a decisão reforça a adoção de Java/Spring Boot como back-end principal e a familiaridade da equipe com o ecossistema Spring.
