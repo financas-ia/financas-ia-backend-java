@@ -47,7 +47,6 @@ class PluggyTransactionMapperTest {
         assertEquals("desc t1", t.getDescription());
         assertEquals(0, new BigDecimal("-50.0").compareTo(t.getAmount()));
         assertEquals(OffsetDateTime.parse("2026-03-31T23:30:00.000-03:00"), t.getDate());
-        assertEquals("Food", t.getCategory());
         assertEquals(FOOD_ID, t.getCategoryId());
         assertEquals("DEBIT", t.getType());
         assertEquals("03/2026", t.getMonthYear());
@@ -61,8 +60,6 @@ class PluggyTransactionMapperTest {
         Transactions b = mapper.toEntity(tx("b", 1.0, "2026-03-10T10:00:00.000Z", "  ", null), new AccountEntity()).orElseThrow();
 
         assertEquals(com.example.financas.category.domain.entity.Category.OTHERS_ID, a.getCategoryId());
-        assertEquals("Others", a.getCategory());
-        assertEquals("Others", b.getCategory());
         assertNull(a.getType());
     }
 

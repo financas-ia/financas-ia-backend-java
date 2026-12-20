@@ -21,7 +21,6 @@ public class PluggyTransactionMapper {
     private static final Logger log = LoggerFactory.getLogger(PluggyTransactionMapper.class);
     private static final ZoneId SAO_PAULO = ZoneId.of("America/Sao_Paulo");
     private static final DateTimeFormatter MONTH_YEAR = DateTimeFormatter.ofPattern("MM/yyyy");
-    private static final String DEFAULT_CATEGORY = "Others";
 
     private final PluggyCategoryResolver categoryResolver;
 
@@ -42,7 +41,6 @@ public class PluggyTransactionMapper {
         entity.setDescription(dto.getDescription());
         entity.setAmount(BigDecimal.valueOf(dto.getAmount()));
         entity.setDate(date);
-        entity.setCategory(dto.getCategory() == null || dto.getCategory().isBlank() ? DEFAULT_CATEGORY : dto.getCategory());
         entity.setCategoryId(categoryResolver.resolve(dto.getCategory()).getId());
         entity.setType(dto.getType() != null ? dto.getType().getValue() : null);
         entity.setAccount(account);

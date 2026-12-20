@@ -48,7 +48,7 @@ public class TransactionSpec {
     public static Specification<Transactions> hasCategory(String category) {
         return ((root, query, builder) -> {
             if (category == null || category.isBlank()) return null;
-            return builder.equal(root.get("category"), category);
+            return builder.equal(builder.lower(root.get("categoryRef").get("name")), category.trim().toLowerCase());
         });
     }
 

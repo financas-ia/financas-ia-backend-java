@@ -180,8 +180,8 @@ class RlsHttpIT extends PostgresIT {
         asSystem(() -> {
             jdbc.update("INSERT INTO account (id, pluggy_account_id, type, subtype, number, balance, currency_code, name, item_id, created_at, updated_at) "
                     + "VALUES (?, ?, 'BANK', 'CHECKING', '1', 10.00, 'BRL', 'Conta', ?, now(), now())", account, "pa-" + account, item);
-            jdbc.update("INSERT INTO tb_transactions (id, pluggy_transactions_id, description, amount, date, month_year, category, type, account_id, user_id) "
-                    + "VALUES (?, ?, 'Compra', 5.00, now(), '2026-12', 'Mercado', 'DEBIT', ?, (SELECT i.users_id FROM tb_items i WHERE i.id = ?))",
+            jdbc.update("INSERT INTO tb_transactions (id, pluggy_transactions_id, description, amount, date, month_year, type, account_id, user_id) "
+                    + "VALUES (?, ?, 'Compra', 5.00, now(), '2026-12', 'DEBIT', ?, (SELECT i.users_id FROM tb_items i WHERE i.id = ?))",
                     tx, "pt-" + tx, account, item);
             return null;
         });

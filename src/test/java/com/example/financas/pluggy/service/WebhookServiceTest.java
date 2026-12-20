@@ -498,7 +498,7 @@ class WebhookServiceTest {
         assertEquals(2, saved.size());
         Transactions t = saved.get(1);
         assertEquals("new", t.getPluggyTransactionsId());
-        assertEquals("Others", t.getCategory());
+        assertEquals(com.example.financas.category.domain.entity.Category.OTHERS_ID, t.getCategoryId());
         assertEquals("CREDIT", t.getType());
         assertEquals("03/2026", t.getMonthYear());
         assertSame(account, t.getAccount());

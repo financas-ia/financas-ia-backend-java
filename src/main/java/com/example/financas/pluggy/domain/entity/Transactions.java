@@ -52,10 +52,6 @@ public class Transactions {
     @Column(nullable = false)
     private String monthYear;
 
-    /** Categoria em texto (legado, removida em migration posterior). Use {@link #categoryId}. */
-    @Column
-    private String category;
-
     @Column(nullable = false)
     private String type;
 

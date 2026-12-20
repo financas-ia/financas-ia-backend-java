@@ -38,12 +38,21 @@ class TransactionsServiceTest {
     @Mock
     private TransactionsRepository transactionsRepository;
 
+    @Mock
+    private com.example.financas.category.repository.CategoryRepository categoryRepository;
+
     @InjectMocks
     private TransactionsService transactionsService;
+
+    private static final UUID FOOD_ID = UUID.randomUUID();
 
     @BeforeEach
     void setUp() {
         MockitoAnnotations.openMocks(this);
+        com.example.financas.category.domain.entity.Category food = new com.example.financas.category.domain.entity.Category();
+        food.setId(FOOD_ID);
+        food.setName("Food");
+        org.mockito.Mockito.lenient().when(categoryRepository.findVisibleByLowerNames(any(), any())).thenReturn(List.of(food));
     }
 
     @Test
@@ -125,7 +134,7 @@ class TransactionsServiceTest {
     }
 
     private TransactionalCategoryAmountRequestDTO request(OffsetDateTime start, OffsetDateTime end) {
-        return new TransactionalCategoryAmountRequestDTO(List.of("Food"), start, end);
+        return new TransactionalCategoryAmountRequestDTO(List.of("Food"), null, start, end);
     }
 
     @Test
@@ -134,7 +143,7 @@ class TransactionsServiceTest {
         user.setId(UUID.randomUUID());
         OffsetDateTime start = OffsetDateTime.parse("2026-01-01T12:00:00Z");
         OffsetDateTime end = OffsetDateTime.parse("2026-03-31T12:00:00Z");
-        when(transactionsRepository.calculateAVGAndSUM(List.of("Food"), start, end, user.getId()))
+        when(transactionsRepository.calculateAVGAndSUM(java.util.Set.of(FOOD_ID), start, end, user.getId()))
                 .thenReturn(List.of(new TransactionalCategoryAmountDTO("Food", new BigDecimal("100.00"))));
 
         List<TransactionalCategoryAmountDTO> result = transactionsService.calculateAvgAndSUM(request(start, end), user);
@@ -142,6 +151,32 @@ class TransactionsServiceTest {
         assertEquals(1, result.size());
         assertEquals(new BigDecimal("33.33"), result.get(0).AVG());
         assertEquals(new BigDecimal("100.00"), result.get(0).SUM());
+    }
+
+    @Test
+    void calculateAvgAndSUM_categoryIdOfOtherUser_throwsNotFound() {
+        User user = new User();
+        user.setId(UUID.randomUUID());
+        UUID foreign = UUID.randomUUID();
+        com.example.financas.category.domain.entity.Category c = new com.example.financas.category.domain.entity.Category();
+        c.setId(foreign);
+        c.setOwnerId(UUID.randomUUID());
+        when(categoryRepository.findAllById(java.util.Set.of(foreign))).thenReturn(List.of(c));
+        TransactionalCategoryAmountRequestDTO dto = new TransactionalCategoryAmountRequestDTO(null, List.of(foreign),
+                OffsetDateTime.parse("2026-03-01T00:00:00Z"), OffsetDateTime.parse("2026-03-20T00:00:00Z"));
+
+        assertThrows(NotFoundException.class, () -> transactionsService.calculateAvgAndSUM(dto, user));
+        verify(transactionsRepository, never()).calculateAVGAndSUM(any(), any(), any(), any());
+    }
+
+    @Test
+    void calculateAvgAndSUM_noCategory_throwsBadRequest() {
+        User user = new User();
+        user.setId(UUID.randomUUID());
+        TransactionalCategoryAmountRequestDTO dto = new TransactionalCategoryAmountRequestDTO(null, null,
+                OffsetDateTime.parse("2026-03-01T00:00:00Z"), OffsetDateTime.parse("2026-03-20T00:00:00Z"));
+
+        assertThrows(BadRequestException.class, () -> transactionsService.calculateAvgAndSUM(dto, user));
     }
 
     @Test
@@ -192,7 +227,7 @@ class TransactionsServiceTest {
 
         transactionsService.calculateAvgAndSUM(request(start, end), admin);
 
-        verify(transactionsRepository).calculateAVGAndSUM(List.of("Food"), start, end, admin.getId());
+        verify(transactionsRepository).calculateAVGAndSUM(java.util.Set.of(FOOD_ID), start, end, admin.getId());
     }
 
     @Test
@@ -214,7 +249,7 @@ class TransactionsServiceTest {
     void findTransactionsLast3Months_nearMonthBoundaryInSaoPaulo_usesSaoPauloMonth() {
         // 2026-03-01T02:00Z ainda e 28/02 em Sao Paulo: mes atual = 02/2026, inicio = 01/11/2025 00:00 SP
         java.time.Clock clock = java.time.Clock.fixed(java.time.Instant.parse("2026-03-01T02:00:00Z"), java.time.ZoneOffset.UTC);
-        TransactionsService service = new TransactionsService(transactionsRepository, clock);
+        TransactionsService service = new TransactionsService(transactionsRepository, categoryRepository, clock);
         User user = new User();
         user.setId(UUID.randomUUID());
         when(transactionsRepository.find3MonthsAgo(any(), any())).thenReturn(List.of());

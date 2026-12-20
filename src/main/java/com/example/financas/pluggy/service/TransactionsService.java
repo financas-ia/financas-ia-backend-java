@@ -1,5 +1,7 @@
 package com.example.financas.pluggy.service;
 
+import com.example.financas.category.domain.entity.Category;
+import com.example.financas.category.repository.CategoryRepository;
 import com.example.financas.shared.exception.ForbiddenException;
 import com.example.financas.shared.exception.NotFoundException;
 import com.example.financas.shared.exception.dto.BadRequestException;
@@ -24,7 +26,9 @@ import java.time.OffsetDateTime;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 
@@ -34,10 +38,12 @@ public class TransactionsService {
     private static final ZoneId SAO_PAULO = ZoneId.of("America/Sao_Paulo");
 
     private final TransactionsRepository transactionsRepository;
+    private final CategoryRepository categoryRepository;
     private final Clock clock;
 
-    public TransactionsService (TransactionsRepository transactionsRepository, Clock clock) {
+    public TransactionsService (TransactionsRepository transactionsRepository, CategoryRepository categoryRepository, Clock clock) {
         this.transactionsRepository = transactionsRepository;
+        this.categoryRepository = categoryRepository;
         this.clock = clock;
     }
 
@@ -81,7 +87,12 @@ public class TransactionsService {
 
         long newRange = Math.max(1, range);
 
-        List<TransactionalCategoryAmountDTO>calculates = this.transactionsRepository.calculateAVGAndSUM(requestDTO.category(), requestDTO.startDate(), requestDTO.endDate(), userId);
+        Set<UUID> categoryIds = resolveCategoryIds(requestDTO, userId);
+        if (categoryIds.isEmpty()) {
+            return List.of();
+        }
+
+        List<TransactionalCategoryAmountDTO>calculates = this.transactionsRepository.calculateAVGAndSUM(categoryIds, requestDTO.startDate(), requestDTO.endDate(), userId);
         return calculates.stream().map(
                 a -> {
                     TransactionalCategoryAmountDTO response = new TransactionalCategoryAmountDTO(
@@ -92,6 +103,33 @@ public class TransactionsService {
                     return response;
                 }
         ).toList();
+    }
+
+    /** Ids pedidos (404 se inexistentes ou de outro usuario) mais os casados pelos nomes legados. */
+    private Set<UUID> resolveCategoryIds(TransactionalCategoryAmountRequestDTO requestDTO, UUID userId) {
+        Set<UUID> ids = new LinkedHashSet<>();
+        if (requestDTO.categoryId() != null && requestDTO.categoryId().stream().anyMatch(java.util.Objects::nonNull)) {
+            Set<UUID> requested = new LinkedHashSet<>(requestDTO.categoryId());
+            requested.remove(null);
+            List<Category> found = categoryRepository.findAllById(requested);
+            boolean allVisible = found.size() == requested.size()
+                    && found.stream().allMatch(c -> c.getOwnerId() == null || c.getOwnerId().equals(userId));
+            if (!allVisible) {
+                throw new NotFoundException("Categoria nao encontrada.");
+            }
+            ids.addAll(requested);
+        }
+        List<String> names = requestDTO.category() == null ? List.of() : requestDTO.category().stream()
+                .filter(n -> n != null && !n.isBlank())
+                .map(n -> n.trim().toLowerCase())
+                .toList();
+        if (!names.isEmpty()) {
+            categoryRepository.findVisibleByLowerNames(names, userId).forEach(c -> ids.add(c.getId()));
+        }
+        if (ids.isEmpty() && names.isEmpty()) {
+            throw new BadRequestException("Informe ao menos uma categoria (category ou categoryId).");
+        }
+        return ids;
     }
 
     @Transactional(readOnly = true)

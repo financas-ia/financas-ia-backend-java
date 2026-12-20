@@ -1,6 +1,8 @@
 # ADR-008: Adoção de Open Finance (Pluggy) como estratégia primária de ingestão de contas e transações
 
 ## Status
+> Complementado pelo [ADR-013](013-modelo-unificado-de-transacoes-e-categorias.md): `Category` nativa e lançamento manual passaram a existir no modelo unificado de transações; a coluna texto `category` foi removida (migration V16).
+
 Aceito (retroativo — a implementação já existe no back-end no momento do registro deste ADR, 16/12/2026)
 
 ## Contexto

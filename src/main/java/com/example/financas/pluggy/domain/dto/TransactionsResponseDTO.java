@@ -21,11 +21,8 @@ public record TransactionsResponseDTO(
         this(transaction.getId(), transaction.getPluggyTransactionsId(), transaction.getDescription(), transaction.getAmount(), transaction.getDate(), categoryName(transaction), transaction.getType(), transaction.getMonthYear());
     }
 
-    /** Contrato legado: nome da categoria como texto; lancamento manual (sem texto) usa o nome da Category. */
+    /** Contrato legado: nome da categoria como texto, vindo de Category. */
     private static String categoryName(Transactions transaction) {
-        if (transaction.getCategory() != null) {
-            return transaction.getCategory();
-        }
         return transaction.getCategoryRef() != null ? transaction.getCategoryRef().getName() : null;
     }
 }

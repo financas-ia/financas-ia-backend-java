@@ -41,7 +41,6 @@ class PluggyTransactionStoreTest {
         t.setPluggyTransactionsId(pluggyId);
         t.setDescription("d-" + amount);
         t.setAmount(new BigDecimal(amount));
-        t.setCategory(category);
         t.setCategoryId(categoryId);
         return t;
     }
@@ -59,7 +58,6 @@ class PluggyTransactionStoreTest {
         assertThat(result.inserted()).isEqualTo(1);
         assertThat(result.updated()).isEqualTo(1);
         assertThat(existing.getAmount()).isEqualByComparingTo("-2.00");
-        assertThat(existing.getCategory()).isEqualTo("New");
         assertThat(existing.getCategoryId()).isEqualTo(incomingUpdate.getCategoryId());
         ArgumentCaptor<List<Transactions>> saved = ArgumentCaptor.forClass(List.class);
         verify(repository).saveAll(saved.capture());
@@ -79,7 +77,6 @@ class PluggyTransactionStoreTest {
 
         assertThat(existing.getAmount()).isEqualByComparingTo("-9.00");
         assertThat(existing.getCategoryId()).isEqualTo(chosen);
-        assertThat(existing.getCategory()).isEqualTo("Old");
     }
 
     @Test

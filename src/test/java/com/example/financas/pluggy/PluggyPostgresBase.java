@@ -109,10 +109,18 @@ public abstract class PluggyPostgresBase extends PostgresIT {
 
     /** {@code isoDate} com offset, ex.: {@code 2026-03-01T00:00:00-03:00}. */
     protected void seedTransaction(UUID account, String amount, String category, String isoDate) {
-        owner().update("INSERT INTO tb_transactions (id, pluggy_transactions_id, description, amount, date, month_year, category, type, account_id, user_id) "
+        UUID categoryId = defaultCategoryId(category);
+        owner().update("INSERT INTO tb_transactions (id, pluggy_transactions_id, description, amount, date, month_year, category_id, type, account_id, user_id) "
                 + "VALUES (?, ?, 'desc', ?::numeric, ?::timestamptz, '03/2026', ?, 'DEBIT', ?, "
                 + "(SELECT i.users_id FROM account a JOIN tb_items i ON i.id = a.item_id WHERE a.id = ?))",
-                UUID.randomUUID(), "pt-" + UUID.randomUUID(), amount, isoDate, category, account, account);
+                UUID.randomUUID(), "pt-" + UUID.randomUUID(), amount, isoDate, categoryId, account, account);
+    }
+
+    /** Categoria padrao (owner nulo) com o nome dado; cria se nao existir e devolve o id. */
+    protected UUID defaultCategoryId(String name) {
+        owner().update("INSERT INTO category (id, owner_id, name, kind) VALUES (?, NULL, ?, 'BOTH') ON CONFLICT DO NOTHING",
+                UUID.randomUUID(), name);
+        return owner().queryForObject("SELECT id FROM category WHERE owner_id IS NULL AND lower(name) = lower(?)", UUID.class, name);
     }
 
     protected void seedBudget(UUID userId, String monthYear, String monthExpenses) {

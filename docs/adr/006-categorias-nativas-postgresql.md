@@ -1,6 +1,8 @@
 # ADR-006: Categorias nativas no PostgreSQL em substituição ao Prismic CMS
 
 ## Status
+> Complementado pelo [ADR-013](013-modelo-unificado-de-transacoes-e-categorias.md): `Category` nativa e lançamento manual passaram a existir no modelo unificado de transações; a coluna texto `category` foi removida (migration V16).
+
 Aceito
 
 ## Contexto
