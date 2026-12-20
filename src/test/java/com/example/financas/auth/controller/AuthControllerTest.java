@@ -6,7 +6,7 @@ import com.example.financas.auth.service.AuthService;
 import com.example.financas.auth.service.TwoFactorCodeService;
 import com.example.financas.shared.exception.TooManyRequestsException;
 import org.springframework.security.authentication.BadCredentialsException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
@@ -49,7 +49,6 @@ public class AuthControllerTest {
                 .setControllerAdvice(new com.example.financas.shared.exception.RestExceptionHandle())
                 .build();
         objectMapper = new ObjectMapper();
-        objectMapper.registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule());
     }
 
     @Test

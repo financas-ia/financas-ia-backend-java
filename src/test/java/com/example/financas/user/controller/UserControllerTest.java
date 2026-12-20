@@ -15,7 +15,7 @@ import com.example.financas.user.domain.dto.UserResponseDTO;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.service.SavePhotoService;
 import com.example.financas.user.service.UserService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InjectMocks;
@@ -57,7 +57,6 @@ public class UserControllerTest {
                 .build();
 
         objectMapper = new ObjectMapper();
-        objectMapper.registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule());
     }
 
     @Test

@@ -5,7 +5,7 @@ import com.example.financas.auth.service.RefreshTokenCleanupJob;
 import com.example.financas.config.db.SystemContext;
 import com.example.financas.shared.mail.MailService;
 import com.example.financas.support.PostgresIT;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
@@ -77,7 +77,7 @@ class RefreshTokenSessionsIT extends PostgresIT {
     @Autowired
     private RefreshTokenCleanupJob cleanupJob;
 
-    private final ObjectMapper json = new ObjectMapper().findAndRegisterModules();
+    private final ObjectMapper json = new ObjectMapper();
 
     record Person(UUID id, String email) {
     }
