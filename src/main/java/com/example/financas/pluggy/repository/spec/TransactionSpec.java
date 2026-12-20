@@ -12,7 +12,7 @@ public class TransactionSpec {
     public static Specification<Transactions> hasUserId(UUID userId) {
         return (root, query, builder) -> {
             if (userId == null) return null;
-            return builder.equal(root.get("account").get("item").get("user").get("id"), userId);
+            return builder.equal(root.get("user").get("id"), userId);
         };
     }
 
