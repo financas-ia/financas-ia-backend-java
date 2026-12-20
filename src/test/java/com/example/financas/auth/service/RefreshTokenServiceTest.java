@@ -222,6 +222,31 @@ class RefreshTokenServiceTest {
     }
 
     @Test
+    void revokeOthers_withCurrentToken_keepsItsFamily() {
+        UUID family = UUID.randomUUID();
+        RefreshToken current = new RefreshToken();
+        current.setFamilyId(family);
+        current.setExpiresAt(NOW.plusSeconds(60));
+        when(repository.findByTokenHashAndUser_Id(RefreshTokenService.hash("cur"), user.getId())).thenReturn(Optional.of(current));
+
+        service.revokeOthers(user, "cur");
+
+        verify(repository).revokeAllByUserExceptFamily(user.getId(), family, NOW);
+        verify(repository, never()).revokeAllByUser(any(), any());
+    }
+
+    @Test
+    void revokeOthers_withoutOrUnknownToken_revokesAll() {
+        when(repository.findByTokenHashAndUser_Id(any(), any())).thenReturn(Optional.empty());
+
+        service.revokeOthers(user, null);
+        service.revokeOthers(user, "unknown");
+
+        verify(repository, times(2)).revokeAllByUser(user.getId(), NOW);
+        verify(repository, never()).revokeAllByUserExceptFamily(any(), any(), any());
+    }
+
+    @Test
     void deleteStale_usesSevenDayAndThirtyDayCutoffs() {
         when(repository.deleteStale(NOW.minusSeconds(7 * 86400L), NOW.minusSeconds(30 * 86400L))).thenReturn(3);
 

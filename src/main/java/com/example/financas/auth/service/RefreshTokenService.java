@@ -91,6 +91,23 @@ public class RefreshTokenService {
         this.refreshTokenRepository.revokeAllByUser(user.getId(), Instant.now(clock));
     }
 
+    /**
+     * Revoga as outras sessoes do usuario, mantendo a familia do refresh token enviado (a sessao atual).
+     * Sem token, ou com token desconhecido/de outro usuario, revoga todas.
+     */
+    public void revokeOthers(User user, String currentRefreshToken) {
+        Instant now = Instant.now(clock);
+        if (currentRefreshToken != null && !currentRefreshToken.isBlank()) {
+            var current = this.refreshTokenRepository.findByTokenHashAndUser_Id(hash(currentRefreshToken), user.getId())
+                    .filter(t -> t.getRevokedAt() == null && t.getExpiresAt().isAfter(now));
+            if (current.isPresent()) {
+                this.refreshTokenRepository.revokeAllByUserExceptFamily(user.getId(), current.get().getFamilyId(), now);
+                return;
+            }
+        }
+        this.refreshTokenRepository.revokeAllByUser(user.getId(), now);
+    }
+
     /** Remove tokens expirados ha mais de 7 dias ou revogados ha mais de 30. Devolve a contagem. */
     public int deleteStale() {
         Instant now = Instant.now(clock);

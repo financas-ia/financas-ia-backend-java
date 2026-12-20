@@ -2,6 +2,7 @@ package com.example.financas.auth.controller;
 
 import com.example.financas.auth.domain.dto.*;
 import com.example.financas.auth.security.AuthAttemptService;
+import com.example.financas.auth.service.AccountSecurityService;
 import com.example.financas.auth.service.AuthService;
 import com.example.financas.auth.service.TwoFactorCodeService;
 import com.example.financas.shared.exception.TooManyRequestsException;
@@ -34,6 +35,9 @@ public class AuthControllerTest {
 
     @Mock
     private TwoFactorCodeService twoFactorCodeService;
+
+    @Mock
+    private AccountSecurityService accountSecurityService;
 
     @InjectMocks
     private AuthController authController;
@@ -319,5 +323,61 @@ public class AuthControllerTest {
                 .andExpect(status().isNoContent());
 
         verify(authService).logoutAll(any());
+    }
+
+    @Test
+    void changePassword_weakNewPassword_returns400WithoutCallingService() throws Exception {
+        mockMvc.perform(post("/auth/change-password").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"Senha1234\",\"newPassword\":\"fraca\"}"))
+                .andExpect(status().isBadRequest());
+        verify(accountSecurityService, never()).changePassword(any(), any());
+    }
+
+    @Test
+    void changePassword_valid_returns204() throws Exception {
+        mockMvc.perform(post("/auth/change-password").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"Senha1234\",\"newPassword\":\"Nova12345\"}"))
+                .andExpect(status().isNoContent());
+        verify(accountSecurityService).changePassword(any(), any());
+    }
+
+    @Test
+    void requestEnableTwoFactor_blankPassword_returns400() throws Exception {
+        mockMvc.perform(post("/auth/2fa/enable/request").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void confirmEnableTwoFactor_wrongCode_returns400() throws Exception {
+        org.mockito.Mockito.doThrow(new com.example.financas.shared.exception.dto.BadRequestException("Invalid or expired code"))
+                .when(accountSecurityService).confirmEnableTwoFactor(any(), eq("000000"));
+        mockMvc.perform(post("/auth/2fa/enable/confirm").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"000000\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void requestEmailChange_invalidEmail_returns400() throws Exception {
+        mockMvc.perform(post("/auth/change-email/request").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"Senha1234\",\"newEmail\":\"nao-e-email\"}"))
+                .andExpect(status().isBadRequest());
+        verify(accountSecurityService, never()).requestEmailChange(any(), any());
+    }
+
+    @Test
+    void requestEmailChange_emailWithSpacesAndUppercase_normalizesAndReturns204() throws Exception {
+        mockMvc.perform(post("/auth/change-email/request").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"Senha1234\",\"newEmail\":\"  NOVO@T.COM \"}"))
+                .andExpect(status().isNoContent());
+        verify(accountSecurityService).requestEmailChange(any(),
+                org.mockito.ArgumentMatchers.argThat(dto -> "novo@t.com".equals(dto.newEmail())));
+    }
+
+    @Test
+    void confirmEmailChange_valid_returns204() throws Exception {
+        mockMvc.perform(post("/auth/change-email/confirm").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"123456\"}"))
+                .andExpect(status().isNoContent());
     }
 }

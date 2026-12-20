@@ -41,7 +41,7 @@ class SchemaMigrationIT extends PostgresIT {
     private static final List<String> TABLES = List.of(
             "users", "refresh_tokens", "password_recovery", "two_factor_codes",
             "tb_items", "account", "tb_transactions", "budget", "forecast", "tb_ia", "auth_attempts",
-            "category", "pluggy_category_map");
+            "category", "pluggy_category_map", "email_change_requests");
 
     @Autowired
     private JdbcTemplate jdbc;

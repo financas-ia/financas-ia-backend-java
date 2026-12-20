@@ -70,6 +70,8 @@ class SecurityChainWebTest {
     private com.example.financas.auth.security.AuthAttemptService authAttemptService;
     @MockitoBean
     private com.example.financas.auth.service.TwoFactorCodeService twoFactorCodeService;
+    @MockitoBean
+    private com.example.financas.auth.service.AccountSecurityService accountSecurityService;
 
     private User user(String email, RoleUser role) {
         User u = new User();

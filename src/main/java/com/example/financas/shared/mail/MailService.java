@@ -33,6 +33,15 @@ public class MailService {
         mailSender.send(message);
     }
 
+    public void sendEmailChangeCode(String newEmail, String code) {
+        SimpleMailMessage message = new SimpleMailMessage();
+        applyFrom(message);
+        message.setTo(newEmail);
+        message.setSubject("Confirmação de novo e-mail - Finanças");
+        message.setText("Seu código para confirmar o novo e-mail é: " + code + "\n\nEle é válido por 10 minutos.");
+        mailSender.send(message);
+    }
+
     /**
      * Envia o link de redefinição. Sem FRONTEND_URL configurada não há link válido: não envia e loga ERROR
      * (o token nunca é logado).

@@ -39,7 +39,8 @@ class SystemContextCallersTest {
             "RefreshTokenCleanupJob", // job:refresh-token-cleanup
             // bloco J-b: webhook e jobs de budget
             "PluggyService",          // pluggy:webhook-lookup (passo 1; o passo 2 usa UserContext.runAs)
-            "BudgetService"           // job:budget-monthly, job:budget-daily
+            "BudgetService",          // job:budget-monthly, job:budget-daily
+            "AccountSecurityService"  // auth:email-unique (troca de e-mail autenticada)
     );
 
     /** Classes de J-a que precisam usar o contexto (garante que a adocao nao foi desfeita sem querer). */
