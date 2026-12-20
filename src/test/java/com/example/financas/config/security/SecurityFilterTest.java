@@ -108,6 +108,17 @@ class SecurityFilterTest {
     }
 
     @Test
+    void doFilter_accountWithDeletionRequested_leavesContextEmptyAndContinues() throws Exception {
+        User u = user("u@x.com");
+        u.setDeletedAt(Instant.parse("2026-12-10T00:00:00Z"));
+        when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(u);
+
+        run(request("Bearer " + acessTokenJwt.generateToken("u@x.com")));
+
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
+    }
+
+    @Test
     void doFilter_tokenWithExtraSpaces_isStillAccepted() throws Exception {
         User u = user("u@x.com");
         when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(u);

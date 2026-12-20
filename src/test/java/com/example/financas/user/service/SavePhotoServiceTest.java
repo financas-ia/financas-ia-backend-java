@@ -50,6 +50,48 @@ class SavePhotoServiceTest {
         user.setId(userId);
     }
 
+    @Test
+    void deletePhotos_removesEveryObjectUnderTheUserPrefix() throws Exception {
+        when(minioClient.bucketExists(any(BucketExistsArgs.class))).thenReturn(true);
+        io.minio.messages.Item a = mock(io.minio.messages.Item.class);
+        io.minio.messages.Item b = mock(io.minio.messages.Item.class);
+        when(a.objectName()).thenReturn("profile-pictures/user_" + userId + "/a.png");
+        when(b.objectName()).thenReturn("profile-pictures/user_" + userId + "/b.jpg");
+        io.minio.Result<io.minio.messages.Item> ra = mock(io.minio.Result.class);
+        io.minio.Result<io.minio.messages.Item> rb = mock(io.minio.Result.class);
+        when(ra.get()).thenReturn(a);
+        when(rb.get()).thenReturn(b);
+        when(minioClient.listObjects(any(io.minio.ListObjectsArgs.class))).thenReturn(java.util.List.of(ra, rb));
+
+        service.deletePhotos(userId);
+
+        verify(minioClient, times(2)).removeObject(any(io.minio.RemoveObjectArgs.class));
+    }
+
+    @Test
+    void deletePhotos_withoutBucket_doesNothing() throws Exception {
+        when(minioClient.bucketExists(any(BucketExistsArgs.class))).thenReturn(false);
+
+        service.deletePhotos(userId);
+
+        verify(minioClient, never()).listObjects(any(io.minio.ListObjectsArgs.class));
+    }
+
+    @Test
+    void deletePhotos_minioFailure_throwsExternalServiceException() throws Exception {
+        when(minioClient.bucketExists(any(BucketExistsArgs.class))).thenThrow(new java.io.IOException("down"));
+
+        assertThrows(com.example.financas.shared.exception.ExternalServiceException.class, () -> service.deletePhotos(userId));
+    }
+
+    @Test
+    void updateUserPhoto_deletedUser_throwsNotFound() {
+        user.setDeletedAt(java.time.Instant.parse("2026-12-10T00:00:00Z"));
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+
+        assertThrows(NotFoundException.class, () -> service.updateUserPhoto(userId, file("a.png", "image/png", PNG), user));
+    }
+
     private MockMultipartFile file(String name, String contentType, byte[] bytes) {
         return new MockMultipartFile("photo", name, contentType, bytes);
     }

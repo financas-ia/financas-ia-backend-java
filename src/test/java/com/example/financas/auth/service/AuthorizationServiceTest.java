@@ -23,8 +23,31 @@ class AuthorizationServiceTest {
 
     @Mock
     private UserRepository userRepository;
+    @org.mockito.Spy
+    private java.time.Clock clock = java.time.Clock.fixed(java.time.Instant.parse("2026-12-20T12:00:00Z"), java.time.ZoneOffset.UTC);
     @InjectMocks
     private AuthorizationService authorizationService;
+
+    @Test
+    void loadUserByUsername_noActiveAccountButInGracePeriod_returnsPendingAccount() {
+        User pending = new User();
+        pending.setEmail("p@x.com");
+        when(userRepository.findByEmail("p@x.com")).thenReturn(Optional.empty());
+        when(userRepository.findReactivableByEmail("p@x.com", java.time.Instant.parse("2026-12-20T12:00:00Z")))
+                .thenReturn(java.util.List.of(pending));
+
+        assertSame(pending, authorizationService.loadUserByUsername("P@x.com"));
+    }
+
+    @Test
+    void loadUserByUsername_activeAccountWins_doesNotLookForPendingOnes() {
+        User active = new User();
+        active.setEmail("p@x.com");
+        when(userRepository.findByEmail("p@x.com")).thenReturn(Optional.of(active));
+
+        assertSame(active, authorizationService.loadUserByUsername("p@x.com"));
+        org.mockito.Mockito.verify(userRepository, org.mockito.Mockito.never()).findReactivableByEmail(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+    }
 
     @Test
     void loadUserByUsername_unknownEmail_throwsUsernameNotFoundException() {

@@ -9,7 +9,11 @@ import com.example.financas.user.repository.UserRepository;
 import io.minio.BucketExistsArgs;
 import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
+import io.minio.ListObjectsArgs;
 import io.minio.PutObjectArgs;
+import io.minio.RemoveObjectArgs;
+import io.minio.Result;
+import io.minio.messages.Item;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -61,6 +65,7 @@ public class SavePhotoService {
         authService.validateUser(userId, authenticatedUser);
 
         User user = userRepository.findById(userId)
+                .filter(u -> u.getDeletedAt() == null)
                 .orElseThrow(() -> new NotFoundException("Not found User"));
 
         ImageType type = validateImage(photo);
@@ -93,6 +98,26 @@ public class SavePhotoService {
         user.setPhotoUrl(url);
         userRepository.save(user);
         return url;
+    }
+
+    /**
+     * Remove todas as fotos de perfil do usuario no MinIO (cada upload gera um objeto novo, entao varre o prefixo).
+     * Nao mexe no banco. Falha no MinIO vira {@link ExternalServiceException}; sem bucket nao ha o que remover.
+     */
+    public void deletePhotos(UUID userId) {
+        String prefix = "profile-pictures/user_" + userId + "/";
+        try {
+            if (!minioClient.bucketExists(BucketExistsArgs.builder().bucket(BUCKET_NAME).build())) {
+                return;
+            }
+            Iterable<Result<Item>> objects = minioClient.listObjects(
+                    ListObjectsArgs.builder().bucket(BUCKET_NAME).prefix(prefix).recursive(true).build());
+            for (Result<Item> result : objects) {
+                minioClient.removeObject(RemoveObjectArgs.builder().bucket(BUCKET_NAME).object(result.get().objectName()).build());
+            }
+        } catch (Exception e) {
+            throw new ExternalServiceException("Error removing profile photos", e);
+        }
     }
 
     private ImageType validateImage(MultipartFile photo) {

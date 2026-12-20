@@ -225,7 +225,8 @@ public class AccountSecurityService {
     private record Pending(java.util.UUID id, String newEmail) {
     }
 
-    private void checkCurrentPassword(User principal, String rawPassword) {
+    /** Confere a senha atual do usuario autenticado (limitador ACCOUNT_PASSWORD); senha errada lanca 400. */
+    public void checkCurrentPassword(User principal, String rawPassword) {
         this.authAttemptService.assertAccountPasswordAllowed(principal.getEmail());
         if (rawPassword == null || !this.passwordEncoder.matches(rawPassword, principal.getPassword())) {
             this.authAttemptService.recordAccountPasswordFailure(principal.getEmail());

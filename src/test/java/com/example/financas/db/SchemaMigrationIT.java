@@ -92,8 +92,8 @@ class SchemaMigrationIT extends PostgresIT {
 
         List<String> uniques = jdbc.queryForList(
                 "SELECT conname FROM pg_constraint WHERE contype = 'u'", String.class);
-        assertThat(uniques).contains("uk_budget_user_month", "uk_users_email", "uk_users_cpf",
-                "uk_auth_attempts_scope_key");
+        assertThat(uniques).contains("uk_budget_user_month", "uk_auth_attempts_scope_key");
+        assertThat(indexes).contains("uk_users_email_active", "uk_users_cpf_active");
     }
 
     @Test

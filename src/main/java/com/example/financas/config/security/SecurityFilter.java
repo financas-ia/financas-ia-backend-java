@@ -1,6 +1,7 @@
 package com.example.financas.config.security;
 
 import com.example.financas.config.jwt.AcessTokenJwt;
+import com.example.financas.user.domain.entity.User;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -34,6 +35,12 @@ public class SecurityFilter extends OncePerRequestFilter {
             if (email != null) {
                 try {
                     UserDetails user = userDetailsService.loadUserByUsername(email);
+                    if (user instanceof User account && account.getDeletedAt() != null) {
+                        // Conta com exclusao pedida: o access token antigo deixa de valer (so o login reativa).
+                        SecurityContextHolder.clearContext();
+                        filterChain.doFilter(request, response);
+                        return;
+                    }
                     var authentication = new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());
                     SecurityContextHolder.getContext().setAuthentication(authentication);
                 } catch (UsernameNotFoundException e) {

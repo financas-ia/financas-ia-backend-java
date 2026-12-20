@@ -1,6 +1,7 @@
 package com.example.financas.config.security;
 
 import com.example.financas.config.jwt.PreAuthTokenJwt;
+import com.example.financas.user.domain.entity.User;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -45,6 +46,11 @@ public class PreAuthTokenFilter extends OncePerRequestFilter {
             if (email != null) {
                 try {
                     UserDetails user = userDetailsService.loadUserByUsername(email);
+                    if (user instanceof User account && account.getDeletedAt() != null) {
+                        SecurityContextHolder.clearContext();
+                        filterChain.doFilter(request, response);
+                        return;
+                    }
                     var authentication = new UsernamePasswordAuthenticationToken(
                             user, null, List.of(new SimpleGrantedAuthority(PRE_AUTH_ROLE)));
                     SecurityContextHolder.getContext().setAuthentication(authentication);

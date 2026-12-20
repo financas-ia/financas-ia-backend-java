@@ -40,7 +40,10 @@ class SystemContextCallersTest {
             // bloco J-b: webhook e jobs de budget
             "PluggyService",          // pluggy:webhook-lookup (passo 1; o passo 2 usa UserContext.runAs)
             "BudgetService",          // job:budget-monthly, job:budget-daily
-            "AccountSecurityService"  // auth:email-unique (troca de e-mail autenticada)
+            "AccountSecurityService",  // auth:email-unique (troca de e-mail autenticada)
+            // trilha de conta (#67): exclusao com carencia
+            "AccountDeletionService",   // account:deletion-request
+            "AccountAnonymizationJob"   // job:account-anonymization
     );
 
     /** Classes de J-a que precisam usar o contexto (garante que a adocao nao foi desfeita sem querer). */

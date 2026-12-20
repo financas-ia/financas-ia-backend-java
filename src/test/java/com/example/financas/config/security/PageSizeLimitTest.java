@@ -57,6 +57,8 @@ class PageSizeLimitTest {
     @MockitoBean
     private SavePhotoService savePhotoService;
     @MockitoBean
+    private com.example.financas.user.service.AccountDeletionService accountDeletionService;
+    @MockitoBean
     private AuthService authService;
     @MockitoBean
     private com.example.financas.auth.security.AuthAttemptService authAttemptService;

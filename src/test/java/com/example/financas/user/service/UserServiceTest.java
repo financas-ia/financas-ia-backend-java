@@ -292,27 +292,10 @@ class UserServiceTest {
     }
 
     @Test
-    void deleteUser_WhenUserExists_ShouldDeleteUser() {
-        // Arrange
-        when(userRepository.existsById(userId)).thenReturn(true);
+    void getUserById_deletedUser_throwsNotFound() {
+        user.setDeletedAt(java.time.Instant.parse("2026-01-01T00:00:00Z"));
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
 
-        // Act
-        userService.deleteUser(userId, user);
-
-        // Assert
-        verify(userRepository, times(1)).existsById(userId);
-        verify(userRepository, times(1)).deleteById(userId);
-    }
-
-    @Test
-    void deleteUser_WhenUserDoesNotExist_ShouldThrowNotFoundException() {
-        // Arrange
-        when(userRepository.existsById(userId)).thenReturn(false);
-
-        // Act & Assert
-        NotFoundException exception = assertThrows(NotFoundException.class, () -> userService.deleteUser(userId, user));
-        assertEquals("User not found", exception.getMessage());
-        verify(userRepository, times(1)).existsById(userId);
-        verify(userRepository, never()).deleteById(userId);
+        assertThrows(NotFoundException.class, () -> userService.getUserById(userId, user));
     }
 }

@@ -10,9 +10,15 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 public interface TwoFactorCodeRepository extends JpaRepository<TwoFactorCode, Long> {
     List<TwoFactorCode> findByUserAndValidTrue(User user);
+
+    /** Purga da conta. */
+    @Modifying(flushAutomatically = true)
+    @Query("delete from TwoFactorCode c where c.user.id = :userId")
+    int deleteAllByUserId(@Param("userId") UUID userId);
 
     /** Consome o codigo de forma atomica: so uma requisicao concorrente recebe 1; a outra recebe 0. */
     @Transactional
