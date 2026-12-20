@@ -31,8 +31,9 @@ public class Item {
     @Column(nullable = false, name = "pluggy_item_id", unique = true)
     private String pluggyItemId;
 
+    @Enumerated(EnumType.STRING)
     @Column(nullable = false)
-    private String status;
+    private ItemStatus status;
 
     @Column(nullable = false)
     private String institutionName;
@@ -50,4 +51,11 @@ public class Item {
 
     @Column(name = "disconnected_at")
     private Instant disconnectedAt;
+
+    /** Desconexao na Pluggy falhou na exclusao de conta; o job tenta de novo ate o limite de tentativas. */
+    @Column(name = "disconnect_pending_at")
+    private Instant disconnectPendingAt;
+
+    @Column(name = "disconnect_attempts", nullable = false)
+    private int disconnectAttempts;
 }

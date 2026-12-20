@@ -7,6 +7,7 @@ import ai.pluggy.client.response.Transaction;
 import com.example.financas.pluggy.domain.dto.SaveItemDTO;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.domain.entity.Item;
+import com.example.financas.pluggy.domain.entity.ItemStatus;
 import com.example.financas.pluggy.domain.entity.Transactions;
 import com.example.financas.pluggy.repository.AccountRepository;
 import com.example.financas.pluggy.repository.ItemRepository;
@@ -148,7 +149,9 @@ public class WebhookService {
             throw new ConflictException("Item ja vinculado a outra conta");
         }
         entity.setPluggyItemId(item.getId());
-        entity.setStatus(item.getStatus().getValue());
+        entity.setStatus(ItemStatus.fromPluggy(item.getStatus() == null ? null : item.getStatus().getValue()));
+        entity.setDisconnectPendingAt(null);
+        entity.setDisconnectAttempts(0);
         entity.setInstitutionName(item.getConnector().getName());
         entity.setInstitutionImageUrl(item.getConnector().getImageUrl());
         entity.setUser(user);

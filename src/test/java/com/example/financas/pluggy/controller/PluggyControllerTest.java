@@ -4,7 +4,6 @@ import ai.pluggy.client.PluggyApiService;
 import ai.pluggy.client.PluggyClient;
 import ai.pluggy.client.request.CreateConnectTokenRequest;
 import ai.pluggy.client.response.ConnectTokenResponse;
-import ai.pluggy.client.response.WebhookEventPayload;
 import com.example.financas.pluggy.domain.dto.SaveItemDTO;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.service.PluggyService;
@@ -47,6 +46,9 @@ class PluggyControllerTest {
     @Mock
     private com.example.financas.pluggy.service.PluggyItemService itemService;
 
+    @Mock
+    private com.example.financas.pluggy.service.PluggyWebhookService webhookService;
+
     private PluggyController pluggyController;
 
     private MockMvc mockMvc;
@@ -56,7 +58,7 @@ class PluggyControllerTest {
     @BeforeEach
     void setUp() {
         MockitoAnnotations.openMocks(this);
-        pluggyController = new PluggyController(pluggyClient, pluggyService, itemService,
+        pluggyController = new PluggyController(pluggyClient, pluggyService, itemService, webhookService,
                 "https://example.test/pluggy/webhook", "segredo-de-teste");
 
         // 1. Criamos um usuário válido com ID preenchido
@@ -106,7 +108,7 @@ class PluggyControllerTest {
 
     @Test
     void getConnectToken_webhookUrlVazia_enviaRequestSemWebhook() throws Exception {
-        PluggyController semWebhook = new PluggyController(pluggyClient, pluggyService, itemService, "", "segredo-de-teste");
+        PluggyController semWebhook = new PluggyController(pluggyClient, pluggyService, itemService, webhookService, "", "segredo-de-teste");
         MockMvc mvc = MockMvcBuilders.standaloneSetup(semWebhook)
                 .setCustomArgumentResolvers(new HandlerMethodArgumentResolver() {
                     @Override
@@ -220,45 +222,64 @@ class PluggyControllerTest {
                 .andExpect(status().isForbidden());
     }
 
+    private static final String WEBHOOK_BODY = "{\"eventId\":\"e-1\",\"event\":\"item/updated\",\"itemId\":\"i-1\"}";
+
     @Test
     void update_InvalidToken() throws Exception {
         mockMvc.perform(post("/pluggy/webhook")
                         .param("token", "errado")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new WebhookEventPayload())))
+                        .content(WEBHOOK_BODY))
                 .andExpect(status().isUnauthorized());
 
-        verifyNoInteractions(pluggyService);
+        verifyNoInteractions(webhookService);
+    }
+
+    @Test
+    void update_semToken_401() throws Exception {
+        mockMvc.perform(post("/pluggy/webhook")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(WEBHOOK_BODY))
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(webhookService);
     }
 
     @Test
     void update_Success() throws Exception {
-        WebhookEventPayload payload = new WebhookEventPayload();
-
-        doNothing().when(pluggyService).update(any(WebhookEventPayload.class));
-
         mockMvc.perform(post("/pluggy/webhook")
                         .param("token", "segredo-de-teste")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(payload)))
+                        .content(WEBHOOK_BODY))
                 .andExpect(status().isOk());
+
+        verify(webhookService).receive(any(com.example.financas.pluggy.domain.dto.PluggyWebhookRequest.class));
+    }
+
+    @Test
+    void update_semEvent_400() throws Exception {
+        mockMvc.perform(post("/pluggy/webhook")
+                        .param("token", "segredo-de-teste")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"itemId\":\"i-1\"}"))
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(webhookService);
     }
 
     @Test
     void update_Error() throws Exception {
-        WebhookEventPayload payload = new WebhookEventPayload();
-
-        doThrow(new RuntimeException("Error updating")).when(pluggyService).update(any(WebhookEventPayload.class));
+        doThrow(new RuntimeException("Error updating")).when(webhookService)
+                .receive(any(com.example.financas.pluggy.domain.dto.PluggyWebhookRequest.class));
 
         mockMvc.perform(post("/pluggy/webhook")
                         .param("token", "segredo-de-teste")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(payload)))
+                        .content(WEBHOOK_BODY))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.message").value("Internal server error"))
                 .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("Error updating"))));
     }
-
 
     @Test
     void listItems_ok_returnsPage() throws Exception {

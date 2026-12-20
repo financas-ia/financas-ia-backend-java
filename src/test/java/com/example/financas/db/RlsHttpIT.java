@@ -1,7 +1,6 @@
 package com.example.financas.db;
 
 import ai.pluggy.client.PluggyClient;
-import ai.pluggy.client.response.WebhookEventPayload;
 import ai.pluggy.client.response.WebhookEventType;
 import com.example.financas.config.db.SystemContext;
 import com.example.financas.pluggy.service.BudgetService;
@@ -54,6 +53,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.config.import=",
         "spring.flyway.enabled=true",
         "spring.jpa.hibernate.ddl-auto=validate",
+        "pluggy.webhook.async=false",
         "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.PostgreSQLDialect",
         "spring.datasource.driver-class-name=org.postgresql.Driver"
 })
@@ -301,11 +301,9 @@ class RlsHttpIT extends PostgresIT {
     // ----- webhook -----
 
     private MockHttpServletRequestBuilder webhook(String itemId, WebhookEventType type) throws Exception {
-        WebhookEventPayload payload = new WebhookEventPayload();
-        payload.setItemId(itemId);
-        payload.setEvent(type);
+        String body = "{\"eventId\":\"ev-" + UUID.randomUUID() + "\",\"event\":\"" + type + "\",\"itemId\":\"" + itemId + "\"}";
         return post("/pluggy/webhook").param("token", WEBHOOK_SECRET)
-                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(payload));
+                .contentType(MediaType.APPLICATION_JSON).content(body);
     }
 
     @Test
