@@ -6,6 +6,8 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.UUID;
 
 public interface CategoryRepository extends JpaRepository<Category, UUID>, JpaSpecificationExecutor<Category> {
@@ -17,6 +19,12 @@ public interface CategoryRepository extends JpaRepository<Category, UUID>, JpaSp
             """)
     boolean existsActiveName(@Param("ownerId") UUID ownerId, @Param("name") String name,
                              @Param("excludeId") UUID excludeId);
+
+    @Query("""
+            SELECT c FROM Category c
+            WHERE LOWER(c.name) IN :names AND (c.ownerId IS NULL OR c.ownerId = :ownerId)
+            """)
+    List<Category> findVisibleByLowerNames(@Param("names") Collection<String> names, @Param("ownerId") UUID ownerId);
 
     @org.springframework.data.jpa.repository.Modifying
     @Query("DELETE FROM Category c WHERE c.ownerId = :ownerId")

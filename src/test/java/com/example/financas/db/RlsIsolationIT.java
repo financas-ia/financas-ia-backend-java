@@ -160,8 +160,8 @@ class RlsIsolationIT extends PostgresIT {
                     + "VALUES (?, ?, 'UPDATED', 'Banco', 'http://img', ?)", item, "pl-" + suffix, user);
             jdbc.update("INSERT INTO account (id, pluggy_account_id, type, subtype, number, balance, currency_code, name, item_id, created_at, updated_at) "
                     + "VALUES (?, ?, 'BANK', 'CHECKING', '1', 10.00, 'BRL', 'Conta', ?, now(), now())", account, "pa-" + suffix, item);
-            jdbc.update("INSERT INTO tb_transactions (id, pluggy_transactions_id, description, amount, date, month_year, category, type, account_id, user_id) "
-                    + "VALUES (?, ?, 'Compra', 5.00, now(), '2026-12', 'Mercado', 'DEBIT', ?, ?)", tx, "pt-" + suffix, account, user);
+            jdbc.update("INSERT INTO tb_transactions (id, pluggy_transactions_id, description, amount, date, month_year, type, account_id, user_id) "
+                    + "VALUES (?, ?, 'Compra', 5.00, now(), '2026-12', 'DEBIT', ?, ?)", tx, "pt-" + suffix, account, user);
             jdbc.update("INSERT INTO budget (id, month_budget, month_forecast, month_expenses, month_year, expected_returns, users_id, created_at) "
                     + "VALUES (?, 100.00, 0, 0, '2026-12', 0, ?, now())", budget, user);
             jdbc.update("INSERT INTO forecast (id, type, month_budget, media_average, month_year, budget_id, created_at) "
@@ -248,8 +248,8 @@ class RlsIsolationIT extends PostgresIT {
     @Test
     void usuarioA_insertEmTransacaoApontandoContaDeB_eRejeitado() {
         assertThatThrownBy(() -> asUser(a, () -> jdbc.update(
-                "INSERT INTO tb_transactions (id, pluggy_transactions_id, description, amount, date, month_year, category, type, account_id, user_id) "
-                        + "VALUES (?, 'x', 'd', 1, now(), '2026-12', 'c', 'DEBIT', ?, ?)", UUID.randomUUID(), b.id("account"), a.userId())))
+                "INSERT INTO tb_transactions (id, pluggy_transactions_id, description, amount, date, month_year, type, account_id, user_id) "
+                        + "VALUES (?, 'x', 'd', 1, now(), '2026-12', 'DEBIT', ?, ?)", UUID.randomUUID(), b.id("account"), a.userId())))
                 .isInstanceOf(DataAccessException.class).rootCause().hasMessageContaining("row-level security");
     }
 

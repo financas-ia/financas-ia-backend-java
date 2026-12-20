@@ -78,8 +78,9 @@ class UnifiedTransactionsMigrationIT extends PostgresIT {
         assertThat(categoryName(db, padded)).isEqualTo("Alimentação");
         assertThat(categoryName(db, unknown)).isEqualTo("Outros");
         assertThat(categoryName(db, others)).isEqualTo("Outros");
-        // A coluna texto permanece (removida so em migration posterior).
-        assertThat(db.jdbc().queryForObject("SELECT category FROM tb_transactions WHERE id = ?", String.class, groceries)).isEqualTo("Groceries");
+        // A V16 remove a coluna texto.
+        assertThat(db.jdbc().queryForObject("SELECT count(*) FROM information_schema.columns "
+                + "WHERE table_name = 'tb_transactions' AND column_name = 'category'", Integer.class)).isZero();
     }
 
     @Test

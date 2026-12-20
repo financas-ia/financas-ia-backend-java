@@ -65,11 +65,14 @@ public class TransactionalController {
 
     @GetMapping("/calculate")
     @Operation(summary = "Calcula soma e média mensal de gastos por categoria",
-            description = "Recebe categorias e um período obrigatório (startDate e endDate) e retorna, por categoria, " +
-                    "a soma dos gastos e a média mensal (escala 2, arredondamento HALF_UP)")
+            deprecated = true,
+            description = "Recebe categorias (nomes em category e/ou ids em categoryId) e um período obrigatório (startDate e endDate) " +
+                    "e retorna, por categoria, a soma dos gastos (lançamentos manuais e Pluggy) e a média mensal (escala 2, arredondamento HALF_UP). " +
+                    "Id de categoria inexistente ou de outro usuário retorna 404")
     @ApiResponse(responseCode = "200", description = "Cálculo realizado com sucesso")
-    @ApiResponse(responseCode = "400", description = "Parâmetros inválidos (categoria vazia, datas ausentes ou invertidas)")
+    @ApiResponse(responseCode = "400", description = "Parâmetros inválidos (nenhuma categoria, datas ausentes ou invertidas)")
     @ApiResponse(responseCode = "401", description = "Usuário não autenticado")
+    @ApiResponse(responseCode = "404", description = "Categoria não encontrada para o usuário")
     public ResponseEntity<List<TransactionalCategoryAmountDTO>> calculateSumAndAvg(
             @Valid TransactionalCategoryAmountRequestDTO data,
             @AuthenticationPrincipal User user

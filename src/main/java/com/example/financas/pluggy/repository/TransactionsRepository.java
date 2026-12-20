@@ -65,18 +65,19 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
 
     @Query("""
             SELECT new com.example.financas.pluggy.domain.dto.TransactionalCategoryAmountDTO(
-             t.category,
+             c.name,
                 SUM(t.amount)
             )
             FROM Transactions t
-            WHERE t.category IN :categorys
+            JOIN t.categoryRef c
+            WHERE t.categoryId IN :categoryIds
             AND t.date >= :startDate
             AND t.date <= :endDate
             AND t.user.id = :userId
             AND t.amount < 0
-            GROUP BY t.category
+            GROUP BY c.id, c.name
             """)
-    List<TransactionalCategoryAmountDTO> calculateAVGAndSUM(@Param("categorys") List<String> categorys,
+    List<TransactionalCategoryAmountDTO> calculateAVGAndSUM(@Param("categoryIds") Collection<UUID> categoryIds,
                                                             @Param("startDate") OffsetDateTime startDate,
                                                             @Param("endDate") OffsetDateTime endDate,
                                                             @Param("userId") UUID userId);

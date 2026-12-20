@@ -57,7 +57,7 @@ class TransactionsRepositoryIT extends PluggyPostgresBase {
         seedTransaction(b.account1(), "-50.00", "Food", "2026-03-05T12:00:00Z");   // outro usuario
 
         List<TransactionalCategoryAmountDTO> result = UserContext.runAs(a.userId(), () -> inTx(() ->
-                transactionsRepository.calculateAVGAndSUM(List.of("Food"),
+                transactionsRepository.calculateAVGAndSUM(List.of(defaultCategoryId("Food")),
                         at("2026-02-28T12:00:00Z"), at("2026-03-31T12:00:00Z"), a.userId())));
 
         assertThat(result).hasSize(1);
@@ -70,7 +70,7 @@ class TransactionsRepositoryIT extends PluggyPostgresBase {
         seedTransaction(a.account1(), "-10.00", "Food", "2026-03-01T12:00:00Z");
 
         List<TransactionalCategoryAmountDTO> result = UserContext.runAs(b.userId(), () -> inTx(() ->
-                transactionsRepository.calculateAVGAndSUM(List.of("Food"),
+                transactionsRepository.calculateAVGAndSUM(List.of(defaultCategoryId("Food")),
                         at("2026-02-28T12:00:00Z"), at("2026-03-31T12:00:00Z"), a.userId())));
 
         assertThat(result).isEmpty();

@@ -69,7 +69,6 @@ public class PluggyTransactionStoreImpl implements PluggyTransactionStore {
             current.setMonthYear(in.getMonthYear());
             current.setType(in.getType());
             if (!current.isCategoryOverridden()) {
-                current.setCategory(in.getCategory());
                 if (in.getCategoryId() != null) {
                     current.setCategoryId(in.getCategoryId());
                 }

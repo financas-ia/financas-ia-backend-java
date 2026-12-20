@@ -117,7 +117,7 @@ class TransactionsRepositoryTest {
         t.setAmount(new BigDecimal(amount));
         t.setDate(date);
         t.setMonthYear("03/2026");
-        t.setCategory(category);
+        t.setCategoryId(com.example.financas.category.domain.entity.Category.OTHERS_ID);
         t.setType("DEBIT");
         t.setAccount(account);
         return transactionsRepository.saveAndFlush(t);

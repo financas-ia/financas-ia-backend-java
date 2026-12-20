@@ -149,10 +149,24 @@ class TransactionalControllerTest {
 
     @Test
     void calculateSumAndAvg_missingCategory_returnsBadRequest() throws Exception {
+        when(transactionsService.calculateAvgAndSUM(any(TransactionalCategoryAmountRequestDTO.class), eq(user)))
+                .thenThrow(new BadRequestException("Informe ao menos uma categoria"));
         mockMvc.perform(get("/transactional/calculate")
                         .param("startDate", "2026-01-01T00:00:00Z")
                         .param("endDate", "2026-03-31T00:00:00Z"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void calculateSumAndAvg_categoryOfOtherUser_returnsNotFound() throws Exception {
+        when(transactionsService.calculateAvgAndSUM(any(TransactionalCategoryAmountRequestDTO.class), eq(user)))
+                .thenThrow(new NotFoundException("Categoria nao encontrada."));
+
+        mockMvc.perform(get("/transactional/calculate")
+                        .param("categoryId", UUID.randomUUID().toString())
+                        .param("startDate", "2026-01-01T00:00:00Z")
+                        .param("endDate", "2026-03-31T00:00:00Z"))
+                .andExpect(status().isNotFound());
     }
 
     @Test
