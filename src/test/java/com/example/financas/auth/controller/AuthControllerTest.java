@@ -366,6 +366,15 @@ public class AuthControllerTest {
     }
 
     @Test
+    void requestEmailChange_emailWithSpacesAndUppercase_normalizesAndReturns204() throws Exception {
+        mockMvc.perform(post("/auth/change-email/request").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currentPassword\":\"Senha1234\",\"newEmail\":\"  NOVO@T.COM \"}"))
+                .andExpect(status().isNoContent());
+        verify(accountSecurityService).requestEmailChange(any(),
+                org.mockito.ArgumentMatchers.argThat(dto -> "novo@t.com".equals(dto.newEmail())));
+    }
+
+    @Test
     void confirmEmailChange_valid_returns204() throws Exception {
         mockMvc.perform(post("/auth/change-email/confirm").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"code\":\"123456\"}"))
