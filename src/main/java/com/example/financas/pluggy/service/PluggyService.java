@@ -107,9 +107,16 @@ public class PluggyService {
     public void update(WebhookEventPayload payload) {
         String pluggyItemId = payload.getItemId();
 
-        UUID ownerId = SystemContext.run("pluggy:webhook-lookup",
-                () -> itemRepository.findByPluggyItemId(pluggyItemId).map(i -> i.getUser().getId()))
+        record Owner(UUID id, boolean disconnected) {
+        }
+        Owner owner = SystemContext.run("pluggy:webhook-lookup",
+                () -> itemRepository.findByPluggyItemId(pluggyItemId)
+                        .map(i -> new Owner(i.getUser().getId(), i.getDisconnectedAt() != null)))
                 .orElseThrow(() -> new NotFoundException("Not Found Item"));
+        if (owner.disconnected()) {
+            return; // item desconectado pelo usuario nao e mais sincronizado
+        }
+        UUID ownerId = owner.id();
 
         UserContext.runAs(ownerId, () -> {
             if (WebhookEventType.ITEM_UPDATED.equals(payload.getEvent())) {
@@ -125,7 +132,7 @@ public class PluggyService {
     }
 
     /** HTTP primeiro (fora de transacao); depois contas, transacoes e status do item numa transacao so. */
-    private void syncItem(String pluggyItemId) {
+    public void syncItem(String pluggyItemId) {
         LocalDate from = incrementalFrom(findItem(pluggyItemId));
         List<Account> accounts = webhookService.fetchAccounts(pluggyItemId);
         Map<String, List<Transaction>> transactions = webhookService.fetchTransactions(

@@ -21,4 +21,8 @@ public interface AccountRepository extends JpaRepository<AccountEntity, UUID> {
     @Query(value = "SELECT t FROM AccountEntity t WHERE t.item.user.id = :id",
             countQuery = "SELECT COUNT(t) FROM AccountEntity t WHERE t.item.user.id = :id")
     Page<AccountEntity> findByUser(@Param("id") UUID id, Pageable pageable);
+
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("DELETE FROM AccountEntity a WHERE a.item.id IN (SELECT i.id FROM Item i WHERE i.user.id = :userId)")
+    int deleteAllByUserId(@Param("userId") UUID userId);
 }

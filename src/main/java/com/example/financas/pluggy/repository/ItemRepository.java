@@ -5,6 +5,13 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -15,5 +22,22 @@ public interface ItemRepository extends JpaRepository<Item, UUID> {
     @Transactional(readOnly = true)
     Optional<Item> findByPluggyItemId(String id);
 
+    @Transactional(readOnly = true)
+    @Query(value = "SELECT i FROM Item i WHERE i.user.id = :userId",
+            countQuery = "SELECT COUNT(i) FROM Item i WHERE i.user.id = :userId")
+    Page<Item> findByUserId(@Param("userId") UUID userId, Pageable pageable);
+
+    @Transactional(readOnly = true)
+    @Query("SELECT i FROM Item i WHERE i.id = :id AND i.user.id = :userId")
+    Optional<Item> findByIdAndUserId(@Param("id") UUID id, @Param("userId") UUID userId);
+
+    @Transactional(readOnly = true)
+    @Query("SELECT i.id FROM Item i WHERE i.user.id = :userId AND i.disconnectedAt IS NULL")
+    List<UUID> findActiveIdsByUserId(@Param("userId") UUID userId);
+
+    // Purga da conta (apaga o item depois de contas e transacoes).
+    @Modifying
+    @Query("DELETE FROM Item i WHERE i.user.id = :userId")
+    int deleteAllByUserId(@Param("userId") UUID userId);
 
 }

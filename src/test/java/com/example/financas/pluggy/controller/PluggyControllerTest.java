@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -43,6 +44,9 @@ class PluggyControllerTest {
     @Mock
     private PluggyService pluggyService;
 
+    @Mock
+    private com.example.financas.pluggy.service.PluggyItemService itemService;
+
     private PluggyController pluggyController;
 
     private MockMvc mockMvc;
@@ -52,7 +56,7 @@ class PluggyControllerTest {
     @BeforeEach
     void setUp() {
         MockitoAnnotations.openMocks(this);
-        pluggyController = new PluggyController(pluggyClient, pluggyService,
+        pluggyController = new PluggyController(pluggyClient, pluggyService, itemService,
                 "https://example.test/pluggy/webhook", "segredo-de-teste");
 
         // 1. Criamos um usuário válido com ID preenchido
@@ -76,7 +80,7 @@ class PluggyControllerTest {
 
         // 3. Registramos o resolver no MockMvc
         mockMvc = MockMvcBuilders.standaloneSetup(pluggyController)
-                .setCustomArgumentResolvers(userArgumentResolver)
+                .setCustomArgumentResolvers(new org.springframework.data.web.PageableHandlerMethodArgumentResolver(), userArgumentResolver)
                 .setControllerAdvice(new com.example.financas.shared.exception.RestExceptionHandle())
                 .build();
 
@@ -102,7 +106,7 @@ class PluggyControllerTest {
 
     @Test
     void getConnectToken_webhookUrlVazia_enviaRequestSemWebhook() throws Exception {
-        PluggyController semWebhook = new PluggyController(pluggyClient, pluggyService, "", "segredo-de-teste");
+        PluggyController semWebhook = new PluggyController(pluggyClient, pluggyService, itemService, "", "segredo-de-teste");
         MockMvc mvc = MockMvcBuilders.standaloneSetup(semWebhook)
                 .setCustomArgumentResolvers(new HandlerMethodArgumentResolver() {
                     @Override
@@ -255,4 +259,47 @@ class PluggyControllerTest {
                 .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("Error updating"))));
     }
 
+
+    @Test
+    void listItems_ok_returnsPage() throws Exception {
+        var dto = new com.example.financas.pluggy.domain.dto.ItemResponseDTO(UUID.randomUUID(), "UPDATED", "Banco", "http://img", null, null);
+        when(itemService.list(eq(mockUser), any())).thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(dto), org.springframework.data.domain.PageRequest.of(0, 20), 1));
+
+        mockMvc.perform(get("/pluggy/items"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].institutionName").value("Banco"));
+    }
+
+    @Test
+    void disconnectItem_ok_returns204() throws Exception {
+        UUID id = UUID.randomUUID();
+        mockMvc.perform(delete("/pluggy/items/" + id)).andExpect(status().isNoContent());
+        verify(itemService).disconnect(id, mockUser.getId());
+    }
+
+    @Test
+    void disconnectItem_alheio_returns404() throws Exception {
+        UUID id = UUID.randomUUID();
+        doThrow(new com.example.financas.shared.exception.NotFoundException("Item nao encontrado"))
+                .when(itemService).disconnect(id, mockUser.getId());
+        mockMvc.perform(delete("/pluggy/items/" + id)).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void syncItem_repetido_returns429ComRetryAfter() throws Exception {
+        UUID id = UUID.randomUUID();
+        when(itemService.sync(id, mockUser.getId()))
+                .thenThrow(new com.example.financas.shared.exception.TooManyRequestsException("recente", 120));
+        mockMvc.perform(post("/pluggy/items/" + id + "/sync"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", "120"));
+    }
+
+    @Test
+    void reconnectItem_alheio_returns404() throws Exception {
+        UUID id = UUID.randomUUID();
+        when(itemService.reconnectToken(id, mockUser))
+                .thenThrow(new com.example.financas.shared.exception.NotFoundException("Item nao encontrado"));
+        mockMvc.perform(post("/pluggy/items/" + id + "/reconnect")).andExpect(status().isNotFound());
+    }
 }
