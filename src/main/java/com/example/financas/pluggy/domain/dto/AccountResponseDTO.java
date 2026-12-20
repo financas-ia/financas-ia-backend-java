@@ -1,13 +1,19 @@
 package com.example.financas.pluggy.domain.dto;
 
 import com.example.financas.pluggy.domain.entity.AccountEntity;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.math.BigDecimal;
 import java.util.UUID;
 
+/**
+ * O JSON mantem o nome antigo {@code pluggyAcountId} (grafia errada) por compatibilidade com o front; o nome interno
+ * ja e {@code pluggyAccountId}.
+ */
 public record AccountResponseDTO (
         UUID id,
 
-        String pluggyAcountId,
+        @JsonProperty("pluggyAcountId")
+        String pluggyAccountId,
 
         String type,
 
@@ -22,6 +28,6 @@ public record AccountResponseDTO (
         String name
 ) {
     public AccountResponseDTO(AccountEntity data) {
-        this (data.getId(), data.getPluggyAcountId(), data.getType(), data.getSubtype(), data.getNumber(), data.getBalance(), data.getCurrencyCode(), data.getName());
+        this (data.getId(), data.getPluggyAccountId(), data.getType(), data.getSubtype(), data.getNumber(), data.getBalance(), data.getCurrencyCode(), data.getName());
     }
 }

@@ -13,9 +13,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface AccountRepository extends JpaRepository<AccountEntity, UUID> {
-    Optional<AccountEntity> findByPluggyAcountId(String pluggyAccountId);
+    Optional<AccountEntity> findByPluggyAccountId(String pluggyAccountId);
     List<AccountEntity> findByItem(Item item);
-    @Query("SELECT t FROM AccountEntity t WHERE t.pluggyAcountId IN :ids")
+    @Query("SELECT t FROM AccountEntity t WHERE t.pluggyAccountId IN :ids")
     List<AccountEntity> findByIds(@Param("ids") List<String> ids);
 
     @Query(value = "SELECT t FROM AccountEntity t WHERE t.item.user.id = :id",

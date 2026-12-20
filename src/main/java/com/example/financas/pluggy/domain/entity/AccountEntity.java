@@ -31,7 +31,7 @@ public class AccountEntity {
     private UUID id;
 
     @Column(nullable = false, name = "pluggy_account_id")
-    private String pluggyAcountId;
+    private String pluggyAccountId;
 
     @Column(nullable = false)
     private String type;
@@ -54,6 +54,10 @@ public class AccountEntity {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "item_id", nullable = false)
     private Item item;
+
+    /** Falso quando a conta deixou de existir na Pluggy; as transacoes importadas sao mantidas. */
+    @Column(nullable = false)
+    private boolean active = true;
 
     @CreatedDate
     @Column(nullable = false)

@@ -10,7 +10,7 @@ import com.example.financas.pluggy.domain.entity.Item;
 import com.example.financas.pluggy.domain.entity.Transactions;
 import com.example.financas.pluggy.repository.AccountRepository;
 import com.example.financas.pluggy.repository.ItemRepository;
-import com.example.financas.pluggy.repository.TransactionsRepository;
+import com.example.financas.shared.exception.ConflictException;
 import com.example.financas.shared.exception.ExternalServiceException;
 import com.example.financas.shared.exception.NotFoundException;
 import com.example.financas.shared.exception.dto.BadRequestException;
@@ -22,6 +22,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.util.*;
 
 /**
@@ -33,22 +35,31 @@ public class WebhookService {
 
     private static final Logger log = LoggerFactory.getLogger(WebhookService.class);
 
+    /** Tamanho de pagina pedido a Pluggy (maximo da API v2). */
+    static final int PAGE_SIZE = 500;
+    /** Trava contra loop infinito se a Pluggy devolver paginacao inconsistente. */
+    static final int MAX_PAGES = 200;
+
     private final PluggyClient pluggyClient;
     private final PluggyApiFactory pluggyApiFactory;
     private final PluggyTransactionMapper transactionMapper;
-    private final TransactionsRepository transactionsRepository;
+    private final PluggyTransactionStore transactionStore;
     private final AccountRepository accountRepository;
     private final ItemRepository itemRepository;
     private final UserRepository userRepository;
 
+    /** Retry de 429/5xx nas paginas de transacoes (ajustavel nos testes). */
+    int retryMaxAttempts = 3;
+    long retryBackoffMillis = 500;
+
     public WebhookService(PluggyClient pluggyClient, PluggyApiFactory pluggyApiFactory,
-                          PluggyTransactionMapper transactionMapper, TransactionsRepository transactionsRepository,
+                          PluggyTransactionMapper transactionMapper, PluggyTransactionStore transactionStore,
                           AccountRepository accountRepository, ItemRepository itemRepository,
                           UserRepository userRepository) {
         this.pluggyClient = pluggyClient;
         this.pluggyApiFactory = pluggyApiFactory;
         this.transactionMapper = transactionMapper;
-        this.transactionsRepository = transactionsRepository;
+        this.transactionStore = transactionStore;
         this.accountRepository = accountRepository;
         this.itemRepository = itemRepository;
         this.userRepository = userRepository;
@@ -78,8 +89,12 @@ public class WebhookService {
         return response.getResults();
     }
 
-    /** Transacoes v2 de cada conta, indexadas pelo id da conta na Pluggy. Falha em qualquer conta aborta tudo. */
-    public Map<String, List<Transaction>> fetchTransactions(Collection<String> pluggyAccountIds) {
+    /**
+     * Transacoes v2 de cada conta, indexadas pelo id da conta na Pluggy, percorrendo todas as paginas. {@code from}
+     * (opcional) limita a data inicial para a sincronizacao incremental. Falha em qualquer pagina aborta tudo.
+     */
+    public Map<String, List<Transaction>> fetchTransactions(Collection<String> pluggyAccountIds, LocalDate from) {
+        String fromParam = from == null ? null : from.toString();
         Map<String, List<Transaction>> result = new LinkedHashMap<>();
         for (String accountId : pluggyAccountIds) {
             UUID accountUuid;
@@ -89,98 +104,144 @@ public class WebhookService {
                 log.warn("Pluggy: id de conta fora do formato UUID");
                 throw new ExternalServiceException(PluggyCalls.UNAVAILABLE_MESSAGE, e);
             }
-            var response = PluggyCalls.execute(
-                    pluggyApiFactory.v2Api().getTransactionsV2(accountUuid), "getTransactionsV2");
-            result.put(accountId, response.getResults() == null ? List.of() : response.getResults());
+            result.put(accountId, fetchAllPages(accountUuid, fromParam));
         }
         return result;
     }
 
+    private List<Transaction> fetchAllPages(UUID accountUuid, String from) {
+        List<Transaction> all = new ArrayList<>();
+        int page = 1;
+        int totalPages = 1;
+        while (page <= totalPages) {
+            if (page > MAX_PAGES) {
+                log.warn("Pluggy: paginacao de transacoes excedeu {} paginas", MAX_PAGES);
+                throw new ExternalServiceException(PluggyCalls.UNAVAILABLE_MESSAGE);
+            }
+            final int current = page;
+            var response = PluggyCalls.executeWithRetry(
+                    () -> pluggyApiFactory.v2Api().getTransactionsV2(accountUuid, current, PAGE_SIZE, from),
+                    "getTransactionsV2", retryMaxAttempts, retryBackoffMillis);
+            if (response.getResults() != null) {
+                all.addAll(response.getResults());
+            }
+            totalPages = response.getTotalPages() == null ? 1 : response.getTotalPages();
+            page++;
+        }
+        return all;
+    }
+
     // ---- Persistencia (transacao curta, sem HTTP) ----
 
+    /**
+     * Find-or-create do item por {@code pluggyItemId}: repetir o save-item reaproveita o item do mesmo usuario
+     * (atualizando status e instituicao). Item de outro usuario nao e visivel pelo RLS: a insercao viola o unique e
+     * o chamador converte em 409 (ver {@link #resolveItemAfterConflict}).
+     */
     @Transactional(rollbackFor = Exception.class)
     public Item saveItem(ItemResponse item, User authenticatedUser) {
         User user = this.userRepository.findById(authenticatedUser.getId())
                 .orElseThrow(() -> new NotFoundException("Not found User"));
 
-        Item saveItem = new Item();
-        saveItem.setPluggyItemId(item.getId());
-        saveItem.setStatus(item.getStatus().getValue());
-        saveItem.setInstitutionName(item.getConnector().getName());
-        saveItem.setInstitutionImageUrl(item.getConnector().getImageUrl());
-        saveItem.setUser(user);
-        return this.itemRepository.save(saveItem);
+        Item entity = this.itemRepository.findByPluggyItemId(item.getId()).orElseGet(Item::new);
+        if (entity.getId() != null && !entity.getUser().getId().equals(user.getId())) {
+            throw new ConflictException("Item ja vinculado a outra conta");
+        }
+        entity.setPluggyItemId(item.getId());
+        entity.setStatus(item.getStatus().getValue());
+        entity.setInstitutionName(item.getConnector().getName());
+        entity.setInstitutionImageUrl(item.getConnector().getImageUrl());
+        entity.setUser(user);
+        entity.setDisconnectedAt(null);
+        return this.itemRepository.saveAndFlush(entity);
     }
 
-    /** Cria as contas novas e atualiza o saldo das existentes; devolve todas. */
+    /** Apos violacao do unique em {@link #saveItem}: o item e do mesmo usuario (corrida) ou de outro (409). */
+    @Transactional(readOnly = true)
+    public void resolveItemAfterConflict(String pluggyItemId) {
+        if (itemRepository.findByPluggyItemId(pluggyItemId).isEmpty()) {
+            throw new ConflictException("Item ja vinculado a outra conta");
+        }
+    }
+
+    /**
+     * Upsert das contas do item (por id da Pluggy): cria as novas, atualiza saldo e reativa as existentes e marca
+     * {@code active = false} nas contas do item que sumiram da Pluggy (as transacoes sao mantidas). Lista vazia e
+     * tratada como resposta suspeita: so loga aviso e nao inativa nada. Devolve as contas presentes na Pluggy.
+     */
     @Transactional(rollbackFor = Exception.class)
     public List<AccountEntity> saveAccounts(List<Account> accounts, Item item) {
-        if (accounts.isEmpty()) {
-            return List.of();
-        }
-        List<String> pluggyIds = accounts.stream().map(Account::getId).toList();
-        List<AccountEntity> existing = accountRepository.findByIds(pluggyIds);
-
-        List<AccountEntity> toSave = accounts.stream().map(account -> {
-            Optional<AccountEntity> found = existing.stream()
-                    .filter(c -> c.getPluggyAcountId().equals(account.getId()))
-                    .findFirst();
-            if (found.isPresent()) {
-                AccountEntity exists = found.get();
-                exists.setBalance(BigDecimal.valueOf(account.getBalance()));
-                return exists;
+        Map<String, AccountEntity> existing = new HashMap<>();
+        if (!accounts.isEmpty()) {
+            for (AccountEntity e : accountRepository.findByIds(accounts.stream().map(Account::getId).toList())) {
+                existing.put(e.getPluggyAccountId(), e);
             }
-            AccountEntity newAcc = new AccountEntity();
-            newAcc.setSubtype(account.getSubtype());
-            newAcc.setType(account.getType());
-            newAcc.setItem(item);
-            newAcc.setName(account.getName());
-            newAcc.setNumber(account.getNumber());
-            newAcc.setBalance(BigDecimal.valueOf(account.getBalance()));
-            newAcc.setPluggyAcountId(account.getId());
-            newAcc.setCurrencyCode(account.getCurrencyCode());
-            return newAcc;
-        }).toList();
+        }
 
-        return this.accountRepository.saveAll(toSave);
+        Map<String, AccountEntity> toSave = new LinkedHashMap<>();
+        for (Account account : accounts) {
+            AccountEntity entity = existing.get(account.getId());
+            if (entity == null) {
+                entity = new AccountEntity();
+                entity.setPluggyAccountId(account.getId());
+                entity.setItem(item);
+            }
+            entity.setSubtype(account.getSubtype());
+            entity.setType(account.getType());
+            entity.setName(account.getName());
+            entity.setNumber(account.getNumber());
+            entity.setBalance(toMoney(account.getBalance()));
+            entity.setCurrencyCode(account.getCurrencyCode());
+            entity.setActive(true);
+            toSave.put(account.getId(), entity);
+        }
+
+        List<AccountEntity> saved = toSave.isEmpty() ? List.of() : this.accountRepository.saveAll(new ArrayList<>(toSave.values()));
+
+        if (accounts.isEmpty()) {
+            log.warn("Pluggy: lista de contas vazia para o item; contas existentes mantidas sem alteracao");
+        } else if (item.getId() != null) {
+            List<AccountEntity> vanished = accountRepository.findByItem(item).stream()
+                    .filter(a -> a.isActive() && !toSave.containsKey(a.getPluggyAccountId()))
+                    .peek(a -> a.setActive(false))
+                    .toList();
+            if (!vanished.isEmpty()) {
+                accountRepository.saveAll(vanished);
+            }
+        }
+        return saved;
     }
 
-    /** Grava so as transacoes ainda desconhecidas (por id da Pluggy), deduplicando tambem dentro do payload. */
+    /**
+     * O SDK expoe o saldo como {@code Double}; convertemos com {@link BigDecimal#valueOf(double)} (representacao
+     * decimal canonica, sem ruido binario) e escala 2 com HALF_EVEN. Saldo ausente vira zero.
+     */
+    private static BigDecimal toMoney(Double value) {
+        return value == null ? BigDecimal.ZERO.setScale(2) : BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_EVEN);
+    }
+
+    /**
+     * Upsert das transacoes (por conta e id da Pluggy) via {@link PluggyTransactionStore}: insere as novas e atualiza
+     * as existentes (a categoria do usuario e preservada); repetir o mesmo payload nao duplica linhas.
+     */
     @Transactional(rollbackFor = Exception.class)
-    public void saveNewTransactions(Map<String, List<Transaction>> byPluggyAccountId, List<AccountEntity> accounts) {
-        if (accounts.isEmpty()) {
-            return;
-        }
-        Set<String> known = new HashSet<>(this.transactionsRepository.findByAccount(accounts));
-        List<Transactions> toSave = new ArrayList<>();
+    public void saveTransactions(Map<String, List<Transaction>> byPluggyAccountId, List<AccountEntity> accounts) {
+        List<Transactions> incoming = new ArrayList<>();
         for (AccountEntity account : accounts) {
-            List<Transaction> fetched = byPluggyAccountId.get(account.getPluggyAcountId());
-            if (fetched != null) {
-                toSave.addAll(toNewTransactions(fetched, account, known));
-            }
-        }
-        if (!toSave.isEmpty()) {
-            this.transactionsRepository.saveAll(toSave);
-        }
-    }
-
-    private List<Transactions> toNewTransactions(List<Transaction> fetched, AccountEntity account, Set<String> knownIds) {
-        List<Transactions> result = new ArrayList<>();
-        for (var dto : fetched) {
-            if (dto.getId() == null) {
-                log.warn("Transacao ignorada: id ausente");
+            List<Transaction> fetched = byPluggyAccountId.get(account.getPluggyAccountId());
+            if (fetched == null) {
                 continue;
             }
-            if (knownIds.contains(dto.getId())) {
-                continue;
+            for (var dto : fetched) {
+                if (dto.getId() == null) {
+                    log.warn("Transacao ignorada: id ausente");
+                    continue;
+                }
+                transactionMapper.toEntity(dto, account).ifPresent(incoming::add);
             }
-            Optional<Transactions> entity = transactionMapper.toEntity(dto, account);
-            if (entity.isEmpty()) {
-                continue;
-            }
-            knownIds.add(dto.getId());
-            result.add(entity.get());
         }
-        return result;
+        if (!incoming.isEmpty()) {
+            transactionStore.upsert(incoming);
+        }
     }
 }

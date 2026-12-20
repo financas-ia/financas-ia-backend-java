@@ -56,7 +56,7 @@ class AccountServiceTest {
 
         AccountEntity accountEntity = new AccountEntity();
         accountEntity.setId(UUID.randomUUID());
-        accountEntity.setPluggyAcountId("pluggy123");
+        accountEntity.setPluggyAccountId("pluggy123");
         accountEntity.setType("Corrente");
         accountEntity.setSubtype("Pessoal");
         accountEntity.setNumber("12345-6");

@@ -8,6 +8,7 @@ import retrofit2.Call;
 import retrofit2.Response;
 
 import java.io.IOException;
+import java.util.function.Supplier;
 
 /**
  * Executa chamadas HTTP da Pluggy e converte falhas em excecoes de dominio. As mensagens sao genericas: o corpo da
@@ -22,6 +23,48 @@ public final class PluggyCalls {
     private PluggyCalls() {
     }
 
+    /**
+     * Como {@link #execute(Call, String)}, mas repete (chamada nova a cada tentativa) quando a Pluggy responde 429
+     * ou 5xx, ou quando ha falha de rede, com backoff exponencial. Esgotadas as tentativas, lanca
+     * {@link ExternalServiceException} generica.
+     */
+    public static <T> T executeWithRetry(Supplier<Call<T>> callFactory, String operation, int maxAttempts,
+                                         long backoffMillis) {
+        ExternalServiceException last = null;
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                return execute(callFactory.get(), operation);
+            } catch (TransientFailure e) {
+                last = e;
+                if (attempt < maxAttempts) {
+                    log.warn("Pluggy: {} falhou (tentativa {}/{}), nova tentativa", operation, attempt, maxAttempts);
+                    sleep(backoffMillis * (1L << (attempt - 1)));
+                }
+            }
+        }
+        throw last != null ? new ExternalServiceException(last.getMessage(), last.getCause())
+                : new ExternalServiceException(UNAVAILABLE_MESSAGE);
+    }
+
+    private static void sleep(long millis) {
+        if (millis <= 0) {
+            return;
+        }
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new ExternalServiceException(UNAVAILABLE_MESSAGE, e);
+        }
+    }
+
+    /** Falha transitoria (rede, 429, 5xx) que {@link #executeWithRetry} pode repetir. */
+    private static final class TransientFailure extends ExternalServiceException {
+        private TransientFailure(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+
     public static <T> T execute(Call<T> call, String operation) {
         return execute(call, operation, null);
     }
@@ -33,12 +76,15 @@ public final class PluggyCalls {
             response = call.execute();
         } catch (IOException e) {
             log.warn("Pluggy: falha de rede ou timeout em {}: {}", operation, e.getClass().getSimpleName());
-            throw new ExternalServiceException(UNAVAILABLE_MESSAGE, e);
+            throw new TransientFailure(UNAVAILABLE_MESSAGE, e);
         }
         if (!response.isSuccessful()) {
             log.warn("Pluggy: {} respondeu HTTP {}", operation, response.code());
             if (response.code() == 404 && notFoundMessage != null) {
                 throw new NotFoundException(notFoundMessage);
+            }
+            if (response.code() == 429 || response.code() >= 500) {
+                throw new TransientFailure(UNAVAILABLE_MESSAGE, null);
             }
             throw new ExternalServiceException(UNAVAILABLE_MESSAGE);
         }

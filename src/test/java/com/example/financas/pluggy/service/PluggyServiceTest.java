@@ -51,6 +51,9 @@ class PluggyServiceTest {
     @Mock
     private PlatformTransactionManager transactionManager;
 
+    @Mock
+    private java.time.Clock clock;
+
     @InjectMocks
     private PluggyService pluggyService;
 
@@ -95,10 +98,10 @@ class PluggyServiceTest {
 
         pluggyService.update(payload(WebhookEventType.ITEM_UPDATED));
 
-        assertEquals(3, seen.size());
+        assertEquals(4, seen.size());
         assertTrue(seen.get(0).system());
         assertEquals("pluggy:webhook-lookup", seen.get(0).reason());
-        for (int i = 1; i < 3; i++) {
+        for (int i = 1; i < 4; i++) {
             assertFalse(seen.get(i).system());
             assertEquals(ownerId, seen.get(i).userId());
         }
@@ -116,10 +119,10 @@ class PluggyServiceTest {
 
         InOrder order = inOrder(webhookService, transactionManager);
         order.verify(webhookService).fetchAccounts("item-123");
-        order.verify(webhookService).fetchTransactions(List.of("acc-1"));
+        order.verify(webhookService).fetchTransactions(List.of("acc-1"), null);
         order.verify(transactionManager).getTransaction(any());
         order.verify(webhookService).saveAccounts(anyList(), eq(item));
-        order.verify(webhookService).saveNewTransactions(any(), anyList());
+        order.verify(webhookService).saveTransactions(any(), anyList());
         order.verify(transactionManager).commit(any());
     }
 
@@ -144,7 +147,7 @@ class PluggyServiceTest {
         item.setStatus("OUTDATED");
         when(itemRepository.findByPluggyItemId("item-123")).thenReturn(Optional.of(item));
         when(webhookService.fetchAccounts("item-123")).thenReturn(List.of());
-        doThrow(new IllegalStateException("db")).when(webhookService).saveNewTransactions(any(), anyList());
+        doThrow(new IllegalStateException("db")).when(webhookService).saveTransactions(any(), anyList());
 
         assertThrows(IllegalStateException.class, () -> pluggyService.update(payload(WebhookEventType.ITEM_UPDATED)));
 
@@ -202,7 +205,7 @@ class PluggyServiceTest {
         Map<String, List<Transaction>> txs = Map.of("acc-1", List.of());
         when(webhookService.fetchItem(dto, user)).thenReturn(itemResponse);
         when(webhookService.fetchAccounts("item-123")).thenReturn(List.of(acc));
-        when(webhookService.fetchTransactions(List.of("acc-1"))).thenReturn(txs);
+        when(webhookService.fetchTransactions(List.of("acc-1"), null)).thenReturn(txs);
         when(webhookService.saveItem(itemResponse, user)).thenReturn(mockItem);
         when(webhookService.saveAccounts(List.of(acc), mockItem)).thenReturn(saved);
 
@@ -211,11 +214,11 @@ class PluggyServiceTest {
         InOrder order = inOrder(webhookService, transactionManager);
         order.verify(webhookService).fetchItem(dto, user);
         order.verify(webhookService).fetchAccounts("item-123");
-        order.verify(webhookService).fetchTransactions(List.of("acc-1"));
+        order.verify(webhookService).fetchTransactions(List.of("acc-1"), null);
         order.verify(transactionManager).getTransaction(any());
         order.verify(webhookService).saveItem(itemResponse, user);
         order.verify(webhookService).saveAccounts(List.of(acc), mockItem);
-        order.verify(webhookService).saveNewTransactions(txs, saved);
+        order.verify(webhookService).saveTransactions(txs, saved);
         order.verify(transactionManager).commit(any());
     }
 
@@ -228,12 +231,80 @@ class PluggyServiceTest {
         when(webhookService.fetchItem(dto, user)).thenReturn(itemResponse);
         Account acc = account("acc-1");
         when(webhookService.fetchAccounts("item-123")).thenReturn(List.of(acc));
-        when(webhookService.fetchTransactions(anyList())).thenThrow(new ExternalServiceException("fora"));
+        when(webhookService.fetchTransactions(anyList(), any())).thenThrow(new ExternalServiceException("fora"));
 
         assertThrows(ExternalServiceException.class, () -> pluggyService.startAccount(dto, user));
 
         verify(transactionManager, never()).getTransaction(any());
         verify(webhookService, never()).saveItem(any(), any());
+    }
+
+    private static org.springframework.dao.DataIntegrityViolationException itemUniqueViolation() {
+        return new org.springframework.dao.DataIntegrityViolationException("could not execute statement",
+                new java.sql.SQLException("duplicate key value violates unique constraint \"uk_tb_items_pluggy_item_id\""));
+    }
+
+    @Test
+    @DisplayName("startAccount - Outra violacao de constraint e relancada, sem virar 409 de item")
+    void startAccount_otherConstraintViolation_rethrowsOriginal() {
+        SaveItemDTO dto = new SaveItemDTO("item-123");
+        User user = new User();
+        ItemResponse itemResponse = mock(ItemResponse.class);
+        when(webhookService.fetchItem(dto, user)).thenReturn(itemResponse);
+        when(webhookService.fetchAccounts("item-123")).thenReturn(List.of());
+        var original = new org.springframework.dao.DataIntegrityViolationException("x",
+                new java.sql.SQLException("null value in column \"name\" violates not-null constraint"));
+        when(webhookService.saveItem(itemResponse, user)).thenThrow(original);
+
+        var thrown = assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+                () -> pluggyService.startAccount(dto, user));
+
+        assertSame(original, thrown);
+        verify(webhookService, never()).resolveItemAfterConflict(any());
+        verify(webhookService, times(1)).saveItem(itemResponse, user);
+    }
+
+    @Test
+    @DisplayName("startAccount - Corrida no unique do item repete a persistencia de forma idempotente")
+    void startAccount_uniqueViolationOwnItem_retriesPersistence() {
+        SaveItemDTO dto = new SaveItemDTO("item-123");
+        User user = new User();
+        ItemResponse itemResponse = mock(ItemResponse.class);
+        when(itemResponse.getId()).thenReturn("item-123");
+        Item mockItem = new Item();
+        when(webhookService.fetchItem(dto, user)).thenReturn(itemResponse);
+        when(webhookService.fetchAccounts("item-123")).thenReturn(List.of());
+        when(webhookService.saveItem(itemResponse, user))
+                .thenThrow(itemUniqueViolation())
+                .thenReturn(mockItem);
+
+        pluggyService.startAccount(dto, user);
+
+        verify(webhookService).resolveItemAfterConflict("item-123");
+        verify(webhookService, times(2)).saveItem(itemResponse, user);
+        verify(itemRepository).save(mockItem);
+        assertNotNull(mockItem);
+    }
+
+    @Test
+    @DisplayName("startAccount - Item ja vinculado a outro usuario resulta em 409 e nada e gravado")
+    void startAccount_uniqueViolationOtherUser_throwsConflict() {
+        SaveItemDTO dto = new SaveItemDTO("item-123");
+        User user = new User();
+        ItemResponse itemResponse = mock(ItemResponse.class);
+        when(itemResponse.getId()).thenReturn("item-123");
+        when(webhookService.fetchItem(dto, user)).thenReturn(itemResponse);
+        when(webhookService.fetchAccounts("item-123")).thenReturn(List.of());
+        when(webhookService.saveItem(itemResponse, user))
+                .thenThrow(itemUniqueViolation());
+        doThrow(new com.example.financas.shared.exception.ConflictException("x"))
+                .when(webhookService).resolveItemAfterConflict("item-123");
+
+        assertThrows(com.example.financas.shared.exception.ConflictException.class,
+                () -> pluggyService.startAccount(dto, user));
+
+        verify(webhookService, times(1)).saveItem(itemResponse, user);
+        verify(webhookService, never()).saveTransactions(any(), anyList());
     }
 
     @Test
