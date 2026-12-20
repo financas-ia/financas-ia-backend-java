@@ -19,6 +19,8 @@ import java.util.Set;
 import java.util.UUID;
 
 public interface TransactionsRepository extends JpaRepository<Transactions, UUID>, JpaSpecificationExecutor<Transactions> {
+    boolean existsByCategoryId(UUID categoryId);
+
     @Query("SELECT t.pluggyTransactionsId FROM Transactions t WHERE t.account IN :accounts")
     Set<String> findByAccount(@Param("accounts") List<AccountEntity> accounts);
 
