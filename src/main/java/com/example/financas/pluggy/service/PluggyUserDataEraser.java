@@ -40,7 +40,7 @@ public class PluggyUserDataEraser implements UserDataEraser {
     @Override
     public void erase(UUID userId) {
         transactionsRepository.deleteAllByUserId(userId);
-        forecastRepository.deleteAllByUserId(userId);
+        forecastRepository.deleteByUserId(userId);
         budgetRepository.deleteAllByUserId(userId);
         accountRepository.deleteAllByUserId(userId);
         itemRepository.deleteAllByUserId(userId);
