@@ -24,7 +24,10 @@ public interface WebhookEventRepository extends JpaRepository<WebhookEvent, UUID
     @Query(value = "INSERT INTO webhook_event (id, event_id, event_type, pluggy_item_id, status, received_at, updated_at) "
             + "VALUES (:id, :eventId, :eventType, :itemId, 'PROCESSING', :now, :now) "
             + "ON CONFLICT (event_id) DO UPDATE SET status = 'PROCESSING', updated_at = :now "
-            + "WHERE webhook_event.status = 'FAILED'", nativeQuery = true)
+            + "WHERE webhook_event.status = 'FAILED' "
+            // Evento preso em PROCESSING (processo caiu antes de finalizar) volta a ser processado apos 10 minutos.
+            + "OR (webhook_event.status = 'PROCESSING' AND webhook_event.updated_at < CAST(:now AS timestamptz) - INTERVAL '10 minutes')",
+            nativeQuery = true)
     int register(@Param("id") UUID id, @Param("eventId") String eventId, @Param("eventType") String eventType,
                  @Param("itemId") String itemId, @Param("now") Instant now);
 

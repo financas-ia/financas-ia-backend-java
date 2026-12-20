@@ -53,6 +53,18 @@ public class PluggyWebhookService {
         this.executor = executor;
     }
 
+    /** Termina o processamento em andamento no shutdown (ate 10 s) para nao deixar eventos presos em PROCESSING. */
+    @jakarta.annotation.PreDestroy
+    void shutdown() throws InterruptedException {
+        if (executor instanceof java.util.concurrent.ExecutorService service) {
+            service.shutdown();
+            if (!service.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS)) {
+                log.warn("Webhook Pluggy: processamento em andamento interrompido no shutdown");
+                service.shutdownNow();
+            }
+        }
+    }
+
     public void receive(PluggyWebhookRequest request) {
         PluggyWebhookEvent event = PluggyWebhookEvent.parse(request.event()).orElse(null);
         if (event == null) {
