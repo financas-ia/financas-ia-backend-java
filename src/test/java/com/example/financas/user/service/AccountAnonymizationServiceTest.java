@@ -33,6 +33,7 @@ class AccountAnonymizationServiceTest {
 
     @Mock private UserRepository userRepository;
     @Mock private PasswordEncoder passwordEncoder;
+    @Mock private SavePhotoService savePhotoService;
     @Mock private PlatformTransactionManager txManager;
 
     @BeforeEach
@@ -46,7 +47,7 @@ class AccountAnonymizationServiceTest {
             factory.registerSingleton("eraser" + i, erasers[i]);
         }
         ObjectProvider<UserDataEraser> provider = factory.getBeanProvider(UserDataEraser.class);
-        return new AccountAnonymizationService(userRepository, provider, passwordEncoder, Clock.fixed(NOW, ZoneOffset.UTC), txManager, batch);
+        return new AccountAnonymizationService(userRepository, provider, passwordEncoder, savePhotoService, Clock.fixed(NOW, ZoneOffset.UTC), txManager, batch);
     }
 
     private static User due() {
@@ -84,6 +85,19 @@ class AccountAnonymizationServiceTest {
         assertEquals("hash", u.getPassword());
         assertEquals(NOW, u.getAnonymizedAt());
         verify(userRepository).save(u);
+        verify(savePhotoService).deletePhotos(u.getId());
+    }
+
+    @Test
+    void anonymizeDue_photoRemovalFails_stillCountsAndDoesNotThrow() {
+        User u = due();
+        when(userRepository.findPurgeableIds(eq(NOW), any(), any())).thenReturn(List.of(u.getId()));
+        when(userRepository.findById(u.getId())).thenReturn(Optional.of(u));
+        when(passwordEncoder.encode(any())).thenReturn("hash");
+        doThrow(new com.example.financas.shared.exception.ExternalServiceException("minio")).when(savePhotoService).deletePhotos(u.getId());
+
+        assertEquals(1, service(100).anonymizeDue());
+        assertNotNull(u.getAnonymizedAt());
     }
 
     @Test

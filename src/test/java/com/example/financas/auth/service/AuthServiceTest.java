@@ -78,7 +78,7 @@ class AuthServiceTest {
         when(userRepository.findById(principal.getId())).thenReturn(java.util.Optional.of(principal));
         when(userRepository.saveAndFlush(principal)).thenReturn(principal);
         when(refreshTokenService.startSession(principal, "UA")).thenReturn("refresh");
-        when(acessTokenJwt.generateToken("p@x.com")).thenReturn("access");
+        when(acessTokenJwt.generateToken("p@x.com", principal.getId())).thenReturn("access");
 
         LoginResponseDTO response = authService.login(new LoginDTO("p@x.com", "pw"), "UA");
 
@@ -134,7 +134,7 @@ class AuthServiceTest {
         when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
                 .thenReturn(new UsernamePasswordAuthenticationToken(user, null));
         when(refreshTokenService.startSession(user, "UA")).thenReturn("refreshToken");
-        when(acessTokenJwt.generateToken(user.getEmail())).thenReturn("accessToken");
+        when(acessTokenJwt.generateToken(user.getEmail(), user.getId())).thenReturn("accessToken");
 
         // When
         LoginResponseDTO response = authService.login(loginDTO, "UA");
@@ -181,7 +181,7 @@ class AuthServiceTest {
 
         when(twoFactorCodeService.genareteTwoFactorCode()).thenReturn("123456");
 
-        when(preAuthTokenJwt.generatePreAuthToken(user.getEmail())).thenReturn("preAuthToken");
+        when(preAuthTokenJwt.generatePreAuthToken(user.getEmail(), user.getId())).thenReturn("preAuthToken");
 
         // When
         TwoFactorDTO response = authService.login(loginDTO, null);
@@ -199,7 +199,7 @@ class AuthServiceTest {
         // Given
         User user = mock(User.class);
         when(refreshTokenService.startSession(user, "UA")).thenReturn("refreshToken");
-        when(acessTokenJwt.generateToken(user.getEmail())).thenReturn("accessToken");
+        when(acessTokenJwt.generateToken(user.getEmail(), user.getId())).thenReturn("accessToken");
 
         // When
         LoginResponseDTO response = authService.verifyTwoFactorCode("validCode", user, "UA");
@@ -229,7 +229,7 @@ class AuthServiceTest {
         when(user.getEmail()).thenReturn("test@example.com");
         when(refreshTokenService.rotate("validToken", "UA"))
                 .thenReturn(new RefreshTokenService.Rotation(user, "newRefreshToken"));
-        when(acessTokenJwt.generateToken("test@example.com")).thenReturn("newAccessToken");
+        when(acessTokenJwt.generateToken("test@example.com", user.getId())).thenReturn("newAccessToken");
 
         LoginResponseDTO response = authService.refreshToken("validToken", "UA");
 

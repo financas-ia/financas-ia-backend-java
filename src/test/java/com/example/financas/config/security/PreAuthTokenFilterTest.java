@@ -58,7 +58,7 @@ class PreAuthTokenFilterTest {
 
     private User user(String email) {
         User u = new User();
-        u.setId(UUID.randomUUID());
+        u.setId(UUID.nameUUIDFromBytes(email.getBytes()));
         u.setEmail(email);
         u.setRole(RoleUser.USER);
         return u;
@@ -83,7 +83,7 @@ class PreAuthTokenFilterTest {
         User u = user("u@x.com");
         when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(u);
 
-        run(request("/auth/verify-2fa", "Bearer " + preAuthTokenJwt.generatePreAuthToken("u@x.com")));
+        run(request("/auth/verify-2fa", "Bearer " + preAuthTokenJwt.generatePreAuthToken("u@x.com", java.util.UUID.nameUUIDFromBytes("u@x.com".getBytes()))));
 
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         assertNotNull(auth);
@@ -93,8 +93,32 @@ class PreAuthTokenFilterTest {
     }
 
     @Test
+    void doFilter_emailNowBelongsToAnotherAccount_leavesContextEmpty() throws Exception {
+        User other = user("u@x.com");
+        other.setId(UUID.randomUUID());
+        when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(other);
+
+        run(request("/auth/verify-2fa", "Bearer " + preAuthTokenJwt.generatePreAuthToken("u@x.com", UUID.randomUUID())));
+
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
+    }
+
+    @Test
+    void doFilter_preAuthTokenWithoutUserIdClaim_leavesContextEmpty() throws Exception {
+        when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(user("u@x.com"));
+        String legacy = com.auth0.jwt.JWT.create().withIssuer("financas-api").withSubject("u@x.com")
+                .withClaim("type", "pre_auth").withIssuedAt(java.time.Instant.now())
+                .withExpiresAt(java.time.Instant.now().plusSeconds(300))
+                .sign(com.auth0.jwt.algorithms.Algorithm.HMAC256(PRE_AUTH_SECRET));
+
+        run(request("/auth/verify-2fa", "Bearer " + legacy));
+
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
+    }
+
+    @Test
     void doFilter_otherPath_isSkippedButChainContinues() throws Exception {
-        run(request("/auth/login", "Bearer " + preAuthTokenJwt.generatePreAuthToken("u@x.com")));
+        run(request("/auth/login", "Bearer " + preAuthTokenJwt.generatePreAuthToken("u@x.com", java.util.UUID.nameUUIDFromBytes("u@x.com".getBytes()))));
 
         assertNull(SecurityContextHolder.getContext().getAuthentication());
         verify(userDetailsService, never()).loadUserByUsername(anyString());
@@ -109,7 +133,7 @@ class PreAuthTokenFilterTest {
 
     @Test
     void doFilter_headerWithoutBearerPrefix_leavesContextEmpty() throws Exception {
-        run(request("/auth/verify-2fa", preAuthTokenJwt.generatePreAuthToken("u@x.com")));
+        run(request("/auth/verify-2fa", preAuthTokenJwt.generatePreAuthToken("u@x.com", java.util.UUID.nameUUIDFromBytes("u@x.com".getBytes()))));
 
         assertNull(SecurityContextHolder.getContext().getAuthentication());
     }
@@ -118,7 +142,7 @@ class PreAuthTokenFilterTest {
     void doFilter_tokenWithExtraSpaces_isStillAccepted() throws Exception {
         when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(user("u@x.com"));
 
-        run(request("/auth/verify-2fa", "Bearer   " + preAuthTokenJwt.generatePreAuthToken("u@x.com") + " "));
+        run(request("/auth/verify-2fa", "Bearer   " + preAuthTokenJwt.generatePreAuthToken("u@x.com", java.util.UUID.nameUUIDFromBytes("u@x.com".getBytes())) + " "));
 
         assertNotNull(SecurityContextHolder.getContext().getAuthentication());
     }
@@ -134,7 +158,7 @@ class PreAuthTokenFilterTest {
     @Test
     void doFilter_expiredToken_leavesContextEmpty() throws Exception {
         Clock past = Clock.fixed(Instant.now().minusSeconds(3600), ZoneOffset.UTC);
-        String expired = new PreAuthTokenJwt(PRE_AUTH_SECRET, Duration.ofMinutes(10), past).generatePreAuthToken("u@x.com");
+        String expired = new PreAuthTokenJwt(PRE_AUTH_SECRET, Duration.ofMinutes(10), past).generatePreAuthToken("u@x.com", java.util.UUID.nameUUIDFromBytes("u@x.com".getBytes()));
 
         run(request("/auth/verify-2fa", "Bearer " + expired));
 
@@ -143,7 +167,7 @@ class PreAuthTokenFilterTest {
 
     @Test
     void doFilter_accessToken_doesNotAuthenticate() throws Exception {
-        String access = new AcessTokenJwt(ACCESS_SECRET, Duration.ofMinutes(10), Clock.systemUTC()).generateToken("u@x.com");
+        String access = new AcessTokenJwt(ACCESS_SECRET, Duration.ofMinutes(10), Clock.systemUTC()).generateToken("u@x.com", java.util.UUID.nameUUIDFromBytes("u@x.com".getBytes()));
 
         run(request("/auth/verify-2fa", "Bearer " + access));
 
@@ -155,7 +179,7 @@ class PreAuthTokenFilterTest {
     void doFilter_userRemoved_clearsContextAndContinues() throws Exception {
         when(userDetailsService.loadUserByUsername("gone@x.com")).thenThrow(new UsernameNotFoundException("Not found"));
 
-        run(request("/auth/verify-2fa", "Bearer " + preAuthTokenJwt.generatePreAuthToken("gone@x.com")));
+        run(request("/auth/verify-2fa", "Bearer " + preAuthTokenJwt.generatePreAuthToken("gone@x.com", java.util.UUID.nameUUIDFromBytes("gone@x.com".getBytes()))));
 
         assertNull(SecurityContextHolder.getContext().getAuthentication());
     }

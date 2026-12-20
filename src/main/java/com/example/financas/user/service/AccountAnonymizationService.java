@@ -37,17 +37,19 @@ public class AccountAnonymizationService {
     private final UserRepository userRepository;
     private final ObjectProvider<UserDataEraser> erasers;
     private final PasswordEncoder passwordEncoder;
+    private final SavePhotoService savePhotoService;
     private final Clock clock;
     private final TransactionTemplate tx;
     private final int batchSize;
 
     public AccountAnonymizationService(UserRepository userRepository, ObjectProvider<UserDataEraser> erasers,
-                                       PasswordEncoder passwordEncoder, Clock clock,
+                                       PasswordEncoder passwordEncoder, SavePhotoService savePhotoService, Clock clock,
                                        PlatformTransactionManager transactionManager,
                                        @Value("${account.deletion.batch-size:100}") int batchSize) {
         this.userRepository = userRepository;
         this.erasers = erasers;
         this.passwordEncoder = passwordEncoder;
+        this.savePhotoService = savePhotoService;
         this.clock = clock;
         this.tx = new TransactionTemplate(transactionManager);
         this.batchSize = Math.max(1, batchSize);
@@ -70,6 +72,7 @@ public class AccountAnonymizationService {
                 try {
                     if (Boolean.TRUE.equals(this.tx.execute(status -> anonymize(id, now)))) {
                         done++;
+                        removePhotosBestEffort(id);
                     }
                 } catch (RuntimeException e) {
                     // Sem a mensagem da excecao: ela pode carregar valores de coluna (PII).
@@ -81,6 +84,15 @@ public class AccountAnonymizationService {
             }
         }
         return done;
+    }
+
+    /** Depois do commit (MinIO fora da transacao do banco): falha so e logada, sem PII; a remocao do pedido ja tentou antes. */
+    private void removePhotosBestEffort(UUID id) {
+        try {
+            this.savePhotoService.deletePhotos(id);
+        } catch (RuntimeException e) {
+            log.warn("Nao foi possivel remover as fotos do usuario {} no MinIO ({})", id, e.getClass().getSimpleName());
+        }
     }
 
     private boolean anonymize(UUID id, Instant now) {

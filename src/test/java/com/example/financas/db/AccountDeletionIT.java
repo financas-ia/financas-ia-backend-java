@@ -187,6 +187,21 @@ class AccountDeletionIT extends PostgresIT {
     }
 
     @Test
+    void tokenAntigoDaContaExcluida_naoAutenticaComoContaNovaComMesmoEmail() throws Exception {
+        Person a = signup();
+        String[] old = login(a.email(), 200);
+        mvc.perform(deleteJson("/users/me", old[0], Map.of("currentPassword", PASSWORD))).andExpect(status().isNoContent());
+        Person b = signup(a.email(), cpf(), 201);
+        String bAccess = login(b.email(), 200)[0];
+
+        // o access token de A (subject = e-mail) nao pode virar B
+        mvc.perform(get("/users/" + b.id()).header("Authorization", "Bearer " + old[0])).andExpect(status().isUnauthorized());
+        mvc.perform(get("/users/" + b.id()).header("Authorization", "Bearer " + bAccess)).andExpect(status().isOk());
+        // o refresh de A continua revogado
+        mvc.perform(postJson("/auth/refresh-token", Map.of("refreshToken", old[1]))).andExpect(status().isBadRequest());
+    }
+
+    @Test
     void pedidoDeExclusao_senhaErradaOuAusente_retorna400SemEfeitos() throws Exception {
         Person p = signup();
         String access = login(p.email(), 200)[0];

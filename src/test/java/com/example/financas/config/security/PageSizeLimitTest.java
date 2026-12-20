@@ -70,12 +70,12 @@ class PageSizeLimitTest {
     @Test
     void getUsers_sizeAcimaDoMaximo_limitaA100() throws Exception {
         User admin = new User();
-        admin.setId(UUID.randomUUID());
+        admin.setId(UUID.nameUUIDFromBytes("a@x.com".getBytes()));
         admin.setEmail("a@x.com");
         admin.setRole(RoleUser.ADMIN);
         when(userDetailsService.loadUserByUsername("a@x.com")).thenReturn(admin);
         when(userService.findAllUsers(any(), any())).thenReturn(Page.empty());
-        String token = acessTokenJwt.generateToken("a@x.com");
+        String token = acessTokenJwt.generateToken("a@x.com", java.util.UUID.nameUUIDFromBytes("a@x.com".getBytes()));
 
         mockMvc.perform(get("/users").param("size", "1000").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk());

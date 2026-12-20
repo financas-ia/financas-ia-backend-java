@@ -42,11 +42,11 @@ public class PreAuthTokenFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
         var token = BearerTokenExtractor.extract(request);
         if (token != null) {
-            var email = preAuthTokenJwt.validatePreAuthToken(token);
-            if (email != null) {
+            var identity = preAuthTokenJwt.validateIdentity(token);
+            if (identity != null) {
                 try {
-                    UserDetails user = userDetailsService.loadUserByUsername(email);
-                    if (user instanceof User account && account.getDeletedAt() != null) {
+                    UserDetails user = userDetailsService.loadUserByUsername(identity.email());
+                    if (!(user instanceof User account) || account.getDeletedAt() != null || !identity.matches(account.getId())) {
                         SecurityContextHolder.clearContext();
                         filterChain.doFilter(request, response);
                         return;

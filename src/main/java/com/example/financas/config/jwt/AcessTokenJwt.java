@@ -27,19 +27,33 @@ public class AcessTokenJwt {
         this.clock = clock;
     }
 
-    public String generateToken(String email) {
+    static final String USER_ID_CLAIM = "uid";
+
+    public String generateToken(String email, UUID userId) {
         try {
             Algorithm algorithm = Algorithm.HMAC256(secret);
             Instant now = Instant.now(clock);
             return JWT.create()
                     .withIssuer("financas-api")
                     .withSubject(email)
+                    .withClaim(USER_ID_CLAIM, userId.toString())
                     .withIssuedAt(now)
                     .withExpiresAt(now.plus(ttl))
                     .withJWTId(UUID.randomUUID().toString())
                     .sign(algorithm);
         } catch (JWTCreationException exception) {
             throw new RuntimeException("Error generating token", exception);
+        }
+    }
+
+    /** Valida o token e devolve e-mail (subject) + id (claim uid); null se invalido ou expirado. */
+    public TokenIdentity validateIdentity(String token) {
+        try {
+            Algorithm algorithm = Algorithm.HMAC256(secret);
+            var decoded = JwtVerifiers.build(algorithm, clock).verify(token);
+            return new TokenIdentity(decoded.getSubject(), TokenIdentity.parseUserId(decoded.getClaim(USER_ID_CLAIM).asString()));
+        } catch (JWTVerificationException exception) {
+            return null;
         }
     }
 
