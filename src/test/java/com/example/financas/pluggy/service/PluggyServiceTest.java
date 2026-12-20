@@ -1,6 +1,12 @@
 package com.example.financas.pluggy.service;
 
+import ai.pluggy.client.response.Account;
+import ai.pluggy.client.response.ItemResponse;
+import ai.pluggy.client.response.Transaction;
 import ai.pluggy.client.response.WebhookEventPayload;
+import com.example.financas.shared.exception.ExternalServiceException;
+import com.example.financas.shared.exception.ForbiddenException;
+import org.mockito.InOrder;
 import ai.pluggy.client.response.WebhookEventType;
 import com.example.financas.shared.exception.NotFoundException;
 import com.example.financas.pluggy.domain.dto.SaveItemDTO;
@@ -20,13 +26,14 @@ import com.example.financas.config.db.DbContext;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
-import java.io.IOException;
-import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -56,26 +63,37 @@ class PluggyServiceTest {
         return item;
     }
 
-    @Test
-    @DisplayName("update - Deve buscar o item em contexto de sistema e processar como o dono")
-    void update_ItemUpdated_LooksUpAsSystemAndProcessesAsOwner() throws IOException {
-        UUID ownerId = UUID.randomUUID();
-        Item item = itemOf(ownerId);
+    private static Account account(String id) {
+        Account acc = mock(Account.class);
+        when(acc.getId()).thenReturn(id);
+        return acc;
+    }
+
+    private static WebhookEventPayload payload(WebhookEventType type) {
         WebhookEventPayload payload = new WebhookEventPayload();
         payload.setItemId("item-123");
-        payload.setEvent(WebhookEventType.ITEM_UPDATED);
+        payload.setEvent(type);
+        return payload;
+    }
 
+    @Test
+    @DisplayName("update - Deve buscar o item em contexto de sistema e persistir como o dono")
+    void update_ItemUpdated_LooksUpAsSystemAndProcessesAsOwner() {
+        UUID ownerId = UUID.randomUUID();
+        Item item = itemOf(ownerId);
         List<DbContext.Resolved> seen = new java.util.ArrayList<>();
         when(itemRepository.findByPluggyItemId("item-123")).thenAnswer(inv -> {
             seen.add(DbContext.resolve().orElse(null));
             return Optional.of(item);
         });
-        doAnswer(inv -> {
+        Account acc = account("acc-1");
+        when(webhookService.fetchAccounts("item-123")).thenReturn(List.of(acc));
+        when(webhookService.saveAccounts(anyList(), eq(item))).thenAnswer(inv -> {
             seen.add(DbContext.resolve().orElse(null));
-            return null;
-        }).when(webhookService).updateAccount("item-123", item);
+            return List.of();
+        });
 
-        pluggyService.update(payload);
+        pluggyService.update(payload(WebhookEventType.ITEM_UPDATED));
 
         assertEquals(3, seen.size());
         assertTrue(seen.get(0).system());
@@ -84,6 +102,55 @@ class PluggyServiceTest {
             assertFalse(seen.get(i).system());
             assertEquals(ownerId, seen.get(i).userId());
         }
+    }
+
+    @Test
+    @DisplayName("update - ITEM_UPDATED busca na Pluggy antes de abrir a transacao e persiste depois")
+    void update_ItemUpdated_httpBeforeTransaction() {
+        Item item = itemOf(UUID.randomUUID());
+        when(itemRepository.findByPluggyItemId("item-123")).thenReturn(Optional.of(item));
+        Account acc = account("acc-1");
+        when(webhookService.fetchAccounts("item-123")).thenReturn(List.of(acc));
+
+        pluggyService.update(payload(WebhookEventType.ITEM_UPDATED));
+
+        InOrder order = inOrder(webhookService, transactionManager);
+        order.verify(webhookService).fetchAccounts("item-123");
+        order.verify(webhookService).fetchTransactions(List.of("acc-1"));
+        order.verify(transactionManager).getTransaction(any());
+        order.verify(webhookService).saveAccounts(anyList(), eq(item));
+        order.verify(webhookService).saveNewTransactions(any(), anyList());
+        order.verify(transactionManager).commit(any());
+    }
+
+    @Test
+    @DisplayName("update - Falha da Pluggy na busca nao abre transacao nem grava nada")
+    void update_pluggyFails_noTransactionAndNothingSaved() {
+        Item item = itemOf(UUID.randomUUID());
+        when(itemRepository.findByPluggyItemId("item-123")).thenReturn(Optional.of(item));
+        when(webhookService.fetchAccounts("item-123")).thenThrow(new ExternalServiceException("fora"));
+
+        assertThrows(ExternalServiceException.class, () -> pluggyService.update(payload(WebhookEventType.ITEM_UPDATED)));
+
+        verify(transactionManager, never()).getTransaction(any());
+        verify(webhookService, never()).saveAccounts(any(), any());
+        verify(itemRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("update - Falha na persistencia faz rollback e nao marca o item como UPDATED")
+    void update_persistFails_rollsBack() {
+        Item item = itemOf(UUID.randomUUID());
+        item.setStatus("OUTDATED");
+        when(itemRepository.findByPluggyItemId("item-123")).thenReturn(Optional.of(item));
+        when(webhookService.fetchAccounts("item-123")).thenReturn(List.of());
+        doThrow(new IllegalStateException("db")).when(webhookService).saveNewTransactions(any(), anyList());
+
+        assertThrows(IllegalStateException.class, () -> pluggyService.update(payload(WebhookEventType.ITEM_UPDATED)));
+
+        verify(transactionManager).rollback(any());
+        verify(itemRepository, never()).save(any());
+        assertEquals("OUTDATED", item.getStatus());
     }
 
     @Test
@@ -102,7 +169,7 @@ class PluggyServiceTest {
 
     @Test
     @DisplayName("update - ITEM_ERROR grava status ERROR como o dono do item")
-    void update_ItemError_SavesErrorStatusAsOwner() throws IOException {
+    void update_ItemError_SavesErrorStatusAsOwner() {
         UUID ownerId = UUID.randomUUID();
         Item item = itemOf(ownerId);
         WebhookEventPayload payload = new WebhookEventPayload();
@@ -124,62 +191,79 @@ class PluggyServiceTest {
     }
 
     @Test
-    @DisplayName("update - IOException do passo 2 e relancada como IOException")
-    void update_IoFailure_RethrowsIOException() throws IOException {
-        Item item = itemOf(UUID.randomUUID());
-        WebhookEventPayload payload = new WebhookEventPayload();
-        payload.setItemId("item-123");
-        payload.setEvent(WebhookEventType.ITEM_UPDATED);
-        when(itemRepository.findByPluggyItemId("item-123")).thenReturn(Optional.of(item));
-        doThrow(new IOException("pluggy fora")).when(webhookService).updateAccount("item-123", item);
-
-        assertThrows(IOException.class, () -> pluggyService.update(payload));
-        verify(itemRepository, never()).save(any());
-    }
-
-    @Test
-    @DisplayName("startAccount - Deve chamar saveItem, saveAccount e saveTransactions em sequencia")
-    void startAccount_Success() throws IOException {
+    @DisplayName("startAccount - Busca tudo na Pluggy e so entao abre a transacao para persistir")
+    void startAccount_Success_httpBeforeTransaction() {
         SaveItemDTO dto = new SaveItemDTO("item-123");
-        Item mockItem = new Item();
-        mockItem.setPluggyItemId("item-123");
-
-        AccountEntity mockAcc = new AccountEntity();
-        List<AccountEntity> accounts = List.of(mockAcc);
-
         User user = new User();
-        when(webhookService.saveItem(dto, user)).thenReturn(mockItem);
-        when(webhookService.saveAccount("item-123", mockItem)).thenReturn(accounts);
+        ItemResponse itemResponse = mock(ItemResponse.class);
+        Account acc = account("acc-1");
+        Item mockItem = new Item();
+        List<AccountEntity> saved = List.of(new AccountEntity());
+        Map<String, List<Transaction>> txs = Map.of("acc-1", List.of());
+        when(webhookService.fetchItem(dto, user)).thenReturn(itemResponse);
+        when(webhookService.fetchAccounts("item-123")).thenReturn(List.of(acc));
+        when(webhookService.fetchTransactions(List.of("acc-1"))).thenReturn(txs);
+        when(webhookService.saveItem(itemResponse, user)).thenReturn(mockItem);
+        when(webhookService.saveAccounts(List.of(acc), mockItem)).thenReturn(saved);
 
         pluggyService.startAccount(dto, user);
 
-        verify(webhookService, times(1)).saveItem(dto, user);
-        verify(webhookService, times(1)).saveAccount("item-123", mockItem);
-        verify(webhookService, times(1)).saveTransactions("item-123", mockItem, accounts);
+        InOrder order = inOrder(webhookService, transactionManager);
+        order.verify(webhookService).fetchItem(dto, user);
+        order.verify(webhookService).fetchAccounts("item-123");
+        order.verify(webhookService).fetchTransactions(List.of("acc-1"));
+        order.verify(transactionManager).getTransaction(any());
+        order.verify(webhookService).saveItem(itemResponse, user);
+        order.verify(webhookService).saveAccounts(List.of(acc), mockItem);
+        order.verify(webhookService).saveNewTransactions(txs, saved);
+        order.verify(transactionManager).commit(any());
+    }
+
+    @Test
+    @DisplayName("startAccount - Falha da Pluggy no meio nao abre transacao nem salva nada")
+    void startAccount_pluggyFailsMidway_savesNothing() {
+        SaveItemDTO dto = new SaveItemDTO("item-123");
+        User user = new User();
+        ItemResponse itemResponse = mock(ItemResponse.class);
+        when(webhookService.fetchItem(dto, user)).thenReturn(itemResponse);
+        Account acc = account("acc-1");
+        when(webhookService.fetchAccounts("item-123")).thenReturn(List.of(acc));
+        when(webhookService.fetchTransactions(anyList())).thenThrow(new ExternalServiceException("fora"));
+
+        assertThrows(ExternalServiceException.class, () -> pluggyService.startAccount(dto, user));
+
+        verify(transactionManager, never()).getTransaction(any());
+        verify(webhookService, never()).saveItem(any(), any());
+    }
+
+    @Test
+    @DisplayName("startAccount - Item de outro usuario nao chega a buscar contas")
+    void startAccount_forbidden_stopsBeforeFetchingAccounts() {
+        SaveItemDTO dto = new SaveItemDTO("item-123");
+        User user = new User();
+        when(webhookService.fetchItem(dto, user)).thenThrow(new ForbiddenException("x"));
+
+        assertThrows(ForbiddenException.class, () -> pluggyService.startAccount(dto, user));
+
+        verify(webhookService, never()).fetchAccounts(any());
     }
 
     @Test
     @DisplayName("update - Deve atualizar contas e transacoes quando o evento for item/updated")
-    void update_ItemUpdated_Success() throws IOException {
-        WebhookEventPayload payload = new WebhookEventPayload();
-        payload.setItemId("item-123");
-        payload.setEvent(WebhookEventType.ITEM_UPDATED);
-
+    void update_ItemUpdated_Success() {
         Item item = itemOf(UUID.randomUUID());
-
         when(itemRepository.findByPluggyItemId("item-123")).thenReturn(Optional.of(item));
 
-        pluggyService.update(payload);
+        pluggyService.update(payload(WebhookEventType.ITEM_UPDATED));
 
         assertEquals("UPDATED", item.getStatus());
-        verify(webhookService, times(1)).updateAccount("item-123", item);
-        verify(webhookService, times(1)).updateTransicional("item-123", item);
+        verify(webhookService).saveAccounts(anyList(), eq(item));
         verify(itemRepository, times(1)).save(item);
     }
 
     @Test
     @DisplayName("update - Deve apenas alterar status para ERROR quando o evento for item/error")
-    void update_ItemError_Success() throws IOException {
+    void update_ItemError_Success() {
         WebhookEventPayload payload = new WebhookEventPayload();
         payload.setItemId("item-123");
         payload.setEvent(WebhookEventType.ITEM_ERROR);
@@ -191,8 +275,7 @@ class PluggyServiceTest {
         pluggyService.update(payload);
 
         assertEquals("ERROR", item.getStatus());
-        verify(webhookService, never()).updateAccount(any(), any());
-        verify(webhookService, never()).updateTransicional(any(), any());
+        verifyNoInteractions(webhookService);
         verify(itemRepository, times(1)).save(item);
     }
 

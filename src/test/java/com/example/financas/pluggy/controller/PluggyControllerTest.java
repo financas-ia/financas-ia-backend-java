@@ -152,7 +152,7 @@ class PluggyControllerTest {
 
         mockMvc.perform(get("/pluggy/connect-token"))
                 .andExpect(status().isBadGateway())
-                .andExpect(jsonPath("$.message").value("Error generating token in Pluggy"))
+                .andExpect(jsonPath("$.message").value("Servico de Open Finance indisponivel no momento"))
                 .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("Connection error"))));
     }
 
