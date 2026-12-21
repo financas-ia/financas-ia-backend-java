@@ -1,6 +1,6 @@
 package com.example.financas.config.security;
 
-import com.example.financas.config.jwt.AcessTokenJwt;
+import com.example.financas.config.jwt.AccessTokenJwt;
 import com.example.financas.config.jwt.PreAuthTokenJwt;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.domain.enums.RoleUser;
@@ -167,7 +167,7 @@ class PreAuthTokenFilterTest {
 
     @Test
     void doFilter_accessToken_doesNotAuthenticate() throws Exception {
-        String access = new AcessTokenJwt(ACCESS_SECRET, Duration.ofMinutes(10), Clock.systemUTC()).generateToken("u@x.com", java.util.UUID.nameUUIDFromBytes("u@x.com".getBytes()));
+        String access = new AccessTokenJwt(ACCESS_SECRET, Duration.ofMinutes(10), Clock.systemUTC()).generateToken("u@x.com", java.util.UUID.nameUUIDFromBytes("u@x.com".getBytes()));
 
         run(request("/auth/verify-2fa", "Bearer " + access));
 

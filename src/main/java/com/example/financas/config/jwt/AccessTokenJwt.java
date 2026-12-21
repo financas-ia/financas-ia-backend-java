@@ -13,13 +13,13 @@ import java.time.Instant;
 import java.util.UUID;
 
 @Service
-public class AcessTokenJwt {
+public class AccessTokenJwt {
 
     private final String secret;
     private final Duration ttl;
     private final Clock clock;
 
-    public AcessTokenJwt(@Value("${api.security.token.secret}") String secret,
+    public AccessTokenJwt(@Value("${api.security.token.secret}") String secret,
                          @Value("${api.security.token.ttl:PT10M}") Duration ttl,
                          Clock clock) {
         this.secret = secret;
@@ -57,7 +57,7 @@ public class AcessTokenJwt {
         }
     }
 
-    public String validadeToken (String token) {
+    public String validateToken (String token) {
         try {
             Algorithm algorithm = Algorithm.HMAC256(secret);
             return JwtVerifiers.build(algorithm, clock)

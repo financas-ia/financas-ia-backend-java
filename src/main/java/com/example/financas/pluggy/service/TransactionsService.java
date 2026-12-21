@@ -1,5 +1,6 @@
 package com.example.financas.pluggy.service;
 
+import com.example.financas.shared.money.MoneyUtil;
 import com.example.financas.category.domain.entity.Category;
 import com.example.financas.category.repository.CategoryRepository;
 import com.example.financas.shared.exception.ForbiddenException;
@@ -20,7 +21,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.YearMonth;
@@ -98,7 +98,7 @@ public class TransactionsService {
                     TransactionalCategoryAmountDTO response = new TransactionalCategoryAmountDTO(
                           a.category(),
                           a.SUM(),
-                          a.SUM().divide(BigDecimal.valueOf(newRange), 2, RoundingMode.HALF_UP)
+                          MoneyUtil.divide(a.SUM(), BigDecimal.valueOf(newRange))
                     );
                     return response;
                 }
@@ -137,22 +137,6 @@ public class TransactionsService {
         return transactionsRepository.findByUserIdAndTransactionId(user.getId(), transactionId)
                 .map(TransactionsResponseDTO::new)
                 .orElseThrow(() -> new NotFoundException("Transação não encontrada para o usuário."));
-    }
-
-    public List<Transactions> findPositiveTransactions(List<Transactions> transactions) {
-        List<Transactions> positiveTransactions = transactions.stream()
-                .filter(t-> t.getAmount().compareTo(BigDecimal.ZERO) > 0)
-                .toList();
-
-        return positiveTransactions;
-    }
-
-    public List<Transactions> findNegativeTransactions(List<Transactions> transactions) {
-        List<Transactions> negativeTransactions = transactions.stream()
-                .filter(t -> t.getAmount().compareTo(BigDecimal.ZERO) < 0)
-                .toList();
-
-        return negativeTransactions;
     }
 
     @Transactional(readOnly = true)

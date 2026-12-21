@@ -12,13 +12,13 @@ import java.time.ZoneOffset;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class AcessTokenJwtTest {
+class AccessTokenJwtTest {
 
     private static final String SECRET = "test-secret-with-more-than-32-characters-xxxx";
     private static final Instant NOW = Instant.parse("2026-01-10T12:00:00Z");
 
-    private AcessTokenJwt jwt(Clock clock, Duration ttl) {
-        return new AcessTokenJwt(SECRET, ttl, clock);
+    private AccessTokenJwt jwt(Clock clock, Duration ttl) {
+        return new AccessTokenJwt(SECRET, ttl, clock);
     }
 
     private Clock fixed(ZoneId zone) {
@@ -42,13 +42,13 @@ class AcessTokenJwtTest {
 
     @Test
     void validate_tokenWithinTtl_returnsSubject() {
-        AcessTokenJwt jwt = jwt(Clock.systemUTC(), Duration.ofMinutes(10));
-        assertEquals("a@x.com", jwt.validadeToken(jwt.generateToken("a@x.com", java.util.UUID.nameUUIDFromBytes("a@x.com".getBytes()))));
+        AccessTokenJwt jwt = jwt(Clock.systemUTC(), Duration.ofMinutes(10));
+        assertEquals("a@x.com", jwt.validateToken(jwt.generateToken("a@x.com", java.util.UUID.nameUUIDFromBytes("a@x.com".getBytes()))));
     }
 
     @Test
     void validateIdentity_validToken_returnsEmailAndUserId() {
-        AcessTokenJwt jwt = jwt(Clock.systemUTC(), Duration.ofMinutes(10));
+        AccessTokenJwt jwt = jwt(Clock.systemUTC(), Duration.ofMinutes(10));
         java.util.UUID id = java.util.UUID.randomUUID();
 
         TokenIdentity identity = jwt.validateIdentity(jwt.generateToken("a@x.com", id));
@@ -68,12 +68,12 @@ class AcessTokenJwtTest {
         Duration ttl = Duration.ofMinutes(10);
         Clock past = Clock.fixed(Instant.now().minus(ttl).minusSeconds(60), ZoneOffset.UTC);
         String token = jwt(past, ttl).generateToken("a@x.com", java.util.UUID.nameUUIDFromBytes("a@x.com".getBytes()));
-        assertNull(jwt(Clock.systemUTC(), ttl).validadeToken(token));
+        assertNull(jwt(Clock.systemUTC(), ttl).validateToken(token));
     }
 
     @Test
     void generate_twoTokensSameEmail_haveDifferentJti() {
-        AcessTokenJwt jwt = jwt(fixed(ZoneOffset.UTC), Duration.ofMinutes(10));
+        AccessTokenJwt jwt = jwt(fixed(ZoneOffset.UTC), Duration.ofMinutes(10));
         String a = JWT.decode(jwt.generateToken("a@x.com", java.util.UUID.nameUUIDFromBytes("a@x.com".getBytes()))).getId();
         String b = JWT.decode(jwt.generateToken("a@x.com", java.util.UUID.nameUUIDFromBytes("a@x.com".getBytes()))).getId();
         assertNotNull(a);
@@ -82,7 +82,7 @@ class AcessTokenJwtTest {
 
     @Test
     void validate_tokenSignedWithOtherSecret_isInvalid() {
-        String token = new AcessTokenJwt("outro-segredo-com-mais-de-32-caracteres-1", Duration.ofMinutes(10), Clock.systemUTC()).generateToken("a@x.com", java.util.UUID.nameUUIDFromBytes("a@x.com".getBytes()));
-        assertNull(jwt(Clock.systemUTC(), Duration.ofMinutes(10)).validadeToken(token));
+        String token = new AccessTokenJwt("outro-segredo-com-mais-de-32-caracteres-1", Duration.ofMinutes(10), Clock.systemUTC()).generateToken("a@x.com", java.util.UUID.nameUUIDFromBytes("a@x.com".getBytes()));
+        assertNull(jwt(Clock.systemUTC(), Duration.ofMinutes(10)).validateToken(token));
     }
 }

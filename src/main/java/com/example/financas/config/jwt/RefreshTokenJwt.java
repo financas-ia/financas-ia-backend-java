@@ -53,7 +53,7 @@ public class RefreshTokenJwt {
         return JWT.decode(token).getExpiresAtAsInstant();
     }
 
-    public String validadeToken(String token) {
+    public String validateToken(String token) {
         try {
             Algorithm algorithm = Algorithm.HMAC256(secret);
             return JwtVerifiers.build(algorithm, clock)

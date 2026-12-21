@@ -1,6 +1,6 @@
 package com.example.financas.config.security;
 
-import com.example.financas.config.jwt.AcessTokenJwt;
+import com.example.financas.config.jwt.AccessTokenJwt;
 import com.example.financas.user.domain.entity.User;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -19,11 +19,11 @@ import java.io.IOException;
 @Component
 public class SecurityFilter extends OncePerRequestFilter {
 
-    private final AcessTokenJwt acessTokenJwt;
+    private final AccessTokenJwt accessTokenJwt;
     private final UserDetailsService userDetailsService;
 
-    public SecurityFilter(AcessTokenJwt acessTokenJwt, UserDetailsService userDetailsService) {
-        this.acessTokenJwt = acessTokenJwt;
+    public SecurityFilter(AccessTokenJwt accessTokenJwt, UserDetailsService userDetailsService) {
+        this.accessTokenJwt = accessTokenJwt;
         this.userDetailsService = userDetailsService;
     }
 
@@ -31,7 +31,7 @@ public class SecurityFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
         var token = this.recoverToken(request);
         if (token != null) {
-            var identity = acessTokenJwt.validateIdentity(token);
+            var identity = accessTokenJwt.validateIdentity(token);
             if (identity != null) {
                 try {
                     UserDetails user = userDetailsService.loadUserByUsername(identity.email());

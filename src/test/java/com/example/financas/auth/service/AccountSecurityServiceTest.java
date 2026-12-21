@@ -68,7 +68,7 @@ class AccountSecurityServiceTest {
         assertThrows(BadRequestException.class, () -> service.requestEnableTwoFactor(user, "errada1"));
 
         verify(authAttemptService).recordAccountPasswordFailure("a@x.com");
-        verify(twoFactorCodeService, never()).SaveTwoFactorCode(any(), anyString());
+        verify(twoFactorCodeService, never()).saveTwoFactorCode(any(), anyString());
         verify(twoFactorCodeService, never()).sendTwoFactorCode(anyString(), anyString());
     }
 
@@ -100,11 +100,11 @@ class AccountSecurityServiceTest {
 
     @Test
     void requestEnableTwoFactor_ok_savesAndSendsCode() {
-        when(twoFactorCodeService.genareteTwoFactorCode()).thenReturn("123456");
+        when(twoFactorCodeService.generateTwoFactorCode()).thenReturn("123456");
 
         service.requestEnableTwoFactor(user, "Senha1234");
 
-        verify(twoFactorCodeService).SaveTwoFactorCode(user, "123456");
+        verify(twoFactorCodeService).saveTwoFactorCode(user, "123456");
         verify(twoFactorCodeService).sendTwoFactorCode("a@x.com", "123456");
         assertFalse(user.isTwoFactorEnabled());
     }
@@ -119,7 +119,7 @@ class AccountSecurityServiceTest {
 
     @Test
     void requestEnableTwoFactor_mailFails_invalidatesCodeAndRethrows() {
-        when(twoFactorCodeService.genareteTwoFactorCode()).thenReturn("123456");
+        when(twoFactorCodeService.generateTwoFactorCode()).thenReturn("123456");
         doThrow(new IllegalStateException("smtp")).when(twoFactorCodeService).sendTwoFactorCode("a@x.com", "123456");
 
         assertThrows(IllegalStateException.class, () -> service.requestEnableTwoFactor(user, "Senha1234"));
@@ -202,7 +202,7 @@ class AccountSecurityServiceTest {
 
     @Test
     void requestEmailChange_ok_savesNormalizedPendingRequestAndMailsNewAddress() {
-        when(twoFactorCodeService.genareteTwoFactorCode()).thenReturn("654321");
+        when(twoFactorCodeService.generateTwoFactorCode()).thenReturn("654321");
         when(twoFactorCodeService.genExpirationTime()).thenReturn(NOW.plusSeconds(600));
 
         service.requestEmailChange(user, new ChangeEmailRequestDTO("Senha1234", "  Novo@X.com "));

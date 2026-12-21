@@ -43,7 +43,7 @@ class RefreshTokenJwtTest {
     @Test
     void validate_tokenWithinTtl_returnsSubject() {
         RefreshTokenJwt jwt = jwt(Clock.systemUTC(), Duration.ofDays(7));
-        assertEquals("a@x.com", jwt.validadeToken(jwt.generateToken("a@x.com")));
+        assertEquals("a@x.com", jwt.validateToken(jwt.generateToken("a@x.com")));
     }
 
     @Test
@@ -51,7 +51,7 @@ class RefreshTokenJwtTest {
         Duration ttl = Duration.ofDays(7);
         Clock past = Clock.fixed(Instant.now().minus(ttl).minusSeconds(60), ZoneOffset.UTC);
         String token = jwt(past, ttl).generateToken("a@x.com");
-        assertNull(jwt(Clock.systemUTC(), ttl).validadeToken(token));
+        assertNull(jwt(Clock.systemUTC(), ttl).validateToken(token));
     }
 
     @Test
@@ -66,6 +66,6 @@ class RefreshTokenJwtTest {
     @Test
     void validate_tokenSignedWithOtherSecret_isInvalid() {
         String token = new RefreshTokenJwt("outro-segredo-com-mais-de-32-caracteres-1", Duration.ofDays(7), Clock.systemUTC()).generateToken("a@x.com");
-        assertNull(jwt(Clock.systemUTC(), Duration.ofDays(7)).validadeToken(token));
+        assertNull(jwt(Clock.systemUTC(), Duration.ofDays(7)).validateToken(token));
     }
 }

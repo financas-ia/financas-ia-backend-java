@@ -1,17 +1,16 @@
 package com.example.financas.auth.domain.dto;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.NotBlank;
 
 public record LoginResponseDTO(
+        // O JSON mantem o nome antigo "acessToken" (grafia errada) por compatibilidade com o front (D7);
+        // o nome interno ja e accessToken.
         @NotBlank
-        String acessToken,
+        @JsonProperty("acessToken")
+        String accessToken,
 
         @NotBlank
         String refreshToken
 ) {
-
-    public LoginResponseDTO(String acessToken, String refreshToken) {
-        this.acessToken = acessToken;
-        this.refreshToken = refreshToken;
-    }
 }

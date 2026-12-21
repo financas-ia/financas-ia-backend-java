@@ -405,6 +405,7 @@ class WebhookServiceTest {
         Account accResponse = mock(Account.class);
         when(accResponse.getId()).thenReturn("acc-pluggy-1");
         when(accResponse.getBalance()).thenReturn(500.0);
+        when(accResponse.getCurrencyCode()).thenReturn("BRL");
         AccountEntity existingAcc = new AccountEntity();
         existingAcc.setPluggyAccountId("acc-pluggy-1");
         when(accountRepository.findByIds(List.of("acc-pluggy-1"))).thenReturn(List.of(existingAcc));
@@ -423,6 +424,7 @@ class WebhookServiceTest {
         Account accResponse = mock(Account.class);
         when(accResponse.getId()).thenReturn("kept");
         when(accResponse.getBalance()).thenReturn(10.005);
+        when(accResponse.getCurrencyCode()).thenReturn("BRL");
         AccountEntity kept = new AccountEntity();
         kept.setPluggyAccountId("kept");
         kept.setActive(false);
@@ -436,7 +438,7 @@ class WebhookServiceTest {
 
         assertTrue(kept.isActive());
         assertFalse(gone.isActive());
-        assertEquals(new BigDecimal("10.00"), kept.getBalance());
+        assertEquals(new BigDecimal("10.01"), kept.getBalance());
     }
 
     @Test
@@ -456,6 +458,105 @@ class WebhookServiceTest {
     void saveAccounts_empty_doesNothing() {
         assertTrue(webhookService.saveAccounts(List.of(), new Item()).isEmpty());
         verifyNoInteractions(accountRepository);
+    }
+
+    private static Account accountOf(String id, String currency) {
+        Account a = mock(Account.class);
+        when(a.getId()).thenReturn(id);
+        when(a.getCurrencyCode()).thenReturn(currency);
+        lenient().when(a.getBalance()).thenReturn(10.0);
+        lenient().when(a.getType()).thenReturn("BANK");
+        return a;
+    }
+
+    @Test
+    @DisplayName("saveAccounts - So a conta BRL e persistida; a USD e ignorada")
+    void saveAccounts_brlAndUsd_persistsOnlyBrl() {
+        Account brl = accountOf("brl-1", "BRL");
+        Account usd = accountOf("usd-1", "USD");
+        when(accountRepository.findByIds(List.of("brl-1", "usd-1"))).thenReturn(List.of());
+        when(accountRepository.saveAll(anyList())).thenAnswer(i -> i.getArguments()[0]);
+
+        List<AccountEntity> result = webhookService.saveAccounts(List.of(brl, usd), new Item());
+
+        assertEquals(1, result.size());
+        assertEquals("brl-1", result.get(0).getPluggyAccountId());
+        assertEquals("BRL", result.get(0).getCurrencyCode());
+    }
+
+    @Test
+    @DisplayName("saveAccounts - Moeda em minusculas ou com espacos e aceita")
+    void saveAccounts_lowercaseOrPaddedBrl_isAccepted() {
+        Account lower = accountOf("a", "brl");
+        Account padded = accountOf("b", " BRL ");
+        when(accountRepository.findByIds(List.of("a", "b"))).thenReturn(List.of());
+        when(accountRepository.saveAll(anyList())).thenAnswer(i -> i.getArguments()[0]);
+
+        assertEquals(2, webhookService.saveAccounts(List.of(lower, padded), new Item()).size());
+    }
+
+    @Test
+    @DisplayName("saveAccounts - Moeda nula ou em branco e ignorada")
+    void saveAccounts_nullOrBlankCurrency_isIgnored() {
+        Account nul = accountOf("a", null);
+        Account blank = accountOf("b", "  ");
+        when(accountRepository.findByIds(List.of("a", "b"))).thenReturn(List.of());
+
+        assertTrue(webhookService.saveAccounts(List.of(nul, blank), new Item()).isEmpty());
+
+        verify(accountRepository, never()).saveAll(anyList());
+    }
+
+    @Test
+    @DisplayName("saveAccounts - Item so com contas nao-BRL nao inativa contas BRL antigas")
+    void saveAccounts_onlyNonBrl_keepsOldBrlAccountsActive() {
+        Item item = new Item();
+        item.setId(UUID.randomUUID());
+        Account usd = accountOf("usd-1", "USD");
+        when(accountRepository.findByIds(List.of("usd-1"))).thenReturn(List.of());
+
+        assertTrue(webhookService.saveAccounts(List.of(usd), item).isEmpty());
+
+        verify(accountRepository, never()).findByItem(any());
+        verify(accountRepository, never()).saveAll(anyList());
+    }
+
+    @Test
+    @DisplayName("saveAccounts - Conta existente que passa a vir em USD fica inativa")
+    void saveAccounts_existingAccountTurnsUsd_becomesInactive() {
+        Item item = new Item();
+        item.setId(UUID.randomUUID());
+        AccountEntity existing = new AccountEntity();
+        existing.setPluggyAccountId("acc-1");
+        existing.setActive(true);
+        BigDecimal balance = new BigDecimal("5.00");
+        existing.setBalance(balance);
+        Account usd = accountOf("acc-1", "USD");
+        when(accountRepository.findByIds(List.of("acc-1"))).thenReturn(List.of(existing));
+
+        webhookService.saveAccounts(List.of(usd), item);
+
+        assertFalse(existing.isActive());
+        assertEquals(balance, existing.getBalance());
+        verify(accountRepository).saveAll(List.of(existing));
+    }
+
+    @Test
+    @DisplayName("saveAccounts - Reprocessar o mesmo payload com BRL e USD da o mesmo resultado")
+    void saveAccounts_samePayloadTwice_isIdempotent() {
+        Account brl = accountOf("brl-1", "BRL");
+        Account usd = accountOf("usd-1", "USD");
+        AccountEntity entity = new AccountEntity();
+        entity.setPluggyAccountId("brl-1");
+        when(accountRepository.findByIds(List.of("brl-1", "usd-1"))).thenReturn(List.of(), List.of(entity));
+        when(accountRepository.saveAll(anyList())).thenAnswer(i -> i.getArguments()[0]);
+
+        List<AccountEntity> first = webhookService.saveAccounts(List.of(brl, usd), new Item());
+        List<AccountEntity> second = webhookService.saveAccounts(List.of(brl, usd), new Item());
+
+        assertEquals(1, first.size());
+        assertEquals(1, second.size());
+        assertEquals("brl-1", second.get(0).getPluggyAccountId());
     }
 
     private Transaction pluggyTransaction(String id, Double amount, String date, String category, TransactionType type) {
