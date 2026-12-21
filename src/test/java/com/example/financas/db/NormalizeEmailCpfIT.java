@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -101,7 +101,7 @@ class NormalizeEmailCpfIT extends PostgresIT {
 
         mvc.perform(postJson("/auth/request-password-recovery", Map.of("email", email.replace("@x.com", "@X.COM"))))
                 .andExpect(status().isOk());
-        verify(mailService, atLeastOnce()).sendResetPasswordEmail(eq(email), anyString());
+        verify(mailService, timeout(5000).atLeastOnce()).sendResetPasswordEmail(eq(email), anyString());
     }
 
     @Test

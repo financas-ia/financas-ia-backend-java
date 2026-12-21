@@ -39,6 +39,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -265,7 +266,7 @@ class RlsHttpIT extends PostgresIT {
 
         mvc.perform(postJson("/auth/request-password-recovery", java.util.Map.of("email", a.email()))).andExpect(status().isOk());
         ArgumentCaptor<String> token = ArgumentCaptor.forClass(String.class);
-        verify(mailService).sendResetPasswordEmail(eq(a.email()), token.capture());
+        verify(mailService, timeout(5000)).sendResetPasswordEmail(eq(a.email()), token.capture());
 
         mvc.perform(postJson("/auth/reset-password", java.util.Map.of("newPassword", "Nova12345")).param("token", token.getValue()))
                 .andExpect(status().isOk());
