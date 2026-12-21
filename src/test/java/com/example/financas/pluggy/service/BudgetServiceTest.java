@@ -70,6 +70,9 @@ public class BudgetServiceTest {
     @Captor
     private ArgumentCaptor<List<Budget>> budgetCaptor;
 
+    private final io.micrometer.core.instrument.simple.SimpleMeterRegistry meters =
+            new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+
     private BudgetService budgetService;
 
     @BeforeEach
@@ -80,7 +83,7 @@ public class BudgetServiceTest {
     private BudgetService serviceAt(String instant) {
         Clock clock = Clock.fixed(Instant.parse(instant), ZoneOffset.UTC);
         return new BudgetService(userRepository, budgetRepository, transactionsRepository,
-                forecastService, clock, transactionManager, 500);
+                forecastService, clock, transactionManager, meters, 500);
     }
 
     private User userWithId(UUID id) {
@@ -283,6 +286,39 @@ public class BudgetServiceTest {
         assertNotNull(seen.get());
         assertTrue(seen.get().system());
         assertEquals("job:budget-monthly", seen.get().reason());
+    }
+
+    @Test
+    void createBudget_success_recordsTimerAndSuccessCounter() {
+        when(userRepository.find(eq(null), any(Pageable.class))).thenReturn(List.of());
+
+        budgetService.createBudget();
+
+        assertEquals(1, meters.get("job.budget").tag("job", "monthly").timer().count());
+        assertEquals(1.0, meters.get("job.budget.runs").tag("job", "monthly").tag("outcome", "success").counter().count());
+        assertNull(org.slf4j.MDC.get("correlationId"));
+    }
+
+    @Test
+    void createBudget_jobThrows_recordsFailureAndRethrows() {
+        when(userRepository.find(eq(null), any(Pageable.class))).thenThrow(new IllegalStateException("db"));
+
+        assertThrows(IllegalStateException.class, () -> budgetService.createBudget());
+
+        assertEquals(1.0, meters.get("job.budget.runs").tag("job", "monthly").tag("outcome", "failure").counter().count());
+        assertEquals(1, meters.get("job.budget").tag("job", "monthly").timer().count());
+    }
+
+    @Test
+    void updateBudget_success_recordsDailyMetrics() {
+        when(userRepository.findAllIds(eq(null), any(Pageable.class))).thenReturn(List.of());
+
+        budgetService.updateBudget();
+
+        assertEquals(1, meters.get("job.budget").tag("job", "daily").timer().count());
+        assertEquals(1.0, meters.get("job.budget.runs").tag("job", "daily").tag("outcome", "success").counter().count());
+        meters.getMeters().forEach(m -> m.getId().getTags().forEach(t ->
+                assertTrue(java.util.Set.of("job", "outcome").contains(t.getKey()), t.getKey())));
     }
 
     @Test

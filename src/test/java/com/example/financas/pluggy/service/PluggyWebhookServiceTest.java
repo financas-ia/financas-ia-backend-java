@@ -27,6 +27,7 @@ class PluggyWebhookServiceTest {
     private ItemRepository itemRepository;
     private WebhookEventRepository eventRepository;
     private PluggyWebhookService service;
+    private final io.micrometer.core.instrument.simple.SimpleMeterRegistry meters = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
 
     @BeforeEach
     void setUp() {
@@ -34,7 +35,7 @@ class PluggyWebhookServiceTest {
         itemRepository = mock(ItemRepository.class);
         eventRepository = mock(WebhookEventRepository.class);
         service = new PluggyWebhookService(pluggyService, itemRepository, eventRepository,
-                Clock.fixed(Instant.parse("2026-12-20T12:00:00Z"), ZoneOffset.UTC), Runnable::run);
+                Clock.fixed(Instant.parse("2026-12-20T12:00:00Z"), ZoneOffset.UTC), meters, Runnable::run);
         when(itemRepository.findByPluggyItemId("i-1")).thenReturn(Optional.of(new Item()));
     }
 
@@ -99,6 +100,85 @@ class PluggyWebhookServiceTest {
 
         verify(pluggyService).process(PluggyWebhookEvent.ITEM_ERROR, "i-1");
         verify(eventRepository, never()).register(any(), any(), any(), any(), any());
+    }
+
+    private double received(String eventType, String outcome) {
+        return meters.get("pluggy.webhook.received").tag("event_type", eventType).tag("outcome", outcome).counter().count();
+    }
+
+    @Test
+    void receive_eventoNovo_contaAcceptedERegistraTimer() {
+        when(eventRepository.register(any(), eq("e-1"), any(), any(), any())).thenReturn(1);
+
+        service.receive(request("e-1", "item/updated", "i-1"));
+
+        assertEquals(1.0, received("ITEM_UPDATED", "accepted"));
+        assertEquals(1, meters.get("pluggy.webhook.processing").timer().count());
+    }
+
+    @Test
+    void receive_eventoDuplicado_contaDuplicateEProcessaUmaVez() {
+        when(eventRepository.register(any(), eq("e-1"), any(), any(), any())).thenReturn(1, 0);
+
+        service.receive(request("e-1", "item/updated", "i-1"));
+        service.receive(request("e-1", "item/updated", "i-1"));
+
+        assertEquals(1.0, received("ITEM_UPDATED", "accepted"));
+        assertEquals(1.0, received("ITEM_UPDATED", "duplicate"));
+        verify(pluggyService, times(1)).process(PluggyWebhookEvent.ITEM_UPDATED, "i-1");
+    }
+
+    @Test
+    void receive_tipoInesperado_usaTagOtherSemVazarOValor() {
+        service.receive(request("e-1", "evento/qualquer-coisa-123", "i-1"));
+
+        assertEquals(1.0, received("other", "rejected"));
+        assertTrue(meters.getMeters().stream().flatMap(m -> m.getId().getTags().stream())
+                .noneMatch(t -> t.getValue().contains("qualquer")));
+    }
+
+    @Test
+    void receive_itemDesconhecido_contaRejected() {
+        when(itemRepository.findByPluggyItemId("x")).thenReturn(Optional.empty());
+
+        assertThrows(NotFoundException.class, () -> service.receive(request("e-1", "item/updated", "x")));
+
+        assertEquals(1.0, received("ITEM_UPDATED", "rejected"));
+    }
+
+    @Test
+    void receive_falhaNoProcessamento_contaFailed() {
+        when(eventRepository.register(any(), eq("e-1"), any(), any(), any())).thenReturn(1);
+        doThrow(new IllegalStateException("fora")).when(pluggyService).process(PluggyWebhookEvent.ITEM_UPDATED, "i-1");
+
+        service.receive(request("e-1", "ITEM_UPDATED", "i-1"));
+
+        assertEquals(1.0, received("ITEM_UPDATED", "failed"));
+    }
+
+    @Test
+    void receive_processamentoAssincrono_carregaCorrelationIdDaOrigem() {
+        java.util.concurrent.atomic.AtomicReference<String> seen = new java.util.concurrent.atomic.AtomicReference<>();
+        doAnswer(inv -> {
+            seen.set(org.slf4j.MDC.get("correlationId"));
+            return null;
+        }).when(pluggyService).process(PluggyWebhookEvent.ITEM_UPDATED, "i-1");
+        when(eventRepository.register(any(), eq("e-1"), any(), any(), any())).thenReturn(1);
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            PluggyWebhookService async = new PluggyWebhookService(pluggyService, itemRepository, eventRepository,
+                    Clock.fixed(Instant.parse("2026-12-20T12:00:00Z"), ZoneOffset.UTC), meters, pool);
+            org.slf4j.MDC.put("correlationId", "origem-1");
+            async.receive(request("e-1", "item/updated", "i-1"));
+            pool.shutdown();
+            assertTrue(pool.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            org.slf4j.MDC.remove("correlationId");
+        }
+
+        assertEquals("origem-1", seen.get());
     }
 
     @Test

@@ -58,7 +58,7 @@ public class GeminiCategorizationProvider implements CategorizationProvider {
         }
         String userPrompt = userPrompt(text, categories);
         // client() dentro do executor: falha ao criar o client (ex.: sem bean do builder) tambem vira "sem sugestao"
-        CategoryChoice choice = callExecutor.call(() -> client().prompt()
+        CategoryChoice choice = callExecutor.call("categorization", () -> client().prompt()
                 .system(SYSTEM_PROMPT)
                 .user(userPrompt)
                 .call()

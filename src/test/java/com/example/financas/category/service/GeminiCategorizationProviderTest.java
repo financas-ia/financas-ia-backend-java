@@ -52,7 +52,7 @@ class GeminiCategorizationProviderTest {
     @BeforeEach
     void setup() {
         AiProperties props = new AiProperties(Duration.ofSeconds(5), null, null, null);
-        provider = new GeminiCategorizationProvider(builderProvider, new AiCallExecutor(props), candidates);
+        provider = new GeminiCategorizationProvider(builderProvider, new AiCallExecutor(props, new io.micrometer.core.instrument.simple.SimpleMeterRegistry()), candidates);
         lenient().when(builderProvider.getObject()).thenReturn(builder);
         lenient().when(builder.build()).thenReturn(chatClient);
         lenient().when(chatClient.prompt()).thenReturn(requestSpec);

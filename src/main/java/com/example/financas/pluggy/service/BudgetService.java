@@ -11,6 +11,8 @@ import com.example.financas.pluggy.repository.spec.BudgetSpec;
 import com.example.financas.pluggy.service.forecast.ForecastService;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.repository.UserRepository;
+import com.example.financas.shared.metrics.JobMetrics;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -53,6 +55,7 @@ public class BudgetService {
     private final Clock clock;
     private final TransactionTemplate transactionTemplate;
     private final int tamanhoLote;
+    private final JobMetrics jobMetrics;
 
     public BudgetService(
             UserRepository userRepository,
@@ -61,6 +64,7 @@ public class BudgetService {
             ForecastService forecastService,
             Clock clock,
             PlatformTransactionManager transactionManager,
+            MeterRegistry meterRegistry,
             @Value("${financas.budget.batch-size:500}") int tamanhoLote){
         this.userRepository = userRepository;
         this.budgetRepository = budgetRepository;
@@ -69,6 +73,7 @@ public class BudgetService {
         this.clock = clock;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.tamanhoLote = tamanhoLote;
+        this.jobMetrics = new JobMetrics(meterRegistry);
     }
 
     /**
@@ -85,7 +90,7 @@ public class BudgetService {
         String monthYear = current.format(MONTH_YEAR_FORMAT);
 
         // Job sem usuario logado: contexto de sistema (ADR-010). O bloco abre antes; cada lote abre a propria transacao.
-        SystemContext.run("job:budget-monthly", () -> {
+        jobMetrics.run("job.budget", "monthly", () -> SystemContext.run("job:budget-monthly", () -> {
             log.info("Job mensal de budgets iniciado: {}", monthYear);
             int total = 0;
             UUID lastId = null;
@@ -101,7 +106,7 @@ public class BudgetService {
                 }
             } while (!users.isEmpty());
             log.info("Job mensal de budgets concluido: {} usuarios", total);
-        });
+        }));
     }
 
     void saveBudgets(List<User> users, OffsetDateTime start, OffsetDateTime end, String monthYear, YearMonth month) {
@@ -179,7 +184,7 @@ public class BudgetService {
         OffsetDateTime endDate = today.atStartOfDay(SAO_PAULO).toOffsetDateTime();
         String targetMonthYear = YearMonth.from(yesterday).format(MONTH_YEAR_FORMAT);
 
-        SystemContext.run("job:budget-daily", () -> {
+        jobMetrics.run("job.budget", "daily", () -> SystemContext.run("job:budget-daily", () -> {
             log.info("Job diario de budgets iniciado: {}", targetMonthYear);
             int total = 0;
             UUID lastId = null;
@@ -196,7 +201,7 @@ public class BudgetService {
                 }
             } while (!users.isEmpty());
             log.info("Job diario de budgets concluido: {} usuarios", total);
-        });
+        }));
     }
 
     void updateExpenses(List<UUID> userIds, String monthYear, OffsetDateTime start, OffsetDateTime end) {

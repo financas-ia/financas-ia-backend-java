@@ -153,7 +153,7 @@ public class InsightService {
                         new UserMessage("Gere o insight do mês " + monthYear + ".")),
                 ChatOptions.builder().maxTokens(MAX_OUTPUT_TOKENS).build());
         // outra thread, sem transacao: so o ChatClient (sem memoria) aqui dentro
-        String text = this.callExecutor.call(() -> {
+        String text = this.callExecutor.call("insight", () -> {
             String reply = this.chatClient.prompt(prompt).call().content();
             return reply == null || reply.isBlank() ? null : reply.trim();
         });
