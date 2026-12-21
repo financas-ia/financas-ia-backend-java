@@ -196,6 +196,23 @@ class FinancialContextBuilderTest {
     }
 
     @Test
+    void buildForMonth_closedMonth_usesReferenceMonthAndLabel() {
+        when(transactionsRepository.sumExpensesByUserAndPeriod(any(), any(), any())).thenReturn(new BigDecimal("100"));
+        when(transactionsRepository.sumIncomeByUserAndPeriod(any(), any(), any())).thenReturn(new BigDecimal("300"));
+        when(budgetRepository.findBudgetByUserAndMonthYear(userId, "11/2026")).thenReturn(Optional.empty());
+
+        String ctx = builder.build(userId, java.time.YearMonth.of(2026, 11));
+
+        assertTrue(ctx.contains("Mês de referência: 11/2026"));
+        assertFalse(ctx.contains("Mês atual"));
+        assertTrue(ctx.contains("Maiores categorias de despesa em 10/2026"));
+        ArgumentCaptor<OffsetDateTime> start = ArgumentCaptor.forClass(OffsetDateTime.class);
+        verify(transactionsRepository, org.mockito.Mockito.times(2))
+                .topExpenseCategories(eq(userId), start.capture(), any(), any(Pageable.class));
+        assertEquals(OffsetDateTime.parse("2026-11-01T00:00:00-03:00"), start.getAllValues().get(0));
+    }
+
+    @Test
     void sanitize_nullOrBlank_returnsPlaceholder() {
         assertEquals("Sem categoria", FinancialContextBuilder.sanitize(null));
         assertEquals("Sem categoria", FinancialContextBuilder.sanitize("  <> "));

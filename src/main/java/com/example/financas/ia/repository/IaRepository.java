@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -23,6 +24,10 @@ public interface IaRepository extends JpaRepository<Ia, UUID> {
     Page<Ia> findByUserId(UUID userId, Pageable pageable);
 
     long countByUserIdAndMonthYearAndSource(UUID userId, String monthYear, IaSource source);
+
+    /** Geracoes de uma origem criadas em [from, to): base do limite sob demanda por mes de calendario. */
+    long countByUserIdAndSourceAndCreatedAtGreaterThanEqualAndCreatedAtLessThan(
+            UUID userId, IaSource source, Instant from, Instant to);
 
     @Modifying
     @Query("DELETE FROM Ia i WHERE i.user.id = :userId")
