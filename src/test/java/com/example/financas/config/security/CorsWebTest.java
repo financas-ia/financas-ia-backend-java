@@ -2,7 +2,7 @@ package com.example.financas.config.security;
 
 import com.example.financas.auth.service.AuthService;
 import com.example.financas.auth.controller.AuthController;
-import com.example.financas.config.jwt.AcessTokenJwt;
+import com.example.financas.config.jwt.AccessTokenJwt;
 import com.example.financas.config.jwt.PreAuthTokenJwt;
 import com.example.financas.shared.exception.RestExceptionHandle;
 import com.example.financas.user.controller.UserController;
@@ -37,7 +37,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @Import({SecurityConfig.class, CorsConfig.class, SecurityFilter.class, PreAuthTokenFilter.class,
         RestAuthenticationEntryPoint.class, RestAccessDeniedHandler.class,
-        AcessTokenJwt.class, PreAuthTokenJwt.class, RestExceptionHandle.class, com.example.financas.config.ClockConfig.class})
+        AccessTokenJwt.class, PreAuthTokenJwt.class, RestExceptionHandle.class, com.example.financas.config.ClockConfig.class})
 class CorsWebTest {
 
     @Autowired

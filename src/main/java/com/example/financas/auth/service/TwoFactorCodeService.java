@@ -36,7 +36,7 @@ public class TwoFactorCodeService {
         this.clock = clock;
     }
 
-    public String genareteTwoFactorCode(){
+    public String generateTwoFactorCode(){
         SecureRandom random = new SecureRandom();
         int number = random.nextInt(1000000);
         return String.format("%06d", number);
@@ -46,7 +46,7 @@ public class TwoFactorCodeService {
         this.mailService.sendTwoFactorCode(email, code);
     }
 
-    public void SaveTwoFactorCode(User user, String code) {
+    public void saveTwoFactorCode(User user, String code) {
         List<TwoFactorCode>existingCodes = this.twoFactorCodeRepository.findByUserAndValidTrue(user);
         existingCodes.forEach(c -> c.setValid(false));
         this.twoFactorCodeRepository.saveAll(existingCodes);

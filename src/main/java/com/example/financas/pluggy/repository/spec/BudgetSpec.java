@@ -57,7 +57,7 @@ public class BudgetSpec {
         });
     }
 
-    public static Specification<Budget> hasMounthYear(String monthYear) {
+    public static Specification<Budget> hasMonthYear(String monthYear) {
         return ((root, query, builder) ->  {
             if (monthYear == null || monthYear.isBlank()) return null;
             return builder.equal(root.get("monthYear"), monthYear);

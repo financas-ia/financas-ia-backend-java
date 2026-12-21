@@ -267,7 +267,7 @@ public class BudgetService {
                 .and(BudgetSpec.hasMaxMonthExpenses(data.maxMonthExpenses()))
                 .and(BudgetSpec.hasMinMonthForecast(data.minMonthForecast()))
                 .and(BudgetSpec.hasMaxMonthForecast(data.maxMonthForecast()))
-                .and(BudgetSpec.hasMounthYear(data.monthYear()));
+                .and(BudgetSpec.hasMonthYear(data.monthYear()));
 
         return this.budgetRepository.findAll(spec, pageable).map(BudgetResponseDTO ::new);
     }

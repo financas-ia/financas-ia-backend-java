@@ -1,6 +1,6 @@
 package com.example.financas.config.security;
 
-import com.example.financas.config.jwt.AcessTokenJwt;
+import com.example.financas.config.jwt.AccessTokenJwt;
 import com.example.financas.config.jwt.PreAuthTokenJwt;
 import com.example.financas.config.logging.CorrelationIdFilter;
 import com.example.financas.shared.exception.RestExceptionHandle;
@@ -36,7 +36,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @Import({SecurityConfig.class, SecurityFilter.class, PreAuthTokenFilter.class, CorrelationIdFilter.class,
         RestAuthenticationEntryPoint.class, RestAccessDeniedHandler.class,
-        AcessTokenJwt.class, PreAuthTokenJwt.class, RestExceptionHandle.class, com.example.financas.config.ClockConfig.class,
+        AccessTokenJwt.class, PreAuthTokenJwt.class, RestExceptionHandle.class, com.example.financas.config.ClockConfig.class,
         ActuatorSecurityWebTest.StubActuator.class})
 class ActuatorSecurityWebTest {
 
@@ -52,7 +52,7 @@ class ActuatorSecurityWebTest {
     @Autowired
     private MockMvc mockMvc;
     @Autowired
-    private AcessTokenJwt acessTokenJwt;
+    private AccessTokenJwt accessTokenJwt;
 
     @MockitoBean(name = "jpaMappingContext")
     private org.springframework.data.jpa.mapping.JpaMetamodelMappingContext jpaMappingContext;
@@ -65,7 +65,7 @@ class ActuatorSecurityWebTest {
         u.setEmail(email);
         u.setRole(role);
         when(userDetailsService.loadUserByUsername(email)).thenReturn(u);
-        return acessTokenJwt.generateToken(email, u.getId());
+        return accessTokenJwt.generateToken(email, u.getId());
     }
 
     @Test

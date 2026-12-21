@@ -40,7 +40,7 @@ public class AuthController {
     @PostMapping("/login")
     @Operation(summary = "Rota para login de usuarios",
             description = "Recebe o dto de login e realiza o login no sistema. " +
-                    "Retorna o acessToken curto e o RefreshToken. O e-mail e case-insensitive e ignora espacos nas pontas.")
+                    "Retorna o token de acesso curto e o RefreshToken. O e-mail e case-insensitive e ignora espacos nas pontas.")
     @ApiResponse(responseCode = "200", description = "Login Realizado com sucesso")
     @ApiResponse(responseCode = "401", description = "Usuario não encontrado")
     @ApiResponse(responseCode = "403", description = "Acesso negado")
@@ -89,9 +89,9 @@ public class AuthController {
     }
 
     @PostMapping("/refresh-token")
-    @Operation(summary = "Rota para renovar o acessToken do usuario",
+    @Operation(summary = "Rota para renovar o token de acesso do usuario",
             description = "Recebe o refreshToken do usuario, verifica sua validade " +
-                    "e retorna um novo acessToken e refreshToken para o usuario")
+                    "e retorna um novo token de acesso e refreshToken para o usuario")
     @ApiResponse(responseCode = "200", description = "Token validado e novos tokens retornados")
     @ApiResponse(responseCode = "400", description = "Token invalido")
     public ResponseEntity<LoginResponseDTO> refreshToken(@RequestBody @Valid RefreshTokenRequestDTO data,
@@ -131,7 +131,7 @@ public class AuthController {
     public ResponseEntity<String> requestPasswordRecovery(@RequestBody @Valid RecoveryPasswordDTO data, HttpServletRequest request) {
         // Conta o pedido exista o e-mail ou nao: a resposta nao revela se o usuario existe.
         this.authAttemptService.checkAndRecordRecovery(data.email(), request.getRemoteAddr());
-        this.authService.forgorPassword(data.email());
+        this.authService.forgotPassword(data.email());
         return ResponseEntity.ok("Password recovery email sent");
     }
 
@@ -139,7 +139,7 @@ public class AuthController {
     @Operation(summary = "Usuario realiza a troca da senha",
             description = "Usuario envia a nova senha")
     @ApiResponse(responseCode = "200", description = "Senha atualizada com sucesso")
-    public ResponseEntity<?> resetPassowrd(@RequestBody @Valid ResetPasswordDTO data, @RequestParam String token) {
+    public ResponseEntity<?> resetPassword(@RequestBody @Valid ResetPasswordDTO data, @RequestParam String token) {
         this.authService.resetPassword(token, data.newPassword());
         return ResponseEntity.ok().build();
     }

@@ -4,7 +4,7 @@ import com.example.financas.auth.domain.dto.LoginDTO;
 import com.example.financas.auth.domain.dto.LoginResponseDTO;
 import com.example.financas.auth.domain.dto.TwoFactorDTO;
 import com.example.financas.auth.domain.entity.PasswordRecovery;
-import com.example.financas.config.jwt.AcessTokenJwt;
+import com.example.financas.config.jwt.AccessTokenJwt;
 import com.example.financas.config.jwt.PreAuthTokenJwt;
 import com.example.financas.shared.exception.NotFoundException;
 import com.example.financas.shared.exception.dto.BadRequestException;
@@ -32,7 +32,7 @@ class AuthServiceTest {
     private AuthenticationManager authenticationManager;
 
     @Mock
-    private AcessTokenJwt acessTokenJwt;
+    private AccessTokenJwt accessTokenJwt;
 
     @Mock
     private PreAuthTokenJwt preAuthTokenJwt;
@@ -78,13 +78,13 @@ class AuthServiceTest {
         when(userRepository.findById(principal.getId())).thenReturn(java.util.Optional.of(principal));
         when(userRepository.saveAndFlush(principal)).thenReturn(principal);
         when(refreshTokenService.startSession(principal, "UA")).thenReturn("refresh");
-        when(acessTokenJwt.generateToken("p@x.com", principal.getId())).thenReturn("access");
+        when(accessTokenJwt.generateToken("p@x.com", principal.getId())).thenReturn("access");
 
-        LoginResponseDTO response = authService.login(new LoginDTO("p@x.com", "pw"), "UA");
+        LoginResponseDTO response = (LoginResponseDTO) authService.login(new LoginDTO("p@x.com", "pw"), "UA");
 
         assertNull(principal.getDeletedAt());
         assertNull(principal.getPurgeAfter());
-        assertEquals("access", response.acessToken());
+        assertEquals("access", response.accessToken());
     }
 
     @Test
@@ -134,15 +134,15 @@ class AuthServiceTest {
         when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
                 .thenReturn(new UsernamePasswordAuthenticationToken(user, null));
         when(refreshTokenService.startSession(user, "UA")).thenReturn("refreshToken");
-        when(acessTokenJwt.generateToken(user.getEmail(), user.getId())).thenReturn("accessToken");
+        when(accessTokenJwt.generateToken(user.getEmail(), user.getId())).thenReturn("accessToken");
 
         // When
-        LoginResponseDTO response = authService.login(loginDTO, "UA");
+        LoginResponseDTO response = (LoginResponseDTO) authService.login(loginDTO, "UA");
 
         // Then
         verify(refreshTokenService).startSession(user, "UA");
         verify(refreshTokenService, never()).revokeAll(any());
-        assertEquals("accessToken", response.acessToken());
+        assertEquals("accessToken", response.accessToken());
         assertEquals("refreshToken", response.refreshToken());
     }
 
@@ -179,16 +179,16 @@ class AuthServiceTest {
         when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
                 .thenReturn(new UsernamePasswordAuthenticationToken(user, null));
 
-        when(twoFactorCodeService.genareteTwoFactorCode()).thenReturn("123456");
+        when(twoFactorCodeService.generateTwoFactorCode()).thenReturn("123456");
 
         when(preAuthTokenJwt.generatePreAuthToken(user.getEmail(), user.getId())).thenReturn("preAuthToken");
 
         // When
-        TwoFactorDTO response = authService.login(loginDTO, null);
+        TwoFactorDTO response = (TwoFactorDTO) authService.login(loginDTO, null);
 
         // Then
-        verify(twoFactorCodeService).genareteTwoFactorCode();
-        verify(twoFactorCodeService).SaveTwoFactorCode(eq(user), anyString());
+        verify(twoFactorCodeService).generateTwoFactorCode();
+        verify(twoFactorCodeService).saveTwoFactorCode(eq(user), anyString());
         verify(twoFactorCodeService).sendTwoFactorCode(eq(user.getEmail()), anyString());
 
         assertEquals("preAuthToken", response.code());
@@ -199,14 +199,14 @@ class AuthServiceTest {
         // Given
         User user = mock(User.class);
         when(refreshTokenService.startSession(user, "UA")).thenReturn("refreshToken");
-        when(acessTokenJwt.generateToken(user.getEmail(), user.getId())).thenReturn("accessToken");
+        when(accessTokenJwt.generateToken(user.getEmail(), user.getId())).thenReturn("accessToken");
 
         // When
         LoginResponseDTO response = authService.verifyTwoFactorCode("validCode", user, "UA");
 
         // Then
         verify(refreshTokenService).startSession(user, "UA");
-        assertEquals("accessToken", response.acessToken());
+        assertEquals("accessToken", response.accessToken());
         assertEquals("refreshToken", response.refreshToken());
     }
 
@@ -220,7 +220,7 @@ class AuthServiceTest {
         // When & Then
         assertThrows(org.springframework.security.authentication.BadCredentialsException.class,
                 () -> authService.verifyTwoFactorCode("invalidCode", user, "UA"));
-        verifyNoInteractions(refreshTokenService, acessTokenJwt);
+        verifyNoInteractions(refreshTokenService, accessTokenJwt);
     }
 
     @Test
@@ -229,11 +229,11 @@ class AuthServiceTest {
         when(user.getEmail()).thenReturn("test@example.com");
         when(refreshTokenService.rotate("validToken", "UA"))
                 .thenReturn(new RefreshTokenService.Rotation(user, "newRefreshToken"));
-        when(acessTokenJwt.generateToken("test@example.com", user.getId())).thenReturn("newAccessToken");
+        when(accessTokenJwt.generateToken("test@example.com", user.getId())).thenReturn("newAccessToken");
 
         LoginResponseDTO response = authService.refreshToken("validToken", "UA");
 
-        assertEquals("newAccessToken", response.acessToken());
+        assertEquals("newAccessToken", response.accessToken());
         assertEquals("newRefreshToken", response.refreshToken());
     }
 
@@ -243,7 +243,7 @@ class AuthServiceTest {
 
         assertThrows(BadRequestException.class, () -> authService.refreshToken("used", null));
 
-        verifyNoInteractions(acessTokenJwt);
+        verifyNoInteractions(accessTokenJwt);
     }
 
     @Test
@@ -296,7 +296,7 @@ class AuthServiceTest {
     }
 
     @Test
-    void forgorPassword_UserExists_ShouldSendRecoveryEmail() {
+    void forgotPassword_UserExists_ShouldSendRecoveryEmail() {
         // Given
         String email = "test@example.com";
         User user = mock(User.class);
@@ -304,7 +304,7 @@ class AuthServiceTest {
         when(passwordRecoveryService.generateRecoveryToken(user)).thenReturn("recoveryToken");
 
         // When
-        authService.forgorPassword(email);
+        authService.forgotPassword(email);
 
         // Then
         verify(passwordRecoveryService).invalidAllTokens(user);
@@ -313,13 +313,13 @@ class AuthServiceTest {
     }
 
     @Test
-    void forgorPassword_UserDoesNotExist_ShouldDoNothing() {
+    void forgotPassword_UserDoesNotExist_ShouldDoNothing() {
         // Given
         String email = "nonexistent@example.com";
         when(userRepository.findByEmail(email)).thenReturn(Optional.empty());
 
         // When
-        authService.forgorPassword(email);
+        authService.forgotPassword(email);
 
         // Then
         verify(passwordRecoveryService, never()).invalidAllTokens(any());
@@ -368,7 +368,7 @@ class AuthServiceTest {
         when(user.isTwoFactorEnabled()).thenReturn(true);
         when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
                 .thenReturn(new UsernamePasswordAuthenticationToken(user, null));
-        when(twoFactorCodeService.genareteTwoFactorCode()).thenReturn("123456");
+        when(twoFactorCodeService.generateTwoFactorCode()).thenReturn("123456");
         doThrow(new RuntimeException("smtp down")).when(twoFactorCodeService)
                 .sendTwoFactorCode("test@example.com", "123456");
 
