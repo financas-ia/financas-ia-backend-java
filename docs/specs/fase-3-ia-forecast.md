@@ -108,8 +108,8 @@ F e C são independentes e podem andar em paralelo (um dev por vez, conforme o f
 - Aceite:
   - Dado 6 meses fechados de 1000 e sem ano anterior, Quando calcula o mês seguinte, Então 1000.00.
   - Dado 6 meses de 1000 e o mesmo mês do ano anterior = 1000, Então 1000.00.
-  - Dado série conhecida [100,200,300,400,500,600] (do mais antigo ao mais recente) sem ano anterior, Então (600*6+500*5+400*4+300*3+200*2+100*1)/21 = 466.67.
-  - Dado a mesma série e ano anterior = 1000 com `w=0.20`, Então 466.67*0.8 + 1000*0.2 = 573.34 (arredondar só no fim; ajustar o valor esperado ao arredondamento do cálculo exato).
+  - Dado série conhecida [100,200,300,400,500,600] (do mais antigo ao mais recente) sem ano anterior, Então (600*6+500*5+400*4+300*3+200*2+100*1)/21 = 9100/21 = 433.33.
+  - Dado a mesma série e ano anterior = 1000 com `w=0.20`, Então 9100/21*0.8 + 1000*0.2 = 546.67 (arredondar só no fim).
   - Dado 3 meses de histórico (primeiro lançamento há 3 meses), Então usa só 3 meses, pesos renormalizados.
   - Dado histórico menor que 1 mês fechado ou sem despesas, Então vazio, e `ForecastService` não grava nada.
   - Dado o forecast já existente para usuário/mês/categoria, Quando recalcula, Então atualiza a linha (upsert, sem duplicar).

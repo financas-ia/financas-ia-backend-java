@@ -249,4 +249,44 @@ class TransactionsRepositoryTest {
 
         assertEquals(List.of("in"), transactionsRepository.findAll(spec).stream().map(Transactions::getPluggyTransactionsId).toList());
     }
+
+    private void saveExpense(User user, String amount, String monthYear, OffsetDateTime date) {
+        Transactions t = new Transactions();
+        t.setDescription("desc");
+        t.setAmount(new BigDecimal(amount));
+        t.setDate(date);
+        t.setMonthYear(monthYear);
+        t.setCategoryId(com.example.financas.category.domain.entity.Category.OTHERS_ID);
+        t.setType("DEBIT");
+        t.setSource(com.example.financas.pluggy.domain.entity.TransactionSource.MANUAL);
+        t.setUser(user);
+        transactionsRepository.saveAndFlush(t);
+    }
+
+    @Test
+    void sumMonthlyExpensesByCategory_mixedData_sumsOnlyOwnExpensesInRangeByMonth() {
+        saveExpense(userA, "-10.00", "01/2026", day(1, 5));
+        saveExpense(userA, "-5.50", "01/2026", day(1, 20));
+        saveExpense(userA, "-7.00", "02/2026", day(2, 3));
+        saveExpense(userA, "100.00", "02/2026", day(2, 4));    // receita
+        saveExpense(userA, "-99.00", "03/2026", day(3, 1));    // fora do periodo
+        saveExpense(userB, "-50.00", "01/2026", day(1, 5));    // outro usuario
+
+        var result = transactionsRepository.sumMonthlyExpensesByCategory(userA.getId(), day(1, 1), day(3, 1));
+
+        assertEquals(2, result.size());
+        var jan = result.stream().filter(r -> r.monthYear().equals("01/2026")).findFirst().orElseThrow();
+        assertEquals(0, new BigDecimal("15.50").compareTo(jan.total()));
+        var feb = result.stream().filter(r -> r.monthYear().equals("02/2026")).findFirst().orElseThrow();
+        assertEquals(0, new BigDecimal("7.00").compareTo(feb.total()));
+    }
+
+    @Test
+    void findFirstDateByUserId_withAndWithoutTransactions_returnsMinOrNull() {
+        saveExpense(userA, "-10.00", "02/2026", day(2, 3));
+        saveExpense(userA, "100.00", "01/2026", day(1, 5));
+
+        assertEquals(day(1, 5).toInstant(), transactionsRepository.findFirstDateByUserId(userA.getId()).toInstant());
+        assertNull(transactionsRepository.findFirstDateByUserId(userB.getId()));
+    }
 }
