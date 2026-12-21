@@ -52,7 +52,19 @@ public class FinancialContextBuilder {
     /** Transacao somente leitura, fechada ao retornar (antes de qualquer chamada ao Gemini). */
     @Transactional(readOnly = true)
     public String build(UUID userId) {
-        YearMonth current = YearMonth.now(this.clock.withZone(SAO_PAULO));
+        return this.buildFor(userId, YearMonth.now(this.clock.withZone(SAO_PAULO)), "Mês atual");
+    }
+
+    /**
+     * Variante para o insight mensal: o mes de referencia e um mes fechado informado (sem consultar o relogio).
+     * Mesmo formato do chat, so muda o rotulo do mes principal.
+     */
+    @Transactional(readOnly = true)
+    public String build(UUID userId, YearMonth reference) {
+        return this.buildFor(userId, reference, "Mês de referência");
+    }
+
+    private String buildFor(UUID userId, YearMonth current, String monthLabel) {
         YearMonth previous = current.minusMonths(1);
 
         BigDecimal expenses = money(this.transactionsRepository.sumExpensesByUserAndPeriod(
@@ -66,7 +78,7 @@ public class FinancialContextBuilder {
                 .orElse(null);
 
         StringBuilder sb = new StringBuilder();
-        sb.append("Mês atual: ").append(current.format(MONTH_YEAR_FORMAT)).append('\n');
+        sb.append(monthLabel).append(": ").append(current.format(MONTH_YEAR_FORMAT)).append('\n');
         sb.append("Receitas do mês: ").append(format(income)).append('\n');
         sb.append("Despesas do mês: ").append(format(expenses)).append('\n');
         sb.append("Saldo do mês (receitas - despesas): ").append(format(balance)).append('\n');

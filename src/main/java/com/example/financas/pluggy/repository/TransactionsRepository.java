@@ -126,6 +126,18 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
                                         @Param("start") OffsetDateTime start,
                                         @Param("end") OffsetDateTime end);
 
+    /** Existe alguma transacao do usuario no periodo [start, end). */
+    @Query("""
+            SELECT COUNT(t) > 0
+            FROM Transactions t
+            WHERE t.user.id = :userId
+            AND t.date >= :start
+            AND t.date < :end
+            """)
+    boolean existsByUserAndPeriod(@Param("userId") UUID userId,
+                                  @Param("start") OffsetDateTime start,
+                                  @Param("end") OffsetDateTime end);
+
     /** Despesas por categoria no periodo (total positivo), da maior para a menor; limite via {@code Pageable}. */
     @Query("""
             SELECT new com.example.financas.pluggy.domain.dto.TransactionalCategoryAmountDTO(
