@@ -135,6 +135,13 @@ class GeminiCategorizationProviderTest {
     }
 
     @Test
+    void suggest_semBeanDoBuilder_lancaServiceUnavailable() {
+        when(builderProvider.getObject()).thenThrow(new org.springframework.beans.factory.NoSuchBeanDefinitionException("ChatClient.Builder"));
+        assertThatThrownBy(() -> provider.suggest(userId, "racao", TransactionType.DEBIT))
+                .isInstanceOf(ServiceUnavailableException.class);
+    }
+
+    @Test
     void suggest_semCategoriasOuDescricaoVazia_naoChamaModelo() {
         when(candidates.list(userId, TransactionType.CREDIT)).thenReturn(List.of());
         assertThat(provider.suggest(userId, "salario", TransactionType.CREDIT)).isEmpty();

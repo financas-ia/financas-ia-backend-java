@@ -14,6 +14,12 @@ class DescriptionSanitizerTest {
     }
 
     @Test
+    void sanitize_emailComAcento_naoSobraNemPedacos() {
+        String out = DescriptionSanitizer.sanitize("Compra joão.conceição@exemplo.com.br loja");
+        assertThat(out).isEqualTo("compra loja");
+    }
+
+    @Test
     void sanitize_cpfCnpjTelefoneEUrl_removidos() {
         String out = DescriptionSanitizer.sanitize(
                 "Pagto 123.456.789-09 cnpj 12.345.678/0001-90 tel (11) 91234-5678 www.site.com.br/x https://a.b/c mercado");
