@@ -49,8 +49,8 @@ class MoneyPrecisionMigrationIT extends PostgresIT {
     }
 
     private static void seedRest(Db db, String amount) {
-        db.jdbc().update("INSERT INTO tb_transactions (id, pluggy_transactions_id, description, amount, date, month_year, type, account_id) "
-                + "VALUES (?, 'p1', 'Compra', " + amount + ", now(), '12/2026', 'DEBIT', ?)", UUID.randomUUID(), db.account());
+        db.jdbc().update("INSERT INTO tb_transactions (id, pluggy_transactions_id, description, amount, date, month_year, type, account_id, user_id) "
+                + "VALUES (?, 'p1', 'Compra', " + amount + ", now(), '12/2026', 'DEBIT', ?, ?)", UUID.randomUUID(), db.account(), db.user());
         db.jdbc().update("INSERT INTO budget (id, month_budget, month_forecast, month_expenses, month_year, expected_returns, users_id, created_at) "
                 + "VALUES (?, 100.10, 200.20, 300.30, '12/2026', 400.40, ?, now())", UUID.randomUUID(), db.user());
         db.jdbc().update("INSERT INTO forecast (id, user_id, month_year, predicted_amount, method, history_months, created_at, updated_at) "
@@ -96,9 +96,9 @@ class MoneyPrecisionMigrationIT extends PostgresIT {
         Db db = newDbAtV19();
         db.flyway().migrate();
 
-        assertThatThrownBy(() -> db.jdbc().update("INSERT INTO tb_transactions (id, pluggy_transactions_id, description, amount, date, month_year, type, account_id) "
-                + "VALUES (?, 'p9', 'Compra', 12345678901234567890.00, now(), '12/2026', 'DEBIT', ?)", UUID.randomUUID(), db.account()))
-                .isInstanceOf(DataAccessException.class);
+        assertThatThrownBy(() -> db.jdbc().update("INSERT INTO tb_transactions (id, pluggy_transactions_id, description, amount, date, month_year, type, account_id, user_id) "
+                + "VALUES (?, 'p9', 'Compra', 12345678901234567890.00, now(), '12/2026', 'DEBIT', ?, ?)", UUID.randomUUID(), db.account(), db.user()))
+                .isInstanceOf(DataAccessException.class).hasMessageContaining("numeric field overflow");
     }
 
     @Test
