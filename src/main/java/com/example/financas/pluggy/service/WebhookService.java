@@ -15,6 +15,7 @@ import com.example.financas.shared.exception.ConflictException;
 import com.example.financas.shared.exception.ExternalServiceException;
 import com.example.financas.shared.exception.NotFoundException;
 import com.example.financas.shared.exception.dto.BadRequestException;
+import com.example.financas.shared.money.MoneyUtil;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.repository.UserRepository;
 import org.slf4j.Logger;
@@ -23,7 +24,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.*;
 
@@ -170,7 +170,10 @@ public class WebhookService {
     /**
      * Upsert das contas do item (por id da Pluggy): cria as novas, atualiza saldo e reativa as existentes e marca
      * {@code active = false} nas contas do item que sumiram da Pluggy (as transacoes sao mantidas). Lista vazia e
-     * tratada como resposta suspeita: so loga aviso e nao inativa nada. Devolve as contas presentes na Pluggy.
+     * tratada como resposta suspeita: so loga aviso e nao inativa nada. Apenas contas BRL sao persistidas (moeda
+     * nula, em branco ou outra e ignorada com log WARN sem dados da conta); conta existente que passa a vir em outra
+     * moeda e inativada. Se so houver contas nao-BRL, so as presentes no payload sao inativadas (as demais nao sao
+     * tocadas). Devolve as contas BRL presentes na Pluggy.
      */
     @Transactional(rollbackFor = Exception.class)
     public List<AccountEntity> saveAccounts(List<Account> accounts, Item item) {
@@ -182,7 +185,12 @@ public class WebhookService {
         }
 
         Map<String, AccountEntity> toSave = new LinkedHashMap<>();
+        List<Account> ignored = new ArrayList<>();
         for (Account account : accounts) {
+            if (!MoneyUtil.isBrl(account.getCurrencyCode())) {
+                ignored.add(account);
+                continue;
+            }
             AccountEntity entity = existing.get(account.getId());
             if (entity == null) {
                 entity = new AccountEntity();
@@ -193,16 +201,33 @@ public class WebhookService {
             entity.setType(account.getType());
             entity.setName(account.getName());
             entity.setNumber(account.getNumber());
-            entity.setBalance(toMoney(account.getBalance()));
-            entity.setCurrencyCode(account.getCurrencyCode());
+            entity.setBalance(MoneyUtil.fromDouble(account.getBalance()));
+            entity.setCurrencyCode(MoneyUtil.BRL);
             entity.setActive(true);
             toSave.put(account.getId(), entity);
+        }
+
+        if (!ignored.isEmpty()) {
+            log.warn("Pluggy: {} conta(s) ignorada(s) por moeda diferente de BRL (tipos={}, moedas={})",
+                    ignored.size(),
+                    ignored.stream().map(Account::getType).distinct().toList(),
+                    ignored.stream().map(a -> a.getCurrencyCode() == null || a.getCurrencyCode().isBlank()
+                            ? "(vazia)" : a.getCurrencyCode().trim()).distinct().toList());
         }
 
         List<AccountEntity> saved = toSave.isEmpty() ? List.of() : this.accountRepository.saveAll(new ArrayList<>(toSave.values()));
 
         if (accounts.isEmpty()) {
             log.warn("Pluggy: lista de contas vazia para o item; contas existentes mantidas sem alteracao");
+        } else if (toSave.isEmpty()) {
+            List<AccountEntity> deactivated = ignored.stream()
+                    .map(a -> existing.get(a.getId()))
+                    .filter(e -> e != null && e.isActive())
+                    .peek(e -> e.setActive(false))
+                    .toList();
+            if (!deactivated.isEmpty()) {
+                accountRepository.saveAll(deactivated);
+            }
         } else if (item.getId() != null) {
             List<AccountEntity> vanished = accountRepository.findByItem(item).stream()
                     .filter(a -> a.isActive() && !toSave.containsKey(a.getPluggyAccountId()))
@@ -213,14 +238,6 @@ public class WebhookService {
             }
         }
         return saved;
-    }
-
-    /**
-     * O SDK expoe o saldo como {@code Double}; convertemos com {@link BigDecimal#valueOf(double)} (representacao
-     * decimal canonica, sem ruido binario) e escala 2 com HALF_EVEN. Saldo ausente vira zero.
-     */
-    private static BigDecimal toMoney(Double value) {
-        return value == null ? BigDecimal.ZERO.setScale(2) : BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_EVEN);
     }
 
     /**

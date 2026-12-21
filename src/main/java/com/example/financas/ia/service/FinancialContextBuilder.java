@@ -1,5 +1,6 @@
 package com.example.financas.ia.service;
 
+import com.example.financas.shared.money.MoneyUtil;
 import com.example.financas.pluggy.domain.dto.TransactionalCategoryAmountDTO;
 import com.example.financas.pluggy.domain.entity.Budget;
 import com.example.financas.pluggy.domain.entity.Forecast;
@@ -11,7 +12,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.YearMonth;
 import java.time.ZoneId;
@@ -136,7 +136,7 @@ public class FinancialContextBuilder {
     }
 
     private static BigDecimal money(BigDecimal value) {
-        return (value == null ? BigDecimal.ZERO : value).setScale(2, RoundingMode.HALF_UP);
+        return MoneyUtil.scale(value);
     }
 
     private static String format(BigDecimal value) {

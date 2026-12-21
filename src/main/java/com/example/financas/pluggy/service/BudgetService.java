@@ -1,5 +1,6 @@
 package com.example.financas.pluggy.service;
 
+import com.example.financas.shared.money.MoneyUtil;
 import com.example.financas.config.db.SystemContext;
 import com.example.financas.shared.exception.NotFoundException;
 import com.example.financas.pluggy.domain.dto.*;
@@ -24,7 +25,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -134,19 +134,16 @@ public class BudgetService {
     private BigDecimal forecastTotal(User user, YearMonth month) {
         try {
             return this.forecastService.generateTotalForUser(user.getId(), month)
-                    .map(v -> v.setScale(2, RoundingMode.HALF_UP))
-                    .orElse(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
+                    .map(MoneyUtil::scale)
+                    .orElse(MoneyUtil.scale(null));
         } catch (RuntimeException e) {
             log.warn("Falha ao gerar forecast do usuario {}: {}", user.getId(), e.getClass().getSimpleName());
-            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+            return MoneyUtil.scale(null);
         }
     }
 
     private BigDecimal average(BigDecimal total) {
-        if (total == null) {
-            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
-        }
-        return total.divide(MESES_MEDIA, 2, RoundingMode.HALF_UP);
+        return MoneyUtil.divide(total, MESES_MEDIA);
     }
 
     private Budget newZeroBudget(User user, String monthYear) {
@@ -211,7 +208,7 @@ public class BudgetService {
         List<Budget> budgets = this.budgetRepository.findByUserIdsAndMonthYear(userIds, monthYear);
         for (Budget budget : budgets) {
             BigDecimal total = expenses.getOrDefault(budget.getUser().getId(), BigDecimal.ZERO);
-            budget.setMonthExpenses(total.setScale(2, RoundingMode.HALF_UP));
+            budget.setMonthExpenses(MoneyUtil.scale(total));
         }
         this.budgetRepository.saveAll(budgets);
     }

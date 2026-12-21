@@ -40,7 +40,7 @@ public class Forecast {
     @Column(name = "month_year", nullable = false)
     private String monthYear;
 
-    @Column(name = "predicted_amount", nullable = false, precision = 38, scale = 2)
+    @Column(name = "predicted_amount", nullable = false, precision = 19, scale = 2)
     private BigDecimal predictedAmount;
 
     @Column(nullable = false, length = 40)

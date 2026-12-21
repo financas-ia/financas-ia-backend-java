@@ -1,11 +1,11 @@
 package com.example.financas.pluggy.service.forecast;
 
+import com.example.financas.shared.money.MoneyUtil;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.math.MathContext;
-import java.math.RoundingMode;
 import java.time.YearMonth;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -98,6 +98,6 @@ public class WeightedMovingAverageForecastProvider implements ForecastProvider {
             predicted = predicted.multiply(BigDecimal.ONE.subtract(seasonalWeight)).add(last.multiply(seasonalWeight));
             method = METHOD_SEASONAL;
         }
-        return new ForecastResult.Line(predicted.max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP), method);
+        return new ForecastResult.Line(MoneyUtil.nonNegative(predicted), method);
     }
 }

@@ -1,5 +1,6 @@
 package com.example.financas.pluggy.service;
 
+import com.example.financas.shared.money.MoneyUtil;
 import com.example.financas.category.domain.entity.Category;
 import com.example.financas.category.domain.entity.CategoryKind;
 import com.example.financas.category.repository.CategoryRepository;
@@ -23,7 +24,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -249,7 +249,7 @@ public class TransactionCrudService {
     }
 
     private void apply(Transactions t, BigDecimal amount, TransactionType type, OffsetDateTime date) {
-        BigDecimal value = amount.setScale(2, RoundingMode.HALF_EVEN);
+        BigDecimal value = MoneyUtil.scale(amount);
         t.setAmount(type == TransactionType.DEBIT ? value.negate() : value);
         t.setType(type.name());
         t.setDate(date);
