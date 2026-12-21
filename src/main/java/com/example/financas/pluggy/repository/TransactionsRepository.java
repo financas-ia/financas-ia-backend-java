@@ -6,11 +6,13 @@ import com.example.financas.pluggy.domain.dto.UserExpenseDTO;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.domain.entity.Transactions;
 import com.example.financas.user.domain.entity.User;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
@@ -98,4 +100,48 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
             """)
     List<Transactions> find3MonthsAgo(@Param("user") User user,
                                       @Param("startDate") OffsetDateTime date);
+
+    @Query("""
+            SELECT COALESCE(-SUM(t.amount), 0)
+            FROM Transactions t
+            WHERE t.user.id = :userId
+            AND t.date >= :start
+            AND t.date < :end
+            AND t.amount < 0
+            """)
+    BigDecimal sumExpensesByUserAndPeriod(@Param("userId") UUID userId,
+                                          @Param("start") OffsetDateTime start,
+                                          @Param("end") OffsetDateTime end);
+
+    @Query("""
+            SELECT COALESCE(SUM(t.amount), 0)
+            FROM Transactions t
+            WHERE t.user.id = :userId
+            AND t.date >= :start
+            AND t.date < :end
+            AND t.amount > 0
+            """)
+    BigDecimal sumIncomeByUserAndPeriod(@Param("userId") UUID userId,
+                                        @Param("start") OffsetDateTime start,
+                                        @Param("end") OffsetDateTime end);
+
+    /** Despesas por categoria no periodo (total positivo), da maior para a menor; limite via {@code Pageable}. */
+    @Query("""
+            SELECT new com.example.financas.pluggy.domain.dto.TransactionalCategoryAmountDTO(
+             c.name,
+             -SUM(t.amount)
+            )
+            FROM Transactions t
+            JOIN t.categoryRef c
+            WHERE t.user.id = :userId
+            AND t.date >= :start
+            AND t.date < :end
+            AND t.amount < 0
+            GROUP BY c.id, c.name
+            ORDER BY SUM(t.amount) ASC
+            """)
+    List<TransactionalCategoryAmountDTO> topExpenseCategories(@Param("userId") UUID userId,
+                                                              @Param("start") OffsetDateTime start,
+                                                              @Param("end") OffsetDateTime end,
+                                                              Pageable pageable);
 }
