@@ -46,7 +46,9 @@ class SystemContextCallersTest {
             "AccountAnonymizationJob",  // job:account-anonymization
             // fase 2, P2: webhook robusto e nova tentativa de desconexao
             "PluggyWebhookService",     // pluggy:webhook-receive
-            "PluggyDisconnectRetryJob"  // job:pluggy-disconnect-retry
+            "PluggyDisconnectRetryJob", // job:pluggy-disconnect-retry
+            // fase 3, I2: insights mensais
+            "InsightJob"                // job:insights-monthly
     );
 
     /** Classes de J-a que precisam usar o contexto (garante que a adocao nao foi desfeita sem querer). */
