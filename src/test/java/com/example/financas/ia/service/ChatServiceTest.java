@@ -58,7 +58,7 @@ class ChatServiceTest {
         chatMemory = mock(ChatMemory.class);
         AiProperties props = new AiProperties(Duration.ofSeconds(2),
                 new AiProperties.Chat(1000, 800, new AiProperties.RateLimit(30, Duration.ofHours(1))), null, null);
-        service = new ChatService(chatClient, props, rateLimiter, new AiCallExecutor(props), contextBuilder,
+        service = new ChatService(chatClient, props, rateLimiter, new AiCallExecutor(props, new io.micrometer.core.instrument.simple.SimpleMeterRegistry()), contextBuilder,
                 new ChatPromptFactory(), chatMemory);
         user = new User();
         user.setId(UUID.randomUUID());

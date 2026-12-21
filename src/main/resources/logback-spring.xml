@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Logs em texto com correlationId/userId no pattern (logging.pattern.console) e PII mascarada em mensagem e stack trace. -->
+<configuration>
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+    <conversionRule conversionWord="piiMsg" converterClass="com.example.financas.config.logging.PiiMaskingConverter"/>
+    <conversionRule conversionWord="piiEx" converterClass="com.example.financas.config.logging.PiiMaskingThrowableConverter"/>
+    <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+    </root>
+</configuration>

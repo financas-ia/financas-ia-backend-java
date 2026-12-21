@@ -1,6 +1,7 @@
 package com.example.financas.pluggy.service;
 
 import com.example.financas.config.db.SystemContext;
+import com.example.financas.config.logging.MdcTaskDecorator;
 import com.example.financas.pluggy.domain.dto.PluggyWebhookRequest;
 import com.example.financas.pluggy.domain.entity.PluggyWebhookEvent;
 import com.example.financas.pluggy.domain.entity.WebhookEvent;
@@ -8,6 +9,8 @@ import com.example.financas.pluggy.repository.ItemRepository;
 import com.example.financas.pluggy.repository.WebhookEventRepository;
 import com.example.financas.shared.exception.NotFoundException;
 import com.example.financas.shared.exception.dto.BadRequestException;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,21 +38,26 @@ public class PluggyWebhookService {
     private final WebhookEventRepository eventRepository;
     private final Clock clock;
     private final Executor executor;
+    private final MeterRegistry meterRegistry;
+    private final MdcTaskDecorator mdcDecorator = new MdcTaskDecorator();
 
     @Autowired
     public PluggyWebhookService(PluggyService pluggyService, ItemRepository itemRepository,
                                 WebhookEventRepository eventRepository, Clock clock,
+                                MeterRegistry meterRegistry,
                                 @Value("${pluggy.webhook.async:true}") boolean async) {
-        this(pluggyService, itemRepository, eventRepository, clock,
+        this(pluggyService, itemRepository, eventRepository, clock, meterRegistry,
                 async ? Executors.newVirtualThreadPerTaskExecutor() : Runnable::run);
     }
 
     PluggyWebhookService(PluggyService pluggyService, ItemRepository itemRepository,
-                         WebhookEventRepository eventRepository, Clock clock, Executor executor) {
+                         WebhookEventRepository eventRepository, Clock clock, MeterRegistry meterRegistry,
+                         Executor executor) {
         this.pluggyService = pluggyService;
         this.itemRepository = itemRepository;
         this.eventRepository = eventRepository;
         this.clock = clock;
+        this.meterRegistry = meterRegistry;
         this.executor = executor;
     }
 
@@ -69,16 +77,19 @@ public class PluggyWebhookService {
         PluggyWebhookEvent event = PluggyWebhookEvent.parse(request.event()).orElse(null);
         if (event == null) {
             log.info("Webhook Pluggy: evento nao tratado ({}), ignorado", sanitize(request.event()));
+            count("other", "rejected");
             return;
         }
         String itemId = request.itemId();
         if (itemId == null || itemId.isBlank()) {
+            count(event.name(), "rejected");
             throw new BadRequestException("itemId e obrigatorio");
         }
         boolean known = SystemContext.run("pluggy:webhook-receive",
                 () -> itemRepository.findByPluggyItemId(itemId).isPresent());
         if (!known) {
             log.warn("Webhook Pluggy: item desconhecido, evento {}", event);
+            count(event.name(), "rejected");
             throw new NotFoundException("Not Found Item");
         }
 
@@ -88,21 +99,33 @@ public class PluggyWebhookService {
                     UUID.randomUUID(), eventId, event.name(), itemId, Instant.now(clock)));
             if (registered == 0) {
                 log.info("Webhook Pluggy: evento {} duplicado, ignorado", event);
+                count(event.name(), "duplicate");
                 return;
             }
         } else {
             log.warn("Webhook Pluggy: evento {} sem eventId, processado sem deduplicacao", event);
         }
-        executor.execute(() -> process(event, itemId, eventId));
+        count(event.name(), "accepted");
+        executor.execute(mdcDecorator.decorate(() -> process(event, itemId, eventId)));
     }
 
     void process(PluggyWebhookEvent event, String itemId, String eventId) {
+        long start = System.nanoTime();
+        try {
+            processInternal(event, itemId, eventId);
+        } finally {
+            recordProcessing(event, System.nanoTime() - start);
+        }
+    }
+
+    private void processInternal(PluggyWebhookEvent event, String itemId, String eventId) {
         try {
             pluggyService.process(event, itemId);
             finish(eventId, WebhookEvent.DONE);
         } catch (RuntimeException e) {
             // O erro e registrado sem corpo/PII; o item fica em ERROR e o evento em FAILED (um reenvio reprocessa).
             log.error("Webhook Pluggy: falha ao processar {} ({})", event, e.getClass().getSimpleName());
+            count(event.name(), "failed");
             finish(eventId, WebhookEvent.FAILED);
             if (event == PluggyWebhookEvent.ITEM_UPDATED || event == PluggyWebhookEvent.TRANSACTIONS_CREATED
                     || event == PluggyWebhookEvent.TRANSACTIONS_UPDATED) {
@@ -124,6 +147,24 @@ public class PluggyWebhookService {
             SystemContext.run("pluggy:webhook-receive", () -> eventRepository.updateStatus(eventId, status, Instant.now(clock)));
         } catch (RuntimeException e) {
             log.error("Webhook Pluggy: nao foi possivel atualizar o estado do evento ({})", e.getClass().getSimpleName());
+        }
+    }
+
+    /** Metricas nunca derrubam o fluxo; tag event_type de conjunto fechado (enum ou "other"), sem ids nem usuario. */
+    private void count(String eventType, String outcome) {
+        try {
+            meterRegistry.counter("pluggy.webhook.received", "event_type", eventType, "outcome", outcome).increment();
+        } catch (RuntimeException e) {
+            log.debug("Falha ao registrar metrica do webhook: {}", e.getClass().getSimpleName());
+        }
+    }
+
+    private void recordProcessing(PluggyWebhookEvent event, long nanos) {
+        try {
+            Timer.builder("pluggy.webhook.processing").tag("event_type", event.name())
+                    .register(meterRegistry).record(nanos, java.util.concurrent.TimeUnit.NANOSECONDS);
+        } catch (RuntimeException e) {
+            log.debug("Falha ao registrar metrica do webhook: {}", e.getClass().getSimpleName());
         }
     }
 

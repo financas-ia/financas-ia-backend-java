@@ -36,7 +36,7 @@ class BudgetDailyJobIT extends PluggyPostgresBase {
     /** Hoje (SP) = 2026-03-20 12:00; o job recalcula 03/2026 no intervalo [03-01 00:00 SP, 03-20 00:00 SP). */
     private BudgetService service() {
         Clock fixed = Clock.fixed(Instant.parse("2026-03-20T15:00:00Z"), ZoneOffset.UTC);
-        return new BudgetService(userRepository, budgetRepository, transactionsRepository, null, fixed, txManager, 500);
+        return new BudgetService(userRepository, budgetRepository, transactionsRepository, null, fixed, txManager, new io.micrometer.core.instrument.simple.SimpleMeterRegistry(), 500);
     }
 
     @BeforeEach

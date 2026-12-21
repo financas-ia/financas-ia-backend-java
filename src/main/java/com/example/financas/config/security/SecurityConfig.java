@@ -86,6 +86,12 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/v3/api-docs", "/v3/api-docs/**",
                                 "/swagger-ui.html", "/swagger-ui/**").permitAll()
                         .requestMatchers("/error").permitAll()
+                        // Actuator: so health, liveness e readiness sao publicos (healthcheck de container/orquestrador, sem
+                        // token); show-details=never, entao so devolvem {"status":"UP|DOWN"} e nao vazam topologia.
+                        // Componentes individuais (/actuator/health/db etc.), info e metrics exigem ADMIN.
+                        .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/liveness",
+                                "/actuator/health/readiness").permitAll()
+                        .requestMatchers("/actuator/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/pluggy/webhook").permitAll()
                         .anyRequest().authenticated()
                 )

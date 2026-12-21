@@ -83,7 +83,7 @@ public class ChatService {
         String conversationId = conversationId(user);
 
         // roda em outra thread, sem transacao/SecurityContext: so o ChatClient aqui dentro
-        return this.callExecutor.call(() -> {
+        return this.callExecutor.call("chat", () -> {
             String reply = this.chatClient.prompt(prompt)
                     .advisors(a -> a.param(ChatMemory.CONVERSATION_ID, conversationId))
                     .call()

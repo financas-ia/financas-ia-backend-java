@@ -70,7 +70,7 @@ class InsightServiceTest {
         AiProperties props = new AiProperties(Duration.ofSeconds(2), null, new AiProperties.Insights(2), null);
         // 2026-12-15 em Sao Paulo: mes anterior = 11/2026
         Clock clock = Clock.fixed(Instant.parse("2026-12-15T12:00:00Z"), ZoneId.of("UTC"));
-        service = new InsightService(builder, props, new AiCallExecutor(props), contextBuilder, new ChatPromptFactory(),
+        service = new InsightService(builder, props, new AiCallExecutor(props, new io.micrometer.core.instrument.simple.SimpleMeterRegistry()), contextBuilder, new ChatPromptFactory(),
                 iaRepository, transactionsRepository, userRepository, clock, mock(PlatformTransactionManager.class));
 
         when(transactionsRepository.existsByUserAndPeriod(eq(userId), any(), any())).thenReturn(true);

@@ -95,7 +95,7 @@ public class PasswordRecoveryService {
             try {
                 this.mailService.sendResetPasswordEmail(email, token);
             } catch (RuntimeException e) {
-                log.error("Falha ao enviar e-mail de recuperacao de senha", e);
+                log.error("Falha ao enviar e-mail de recuperacao de senha ({})", e.getClass().getSimpleName());
             }
         });
     }
