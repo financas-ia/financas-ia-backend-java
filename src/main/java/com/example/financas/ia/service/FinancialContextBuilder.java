@@ -2,7 +2,9 @@ package com.example.financas.ia.service;
 
 import com.example.financas.pluggy.domain.dto.TransactionalCategoryAmountDTO;
 import com.example.financas.pluggy.domain.entity.Budget;
+import com.example.financas.pluggy.domain.entity.Forecast;
 import com.example.financas.pluggy.repository.BudgetRepository;
+import com.example.financas.pluggy.repository.ForecastRepository;
 import com.example.financas.pluggy.repository.TransactionsRepository;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -15,6 +17,7 @@ import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
@@ -29,16 +32,20 @@ public class FinancialContextBuilder {
     private static final DateTimeFormatter MONTH_YEAR_FORMAT = DateTimeFormatter.ofPattern("MM/yyyy");
     private static final int TOP_CATEGORIES = 5;
     private static final int MAX_CATEGORY_NAME = 40;
+    private static final int TOP_FORECAST_CATEGORIES = 3;
 
     private final TransactionsRepository transactionsRepository;
     private final BudgetRepository budgetRepository;
+    private final ForecastRepository forecastRepository;
     private final Clock clock;
 
     public FinancialContextBuilder(TransactionsRepository transactionsRepository,
                                    BudgetRepository budgetRepository,
+                                   ForecastRepository forecastRepository,
                                    Clock clock) {
         this.transactionsRepository = transactionsRepository;
         this.budgetRepository = budgetRepository;
+        this.forecastRepository = forecastRepository;
         this.clock = clock;
     }
 
@@ -67,7 +74,33 @@ public class FinancialContextBuilder {
                 .append(budget == null ? "não definido" : format(money(budget))).append('\n');
         appendTop(sb, "Maiores categorias de despesa em " + current.format(MONTH_YEAR_FORMAT), userId, current);
         appendTop(sb, "Maiores categorias de despesa em " + previous.format(MONTH_YEAR_FORMAT), userId, previous);
+        appendForecast(sb, "Previsão de gastos do mês", userId, current);
+        appendForecast(sb, "Previsão de gastos do próximo mês", userId, current.plusMonths(1));
         return sb.toString();
+    }
+
+    /** Le a previsao ja gravada (sem recalcular): total e as maiores categorias previstas. */
+    private void appendForecast(StringBuilder sb, String title, UUID userId, YearMonth month) {
+        List<Forecast> rows = this.forecastRepository.findByUserIdAndMonthYear(userId, month.format(MONTH_YEAR_FORMAT));
+        sb.append(title).append(" (").append(month.format(MONTH_YEAR_FORMAT)).append("): ");
+        Forecast total = rows == null ? null : rows.stream()
+                .filter(f -> f.getCategory() == null)
+                .findFirst()
+                .orElse(null);
+        if (total == null || total.getPredictedAmount() == null) {
+            sb.append("sem dados suficientes para previsão\n");
+            return;
+        }
+        sb.append(format(money(total.getPredictedAmount()))).append('\n');
+        List<Forecast> top = rows.stream()
+                .filter(f -> f.getCategory() != null && f.getPredictedAmount() != null)
+                .sorted(Comparator.comparing(Forecast::getPredictedAmount).reversed())
+                .limit(TOP_FORECAST_CATEGORIES)
+                .toList();
+        for (Forecast f : top) {
+            sb.append("- ").append(sanitize(f.getCategory().getName())).append(": ")
+                    .append(format(money(f.getPredictedAmount()))).append('\n');
+        }
     }
 
     private void appendTop(StringBuilder sb, String title, UUID userId, YearMonth month) {

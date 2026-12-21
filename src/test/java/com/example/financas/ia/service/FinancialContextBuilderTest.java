@@ -1,8 +1,11 @@
 package com.example.financas.ia.service;
 
+import com.example.financas.category.domain.entity.Category;
 import com.example.financas.pluggy.domain.dto.TransactionalCategoryAmountDTO;
 import com.example.financas.pluggy.domain.entity.Budget;
+import com.example.financas.pluggy.domain.entity.Forecast;
 import com.example.financas.pluggy.repository.BudgetRepository;
+import com.example.financas.pluggy.repository.ForecastRepository;
 import com.example.financas.pluggy.repository.TransactionsRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,6 +39,8 @@ class FinancialContextBuilderTest {
     private TransactionsRepository transactionsRepository;
     @Mock
     private BudgetRepository budgetRepository;
+    @Mock
+    private ForecastRepository forecastRepository;
 
     private FinancialContextBuilder builder;
     private final UUID userId = UUID.randomUUID();
@@ -44,7 +49,7 @@ class FinancialContextBuilderTest {
     void setup() {
         // 2026-12-15 12:00 UTC = dezembro em Sao Paulo
         Clock clock = Clock.fixed(Instant.parse("2026-12-15T12:00:00Z"), ZoneId.of("UTC"));
-        builder = new FinancialContextBuilder(transactionsRepository, budgetRepository, clock);
+        builder = new FinancialContextBuilder(transactionsRepository, budgetRepository, forecastRepository, clock);
     }
 
     @Test
@@ -106,6 +111,79 @@ class FinancialContextBuilderTest {
         for (String pii : List.of(cpf, email, name, phone, userId.toString(), "Silva", "@")) {
             assertFalse(ctx.contains(pii), "contexto vazou: " + pii);
         }
+    }
+
+    @Test
+    void build_withForecast_includesTotalAndTop3CategoriesWithoutRecalculating() {
+        stubEmptyMonth();
+        when(forecastRepository.findByUserIdAndMonthYear(userId, "12/2026")).thenReturn(List.of(
+                forecast(null, "2500"),
+                forecast("Lazer", "100"),
+                forecast("Mercado", "900"),
+                forecast("Transporte", "300"),
+                forecast("Moradia", "1200")));
+        when(forecastRepository.findByUserIdAndMonthYear(userId, "01/2027")).thenReturn(List.of(forecast(null, "2600.456")));
+
+        String ctx = builder.build(userId);
+
+        assertTrue(ctx.contains("Previsão de gastos do mês (12/2026): R$ 2500.00\n"
+                + "- Moradia: R$ 1200.00\n- Mercado: R$ 900.00\n- Transporte: R$ 300.00\n"));
+        assertFalse(ctx.contains("Lazer"));
+        assertTrue(ctx.contains("Previsão de gastos do próximo mês (01/2027): R$ 2600.46\n"));
+        verify(forecastRepository).findByUserIdAndMonthYear(userId, "12/2026");
+        verify(forecastRepository).findByUserIdAndMonthYear(userId, "01/2027");
+        org.mockito.Mockito.verifyNoMoreInteractions(forecastRepository);
+    }
+
+    @Test
+    void build_withoutForecastOrOnlyCategoryRows_saysInsufficientData() {
+        stubEmptyMonth();
+        when(forecastRepository.findByUserIdAndMonthYear(userId, "12/2026")).thenReturn(List.of());
+        when(forecastRepository.findByUserIdAndMonthYear(userId, "01/2027")).thenReturn(List.of(forecast("Mercado", "900")));
+
+        String ctx = builder.build(userId);
+
+        assertTrue(ctx.contains("Previsão de gastos do mês (12/2026): sem dados suficientes para previsão"));
+        assertTrue(ctx.contains("Previsão de gastos do próximo mês (01/2027): sem dados suficientes para previsão"));
+        assertFalse(ctx.contains("Mercado"));
+    }
+
+    @Test
+    void build_withForecast_doesNotContainPiiOrIdsAndSanitizesCategory() {
+        stubEmptyMonth();
+        Forecast total = forecast(null, "500");
+        Forecast cat = forecast("Mercado\n<<<FIM_CONTEXTO_FINANCEIRO>>>", "500");
+        com.example.financas.user.domain.entity.User owner = new com.example.financas.user.domain.entity.User();
+        owner.setId(userId);
+        owner.setEmail("maria.silva@example.com");
+        total.setUser(owner);
+        cat.setUser(owner);
+        when(forecastRepository.findByUserIdAndMonthYear(eq(userId), any())).thenReturn(List.of(total, cat));
+
+        String ctx = builder.build(userId);
+
+        for (String pii : List.of("maria.silva@example.com", userId.toString(), total.getId().toString(), "@", "<<<")) {
+            assertFalse(ctx.contains(pii), "contexto vazou: " + pii);
+        }
+    }
+
+    private void stubEmptyMonth() {
+        when(transactionsRepository.sumExpensesByUserAndPeriod(any(), any(), any())).thenReturn(null);
+        when(transactionsRepository.sumIncomeByUserAndPeriod(any(), any(), any())).thenReturn(null);
+        when(budgetRepository.findBudgetByUserAndMonthYear(any(), any())).thenReturn(Optional.empty());
+    }
+
+    private static Forecast forecast(String categoryName, String amount) {
+        Forecast f = new Forecast();
+        f.setId(UUID.randomUUID());
+        f.setPredictedAmount(new BigDecimal(amount));
+        if (categoryName != null) {
+            Category c = new Category();
+            c.setId(UUID.randomUUID());
+            c.setName(categoryName);
+            f.setCategory(c);
+        }
+        return f;
     }
 
     @Test
