@@ -22,7 +22,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/budget")
-@Tag(name = "Endpoints para gerenciamento de orçamentos", description = "Endpoints que gerenciam os orçamentos mensais")
+@Tag(name = "Orçamentos", description = "Endpoints que gerenciam os orçamentos mensais")
 public class BudgetController {
 
     private final BudgetService budgetService;

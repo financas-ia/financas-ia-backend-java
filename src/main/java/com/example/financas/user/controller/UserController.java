@@ -28,7 +28,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/users")
-@Tag(name = "users", description = "Endpoints para gerenciamento de usuários")
+@Tag(name = "Usuários", description = "Endpoints para gerenciamento de usuários")
 public class UserController {
 
     private final UserService userService;
@@ -45,6 +45,7 @@ public class UserController {
     @PostMapping()
     @Operation(summary = "Cria os usuarios", description = "Recebe um DTO de criação de usuarios e retorna a entidade criada sem a senha. E-mail e case-insensitive (guardado em minusculas); CPF aceito com ou sem mascara e devolvido mascarado (***.DDD.DDD-**)")
     @ApiResponse(responseCode = "201", description = "Usuario criado com sucesso")
+    @ApiResponse(responseCode = "400", description = "Dados de entrada inválidos")
     @ApiResponse(responseCode = "409", description = "Email ou CPF ja está em uso")
     public ResponseEntity<UserResponseDTO> create(@RequestBody @Valid CreateUserDTO createUserDTO) {
         UserResponseDTO newUser = this.userService.createUser(createUserDTO);
@@ -99,6 +100,7 @@ public class UserController {
             description = "Recebe o id do usuario e um DTO de update. " +
                         "Somente Admins e o dono da conta podem acessar.")
     @ApiResponse(responseCode = "200", description = "Usuario atualizado com sucesso")
+    @ApiResponse(responseCode = "400", description = "Dados de entrada inválidos")
     @ApiResponse(responseCode = "404", description = "Usuario não encontrado")
     @ApiResponse(responseCode = "403", description = "Usuario não possui autorização para acessar a rota")
     public ResponseEntity<UserResponseDTO> updateUser(

@@ -23,7 +23,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/transactional")
-@Tag(name = "Endpoints para gerenciamento de transações", description = "Endpoints que gerenciam todas as transações")
+@Tag(name = "Transações (legado)", description = "Endpoints que gerenciam todas as transações")
 public class TransactionalController {
 
     private final TransactionsService transactionsService;

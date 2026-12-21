@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/auth")
-@Tag(name = "auth", description = "Endpoints para authenticação de usuario")
+@Tag(name = "Autenticação", description = "Endpoints para authenticação de usuario")
 public class AuthController {
 
     private final AuthService authService;
@@ -42,6 +42,7 @@ public class AuthController {
             description = "Recebe o dto de login e realiza o login no sistema. " +
                     "Retorna o acessToken curto e o RefreshToken. O e-mail e case-insensitive e ignora espacos nas pontas.")
     @ApiResponse(responseCode = "200", description = "Login Realizado com sucesso")
+    @ApiResponse(responseCode = "400", description = "Dados de entrada inválidos")
     @ApiResponse(responseCode = "401", description = "Usuario não encontrado")
     @ApiResponse(responseCode = "403", description = "Acesso negado")
     @ApiResponse(responseCode = "429", description = "Muitas tentativas; veja o cabecalho Retry-After")
@@ -70,6 +71,7 @@ public class AuthController {
             description = "Recebe o codigo de 2 fatores enviado no email do usuario" +
                     " e verifica se ele esta correto.")
     @ApiResponse(responseCode = "200", description = "Codigo validado com sucesso")
+    @ApiResponse(responseCode = "400", description = "Dados de entrada inválidos")
     @ApiResponse(responseCode = "401", description = "Codigo invalido")
     @ApiResponse(responseCode = "429", description = "2FA bloqueado por excesso de erros; veja o cabecalho Retry-After")
     public ResponseEntity<LoginResponseDTO> verifyTwoFactorCode(@RequestBody @Valid TwoFactorDTO data, @AuthenticationPrincipal User user,
@@ -127,6 +129,7 @@ public class AuthController {
     @Operation(summary = "Rota para solicitar recuperação de senha",
             description = "Usuario solicita recuperação de senha e um email é disparado")
     @ApiResponse(responseCode = "200", description = "Rota realizada com sucesso")
+    @ApiResponse(responseCode = "400", description = "Dados de entrada inválidos")
     @ApiResponse(responseCode = "429", description = "Muitas tentativas; veja o cabecalho Retry-After")
     public ResponseEntity<String> requestPasswordRecovery(@RequestBody @Valid RecoveryPasswordDTO data, HttpServletRequest request) {
         // Conta o pedido exista o e-mail ou nao: a resposta nao revela se o usuario existe.
@@ -139,6 +142,7 @@ public class AuthController {
     @Operation(summary = "Usuario realiza a troca da senha",
             description = "Usuario envia a nova senha")
     @ApiResponse(responseCode = "200", description = "Senha atualizada com sucesso")
+    @ApiResponse(responseCode = "400", description = "Dados de entrada inválidos")
     public ResponseEntity<?> resetPassowrd(@RequestBody @Valid ResetPasswordDTO data, @RequestParam String token) {
         this.authService.resetPassword(token, data.newPassword());
         return ResponseEntity.ok().build();

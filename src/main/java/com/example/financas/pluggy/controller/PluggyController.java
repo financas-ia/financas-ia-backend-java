@@ -61,6 +61,10 @@ public class PluggyController {
     }
 
     @GetMapping("/connect-token")
+    @Operation(summary = "Gera o connect token da Pluggy para conectar um banco")
+    @ApiResponse(responseCode = "200", description = "Connect token gerado")
+    @ApiResponse(responseCode = "401", description = "Usuário não autenticado")
+    @ApiResponse(responseCode = "502", description = "Pluggy indisponível")
     public ResponseEntity<ConnectTokenResponse> getConnectToken(@AuthenticationPrincipal User user) {
         String webhook = (webhookUrl == null || webhookUrl.isBlank())
                 ? null
@@ -74,6 +78,10 @@ public class PluggyController {
     }
 
     @PostMapping("/save-item")
+    @Operation(summary = "Salva o item conectado na Pluggy e inicia a importação de contas e transações")
+    @ApiResponse(responseCode = "200", description = "Item salvo e importação iniciada")
+    @ApiResponse(responseCode = "400", description = "Dados de entrada inválidos")
+    @ApiResponse(responseCode = "401", description = "Usuário não autenticado")
     public ResponseEntity<Void> saveItem(
             @RequestBody @Valid SaveItemDTO data,
             @AuthenticationPrincipal User user
@@ -121,6 +129,10 @@ public class PluggyController {
     }
 
     @PostMapping("/webhook")
+    @Operation(summary = "Recebe os eventos do webhook da Pluggy (rota pública, autenticada por segredo)")
+    @ApiResponse(responseCode = "200", description = "Evento recebido")
+    @ApiResponse(responseCode = "400", description = "Payload inválido")
+    @ApiResponse(responseCode = "401", description = "Segredo do webhook inválido")
     public ResponseEntity<Void> update(
             @RequestParam(name = "token", required = false) String token,
             @RequestBody @Valid PluggyWebhookRequest payload) {
