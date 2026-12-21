@@ -166,7 +166,7 @@ class RlsIsolationIT extends PostgresIT {
                     + "VALUES (?, 100.00, 0, 0, '2026-12', 0, ?, now())", budget, user);
             jdbc.update("INSERT INTO forecast (id, user_id, month_year, predicted_amount, method, history_months, created_at, updated_at) "
                     + "VALUES (?, ?, '12/2026', 1.00, 'WMA_SEASONAL', 6, now(), now())", forecast, user);
-            jdbc.update("INSERT INTO tb_ia (id, insight, user_id, created_at, updated_at) VALUES (?, 'x', ?, now(), now())", ia, user);
+            jdbc.update("INSERT INTO tb_ia (id, insight, user_id, month_year, created_at, updated_at) VALUES (?, 'x', ?, '12/2026', now(), now())", ia, user);
             jdbc.update("INSERT INTO refresh_tokens (id, token_hash, family_id, expires_at, user_id, created_at, updated_at) "
                     + "VALUES (?, ?, ?, now() + interval '7 days', ?, now(), now())",
                     refresh, hash64("rt-" + suffix), UUID.randomUUID(), user);
@@ -200,7 +200,7 @@ class RlsIsolationIT extends PostgresIT {
     @Test
     void semContexto_nenhumaGravacaoEAceita() {
         assertThatThrownBy(() -> inTx(() -> jdbc.update(
-                "INSERT INTO tb_ia (id, insight, user_id, created_at, updated_at) VALUES (?, 'x', ?, now(), now())",
+                "INSERT INTO tb_ia (id, insight, user_id, month_year, created_at, updated_at) VALUES (?, 'x', ?, '12/2026', now(), now())",
                 UUID.randomUUID(), a.userId())))
                 .isInstanceOf(DataAccessException.class).rootCause().hasMessageContaining("row-level security");
         assertThat(inTx(() -> jdbc.update("UPDATE budget SET month_budget = 1"))).isZero();
@@ -308,6 +308,36 @@ class RlsIsolationIT extends PostgresIT {
     void usuarioA_naoPodeMoverLinhaPropriaParaB_withCheck() {
         assertThatThrownBy(() -> asUser(a, () -> jdbc.update("UPDATE tb_ia SET user_id = ? WHERE id = ?", b.userId(), a.id("tb_ia"))))
                 .isInstanceOf(DataAccessException.class).rootCause().hasMessageContaining("row-level security");
+    }
+
+    @Test
+    void usuarioA_naoLeTbIaDeB_zeroLinhas() {
+        assertThat(asUser(a, () -> jdbc.queryForList("SELECT id FROM tb_ia WHERE id = ?", b.id("tb_ia")))).isEmpty();
+        assertThat(asUser(a, () -> jdbc.queryForList("SELECT id FROM tb_ia WHERE user_id = ?", b.userId()))).isEmpty();
+    }
+
+    @Test
+    void tbIa_insightComTextoLongoEAceito() {
+        String longText = "a".repeat(5000);
+        asUser(a, () -> jdbc.update("UPDATE tb_ia SET insight = ? WHERE id = ?", longText, a.id("tb_ia")));
+        assertThat(asUser(a, () -> jdbc.queryForObject("SELECT length(insight) FROM tb_ia WHERE id = ?",
+                Integer.class, a.id("tb_ia")))).isEqualTo(5000);
+    }
+
+    @Test
+    void tbIa_doisInsightsDoMesmoUsuarioEMes_violaUnicidade() {
+        assertThatThrownBy(() -> asUser(a, () -> jdbc.update(
+                "INSERT INTO tb_ia (id, insight, user_id, month_year, created_at, updated_at) VALUES (?, 'y', ?, '12/2026', now(), now())",
+                UUID.randomUUID(), a.userId())))
+                .isInstanceOf(DataAccessException.class).rootCause().hasMessageContaining("uk_tb_ia_user_month");
+    }
+
+    @Test
+    void tbIa_sourceInvalidoViolaCheck() {
+        assertThatThrownBy(() -> asUser(a, () -> jdbc.update(
+                "INSERT INTO tb_ia (id, insight, user_id, month_year, source, created_at, updated_at) VALUES (?, 'y', ?, '11/2026', 'OUTRO', now(), now())",
+                UUID.randomUUID(), a.userId())))
+                .isInstanceOf(DataAccessException.class).rootCause().hasMessageContaining("ck_tb_ia_source");
     }
 
     @Test

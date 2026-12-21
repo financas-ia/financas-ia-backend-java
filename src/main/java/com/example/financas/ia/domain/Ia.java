@@ -14,7 +14,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 @Entity
-@Table(name = "tb_ia")
+@Table(name = "tb_ia", uniqueConstraints = @UniqueConstraint(name = "uk_tb_ia_user_month", columnNames = {"user_id", "month_year"}))
 @Getter
 @Setter
 @AllArgsConstructor
@@ -25,8 +25,16 @@ public class Ia {
     @UuidV7
     private UUID id;
 
-    @Column(nullable = false)
+    @Column(nullable = false, columnDefinition = "text")
     private String insight;
+
+    /** Mes de referencia, formato "MM/yyyy". */
+    @Column(name = "month_year", nullable = false, length = 7)
+    private String monthYear;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private IaSource source = IaSource.SCHEDULED;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id", nullable = false)
