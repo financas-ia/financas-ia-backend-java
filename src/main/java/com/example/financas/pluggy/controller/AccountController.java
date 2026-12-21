@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/account")
-@Tag(name = "account", description = "Endpoints para gerenciamento de contas em banco do usuario")
+@Tag(name = "Contas", description = "Endpoints para gerenciamento de contas em banco do usuario")
 public class AccountController {
 
     private final AccountService accountService;
