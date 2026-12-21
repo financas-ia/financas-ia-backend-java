@@ -3,6 +3,7 @@ package com.example.financas.pluggy.service;
 import com.example.financas.category.domain.entity.Category;
 import com.example.financas.category.domain.entity.CategoryKind;
 import com.example.financas.category.repository.CategoryRepository;
+import com.example.financas.category.service.CategoryRuleService;
 import com.example.financas.pluggy.domain.dto.CreateTransactionDTO;
 import com.example.financas.pluggy.domain.dto.TransactionDetailDTO;
 import com.example.financas.pluggy.domain.dto.TransactionListFilterDTO;
@@ -40,6 +41,7 @@ class TransactionCrudServiceTest {
 
     private TransactionsRepository transactionsRepository;
     private CategoryRepository categoryRepository;
+    private CategoryRuleService ruleService;
     private TransactionCrudService service;
     private User user;
     private Category food;
@@ -48,7 +50,8 @@ class TransactionCrudServiceTest {
     void setup() {
         transactionsRepository = mock(TransactionsRepository.class);
         categoryRepository = mock(CategoryRepository.class);
-        service = new TransactionCrudService(transactionsRepository, categoryRepository,
+        ruleService = mock(CategoryRuleService.class);
+        service = new TransactionCrudService(transactionsRepository, categoryRepository, ruleService,
                 Clock.fixed(NOW.toInstant(), ZoneOffset.UTC));
         user = new User();
         user.setId(UUID.randomUUID());
@@ -363,5 +366,49 @@ class TransactionCrudServiceTest {
         verify(transactionsRepository).findAll(any(org.springframework.data.jpa.domain.Specification.class), cap.capture());
         assertThat(cap.getValue().getSort().getOrderFor("amount")).isNotNull();
         assertThat(cap.getValue().getSort().getOrderFor("id").getDirection()).isEqualTo(org.springframework.data.domain.Sort.Direction.DESC);
+    }
+
+    @Test
+    void create_manual_aprendeRegraDaDescricaoComACategoria() {
+        service.create(create("10", TransactionType.DEBIT, NOW, food.getId()), user);
+
+        verify(ruleService).learn(user.getId(), "Mercado", food.getId());
+    }
+
+    @Test
+    void create_categoriaInvalida_naoAprende() {
+        Category other = category(UUID.randomUUID(), CategoryKind.EXPENSE, true);
+
+        assertThatThrownBy(() -> service.create(create("10", TransactionType.DEBIT, NOW, other.getId()), user))
+                .isInstanceOf(NotFoundException.class);
+        verify(ruleService, never()).learn(any(), any(), any());
+    }
+
+    @Test
+    void update_manualTrocaCategoria_aprendeComDescricaoAtual() {
+        Category other = category(user.getId(), CategoryKind.EXPENSE, true);
+        Transactions t = existing(TransactionSource.MANUAL, "-10.00", food.getId());
+
+        service.update(t.getId(), new UpdateTransactionDTO("Padaria", null, null, null, other.getId()), user);
+
+        verify(ruleService).learn(user.getId(), "Padaria", other.getId());
+    }
+
+    @Test
+    void update_manualSemTrocarCategoria_naoAprende() {
+        Transactions t = existing(TransactionSource.MANUAL, "-10.00", food.getId());
+
+        service.update(t.getId(), new UpdateTransactionDTO(null, new BigDecimal("7"), null, null, food.getId()), user);
+
+        verify(ruleService, never()).learn(any(), any(), any());
+    }
+
+    @Test
+    void update_pluggyTrocaCategoria_naoAprende() {
+        Transactions t = existing(TransactionSource.PLUGGY, "-10.00", Category.OTHERS_ID);
+
+        service.update(t.getId(), new UpdateTransactionDTO(null, null, null, null, food.getId()), user);
+
+        verify(ruleService, never()).learn(any(), any(), any());
     }
 }
