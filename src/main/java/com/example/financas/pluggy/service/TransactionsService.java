@@ -139,22 +139,6 @@ public class TransactionsService {
                 .orElseThrow(() -> new NotFoundException("Transação não encontrada para o usuário."));
     }
 
-    public List<Transactions> findPositiveTransactions(List<Transactions> transactions) {
-        List<Transactions> positiveTransactions = transactions.stream()
-                .filter(t-> t.getAmount().compareTo(BigDecimal.ZERO) > 0)
-                .toList();
-
-        return positiveTransactions;
-    }
-
-    public List<Transactions> findNegativeTransactions(List<Transactions> transactions) {
-        List<Transactions> negativeTransactions = transactions.stream()
-                .filter(t -> t.getAmount().compareTo(BigDecimal.ZERO) < 0)
-                .toList();
-
-        return negativeTransactions;
-    }
-
     @Transactional(readOnly = true)
     public List<Transactions> findTransactionsLast3Months(User user) {
         OffsetDateTime threeYearMonth = YearMonth.now(this.clock.withZone(SAO_PAULO)).minusMonths(3)

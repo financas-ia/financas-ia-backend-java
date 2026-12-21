@@ -2,7 +2,7 @@ package com.example.financas.config.security;
 
 import com.example.financas.auth.service.AuthService;
 import com.example.financas.auth.controller.AuthController;
-import com.example.financas.config.jwt.AcessTokenJwt;
+import com.example.financas.config.jwt.AccessTokenJwt;
 import com.example.financas.config.jwt.PreAuthTokenJwt;
 import com.example.financas.shared.exception.RestExceptionHandle;
 import com.example.financas.user.controller.UserController;
@@ -40,13 +40,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @Import({SecurityConfig.class, CorsConfig.class, SecurityFilter.class, PreAuthTokenFilter.class,
         RestAuthenticationEntryPoint.class, RestAccessDeniedHandler.class,
-        AcessTokenJwt.class, PreAuthTokenJwt.class, RestExceptionHandle.class, com.example.financas.config.ClockConfig.class})
+        AccessTokenJwt.class, PreAuthTokenJwt.class, RestExceptionHandle.class, com.example.financas.config.ClockConfig.class})
 class PageSizeLimitTest {
 
     @Autowired
     private MockMvc mockMvc;
     @Autowired
-    private AcessTokenJwt acessTokenJwt;
+    private AccessTokenJwt accessTokenJwt;
 
     @MockitoBean(name = "jpaMappingContext")
     private org.springframework.data.jpa.mapping.JpaMetamodelMappingContext jpaMappingContext;
@@ -75,7 +75,7 @@ class PageSizeLimitTest {
         admin.setRole(RoleUser.ADMIN);
         when(userDetailsService.loadUserByUsername("a@x.com")).thenReturn(admin);
         when(userService.findAllUsers(any(), any())).thenReturn(Page.empty());
-        String token = acessTokenJwt.generateToken("a@x.com", java.util.UUID.nameUUIDFromBytes("a@x.com".getBytes()));
+        String token = accessTokenJwt.generateToken("a@x.com", java.util.UUID.nameUUIDFromBytes("a@x.com".getBytes()));
 
         mockMvc.perform(get("/users").param("size", "1000").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk());

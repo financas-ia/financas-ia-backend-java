@@ -38,7 +38,7 @@ public class PreAuthTokenJwt {
             return JWT.create()
                     .withIssuer("financas-api")
                     .withSubject(email)
-                    .withClaim(AcessTokenJwt.USER_ID_CLAIM, userId.toString())
+                    .withClaim(AccessTokenJwt.USER_ID_CLAIM, userId.toString())
                     .withClaim(TYPE_CLAIM, TYPE_PRE_AUTH)
                     .withIssuedAt(now)
                     .withExpiresAt(now.plus(ttl))
@@ -58,7 +58,7 @@ public class PreAuthTokenJwt {
                 return null;
             }
             return new TokenIdentity(decoded.getSubject(),
-                    TokenIdentity.parseUserId(decoded.getClaim(AcessTokenJwt.USER_ID_CLAIM).asString()));
+                    TokenIdentity.parseUserId(decoded.getClaim(AccessTokenJwt.USER_ID_CLAIM).asString()));
         } catch (JWTVerificationException exception) {
             return null;
         }

@@ -58,7 +58,7 @@ public class RefreshTokenService {
      * inteira e devolve {@code null}: o chamador precisa commitar a revogacao e so depois responder 400.
      */
     public Rotation rotate(String token, String userAgent) {
-        if (token == null || this.refreshTokenJwt.validadeToken(token) == null) {
+        if (token == null || this.refreshTokenJwt.validateToken(token) == null) {
             throw new BadRequestException("Invalid refresh token");
         }
         Instant now = Instant.now(clock);

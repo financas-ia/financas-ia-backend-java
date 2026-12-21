@@ -71,13 +71,13 @@ public class AccountSecurityService {
         checkCurrentPassword(principal, currentPassword);
         this.authAttemptService.checkAndRecordCodeRequest(principal.getId());
         this.authAttemptService.assertTwoFactorAllowed(principal.getEmail());
-        String code = this.twoFactorCodeService.genareteTwoFactorCode();
+        String code = this.twoFactorCodeService.generateTwoFactorCode();
         inTx(() -> {
             User user = load(principal);
             if (user.isTwoFactorEnabled()) {
                 throw new ConflictException("Two-factor authentication is already enabled");
             }
-            this.twoFactorCodeService.SaveTwoFactorCode(user, code);
+            this.twoFactorCodeService.saveTwoFactorCode(user, code);
             return null;
         });
         try {
@@ -157,7 +157,7 @@ public class AccountSecurityService {
         this.authAttemptService.checkAndRecordCodeRequest(principal.getId());
         assertEmailAvailable(newEmail);
         this.authAttemptService.assertTwoFactorAllowed(principal.getEmail());
-        String code = this.twoFactorCodeService.genareteTwoFactorCode();
+        String code = this.twoFactorCodeService.generateTwoFactorCode();
         inTx(() -> {
             User user = load(principal);
             invalidatePendingEmailChanges(user);

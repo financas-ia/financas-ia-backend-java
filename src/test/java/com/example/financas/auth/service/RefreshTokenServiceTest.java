@@ -120,7 +120,7 @@ class RefreshTokenServiceTest {
     void rotate_validToken_consumesAndIssuesNewTokenInSameFamily() {
         UUID family = UUID.randomUUID();
         RefreshToken current = row(family, NOW.plusSeconds(60), null);
-        when(jwt.validadeToken("old")).thenReturn("a@x.com");
+        when(jwt.validateToken("old")).thenReturn("a@x.com");
         when(repository.findByTokenHash(RefreshTokenService.hash("old"))).thenReturn(Optional.of(current));
         when(repository.consume(current.getId(), NOW)).thenReturn(1);
         when(jwt.generateToken("a@x.com", family)).thenReturn("new");
@@ -140,7 +140,7 @@ class RefreshTokenServiceTest {
     void rotate_alreadyRevokedToken_revokesFamilyAndReturnsNull() {
         UUID family = UUID.randomUUID();
         RefreshToken used = row(family, NOW.plusSeconds(60), NOW.minusSeconds(5));
-        when(jwt.validadeToken("used")).thenReturn("a@x.com");
+        when(jwt.validateToken("used")).thenReturn("a@x.com");
         when(repository.findByTokenHash(RefreshTokenService.hash("used"))).thenReturn(Optional.of(used));
 
         assertNull(service.rotate("used", null));
@@ -153,7 +153,7 @@ class RefreshTokenServiceTest {
     void rotate_concurrentConsumeLost_treatedAsReuse() {
         UUID family = UUID.randomUUID();
         RefreshToken current = row(family, NOW.plusSeconds(60), null);
-        when(jwt.validadeToken("t")).thenReturn("a@x.com");
+        when(jwt.validateToken("t")).thenReturn("a@x.com");
         when(repository.findByTokenHash(RefreshTokenService.hash("t"))).thenReturn(Optional.of(current));
         when(repository.consume(current.getId(), NOW)).thenReturn(0);
 
@@ -165,7 +165,7 @@ class RefreshTokenServiceTest {
 
     @Test
     void rotate_invalidJwt_throwsBadRequestWithoutTouchingDatabase() {
-        when(jwt.validadeToken("bad")).thenReturn(null);
+        when(jwt.validateToken("bad")).thenReturn(null);
 
         assertThrows(BadRequestException.class, () -> service.rotate("bad", null));
 
@@ -174,7 +174,7 @@ class RefreshTokenServiceTest {
 
     @Test
     void rotate_unknownToken_throwsBadRequest() {
-        when(jwt.validadeToken("t")).thenReturn("a@x.com");
+        when(jwt.validateToken("t")).thenReturn("a@x.com");
         when(repository.findByTokenHash(any())).thenReturn(Optional.empty());
 
         assertThrows(BadRequestException.class, () -> service.rotate("t", null));
@@ -185,7 +185,7 @@ class RefreshTokenServiceTest {
     @Test
     void rotate_expiredInDatabase_throwsBadRequestWithoutRevoking() {
         RefreshToken expired = row(UUID.randomUUID(), NOW.minusSeconds(1), null);
-        when(jwt.validadeToken("t")).thenReturn("a@x.com");
+        when(jwt.validateToken("t")).thenReturn("a@x.com");
         when(repository.findByTokenHash(any())).thenReturn(Optional.of(expired));
 
         assertThrows(BadRequestException.class, () -> service.rotate("t", null));

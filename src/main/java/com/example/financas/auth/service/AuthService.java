@@ -5,7 +5,7 @@ import com.example.financas.auth.domain.dto.LoginResponseDTO;
 import com.example.financas.auth.domain.dto.TwoFactorDTO;
 import com.example.financas.auth.domain.entity.PasswordRecovery;
 import com.example.financas.config.db.SystemContext;
-import com.example.financas.config.jwt.AcessTokenJwt;
+import com.example.financas.config.jwt.AccessTokenJwt;
 import com.example.financas.config.jwt.PreAuthTokenJwt;
 import com.example.financas.shared.exception.ForbiddenException;
 import com.example.financas.shared.normalization.IdentityNormalizer;
@@ -33,7 +33,7 @@ import java.util.function.Supplier;
 public class AuthService {
 
     private final AuthenticationManager authenticationManager;
-    private final AcessTokenJwt acessTokenJwt;
+    private final AccessTokenJwt accessTokenJwt;
     private final PreAuthTokenJwt preAuthTokenJwt;
     private final TwoFactorCodeService twoFactorCodeService;
     private final RefreshTokenService refreshTokenService;
@@ -45,7 +45,7 @@ public class AuthService {
 
     public AuthService(
             AuthenticationManager authenticationManager,
-            AcessTokenJwt acessTokenJwt,
+            AccessTokenJwt accessTokenJwt,
             TwoFactorCodeService twoFactorCodeService,
             PreAuthTokenJwt preAuthTokenJwt,
             RefreshTokenService refreshTokenService,
@@ -55,7 +55,7 @@ public class AuthService {
             PlatformTransactionManager transactionManager,
             Clock clock) {
         this.authenticationManager = authenticationManager;
-        this.acessTokenJwt = acessTokenJwt;
+        this.accessTokenJwt = accessTokenJwt;
         this.preAuthTokenJwt = preAuthTokenJwt;
         this.twoFactorCodeService = twoFactorCodeService;
         this.refreshTokenService = refreshTokenService;
@@ -74,8 +74,8 @@ public class AuthService {
         return SystemContext.run(reason, () -> transactionTemplate.execute(status -> action.get()));
     }
 
-    @SuppressWarnings("unchecked")
-    public <T> T login(LoginDTO data, String userAgent) {
+    /** Devolve {@link LoginResponseDTO} (sem 2FA) ou {@link TwoFactorDTO} (pre-auth token, com 2FA). */
+    public Object login(LoginDTO data, String userAgent) {
         // authenticate carrega o usuario via AuthorizationService (contexto de sistema proprio, sem transacao ativa).
         var usernamePassword = new UsernamePasswordAuthenticationToken(IdentityNormalizer.normalizeEmail(data.email()), data.password());
         var auth = this.authenticationManager.authenticate(usernamePassword);
@@ -87,13 +87,13 @@ public class AuthService {
             // Login nao revoga as outras sessoes: cada login abre uma familia nova (limite de 5 ativas).
             String refreshToken = inSystemTransaction("auth:login",
                     () -> this.refreshTokenService.startSession(user, userAgent));
-            var acessToken = acessTokenJwt.generateToken(user.getEmail(), user.getId());
-            return (T) new LoginResponseDTO(acessToken, refreshToken);
+            var accessToken = accessTokenJwt.generateToken(user.getEmail(), user.getId());
+            return new LoginResponseDTO(accessToken, refreshToken);
         }
 
-        String code = twoFactorCodeService.genareteTwoFactorCode();
+        String code = twoFactorCodeService.generateTwoFactorCode();
         inSystemTransaction("auth:login", () -> {
-            twoFactorCodeService.SaveTwoFactorCode(user, code);
+            twoFactorCodeService.saveTwoFactorCode(user, code);
             return null;
         });
         try {
@@ -107,7 +107,7 @@ public class AuthService {
             throw e;
         }
         var twoFactorToken = preAuthTokenJwt.generatePreAuthToken(user.getEmail(), user.getId());
-        return (T) new TwoFactorDTO(twoFactorToken);
+        return new TwoFactorDTO(twoFactorToken);
     }
 
     /**
@@ -143,8 +143,8 @@ public class AuthService {
         twoFactorCodeService.validTwoFactorCode(user, code);
 
         var refreshToken = this.refreshTokenService.startSession(user, userAgent);
-        var acessToken = acessTokenJwt.generateToken(user.getEmail(), user.getId());
-        return new LoginResponseDTO(acessToken, refreshToken);
+        var accessToken = accessTokenJwt.generateToken(user.getEmail(), user.getId());
+        return new LoginResponseDTO(accessToken, refreshToken);
     }
 
     public LoginResponseDTO refreshToken(String refreshToken, String userAgent) {
@@ -154,8 +154,8 @@ public class AuthService {
         if (rotation == null) {
             throw new BadRequestException("Refresh token has been invalidated");
         }
-        var acessToken = acessTokenJwt.generateToken(rotation.user().getEmail(), rotation.user().getId());
-        return new LoginResponseDTO(acessToken, rotation.refreshToken());
+        var accessToken = accessTokenJwt.generateToken(rotation.user().getEmail(), rotation.user().getId());
+        return new LoginResponseDTO(accessToken, rotation.refreshToken());
     }
 
     /** Revoga a sessao (familia) do refresh token enviado. Roda no contexto do usuario autenticado (RLS). */
@@ -170,7 +170,7 @@ public class AuthService {
         this.refreshTokenService.revokeAll(user);
     }
 
-    public void forgorPassword(String rawEmail) {
+    public void forgotPassword(String rawEmail) {
         String email = IdentityNormalizer.normalizeEmail(rawEmail);
         PendingRecovery pending = inSystemTransaction("auth:forgot-password", () -> {
             Optional<User> user = this.userRepository.findByEmail(email);
