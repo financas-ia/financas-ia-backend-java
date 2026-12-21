@@ -26,6 +26,15 @@ public interface CategoryRepository extends JpaRepository<Category, UUID>, JpaSp
             """)
     List<Category> findVisibleByLowerNames(@Param("names") Collection<String> names, @Param("ownerId") UUID ownerId);
 
+    /** Categorias ativas visiveis ao usuario (padrao + proprias), por nome. Em transacao curta de leitura. */
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    @Query("""
+            SELECT c FROM Category c
+            WHERE c.active = true AND (c.ownerId IS NULL OR c.ownerId = :ownerId)
+            ORDER BY c.name ASC
+            """)
+    List<Category> findActiveVisible(@Param("ownerId") UUID ownerId);
+
     @org.springframework.data.jpa.repository.Modifying
     @Query("DELETE FROM Category c WHERE c.ownerId = :ownerId")
     int deleteAllByOwnerId(@Param("ownerId") UUID ownerId);
