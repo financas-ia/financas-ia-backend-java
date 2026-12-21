@@ -36,7 +36,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @Import({SecurityConfig.class, SecurityFilter.class, PreAuthTokenFilter.class,
         RestAuthenticationEntryPoint.class, RestAccessDeniedHandler.class,
-        com.example.financas.config.jwt.AcessTokenJwt.class, com.example.financas.config.jwt.PreAuthTokenJwt.class,
+        com.example.financas.config.jwt.AccessTokenJwt.class, com.example.financas.config.jwt.PreAuthTokenJwt.class,
         RestExceptionHandle.class, com.example.financas.config.ClockConfig.class,
         LoginRealProviderWebTest.AuthProbeController.class})
 class LoginRealProviderWebTest {

@@ -59,7 +59,7 @@ class TwoFactorCodeServiceTest {
         TwoFactorCode old = code("111111", NOW.plusSeconds(60));
         when(twoFactorCodeRepository.findByUserAndValidTrue(user)).thenReturn(List.of(old));
 
-        service.SaveTwoFactorCode(user, "123456");
+        service.saveTwoFactorCode(user, "123456");
 
         assertFalse(old.isValid());
         ArgumentCaptor<TwoFactorCode> saved = ArgumentCaptor.forClass(TwoFactorCode.class);
@@ -143,7 +143,7 @@ class TwoFactorCodeServiceTest {
     }
 
     @Test
-    void genareteTwoFactorCode_returnsSixDigits() {
-        assertTrue(service.genareteTwoFactorCode().matches("\\d{6}"));
+    void generateTwoFactorCode_returnsSixDigits() {
+        assertTrue(service.generateTwoFactorCode().matches("\\d{6}"));
     }
 }

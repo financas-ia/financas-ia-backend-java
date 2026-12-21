@@ -117,7 +117,7 @@ public class AuthControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(content().string("Password recovery email sent"));
 
-        Mockito.verify(authService, Mockito.times(1)).forgorPassword(recoveryPasswordDTO.email());
+        Mockito.verify(authService, Mockito.times(1)).forgotPassword(recoveryPasswordDTO.email());
     }
 
     @Test
@@ -130,7 +130,7 @@ public class AuthControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(content().string("Password recovery email sent"));
 
-        Mockito.verify(authService, Mockito.times(1)).forgorPassword(recoveryPasswordDTO.email());
+        Mockito.verify(authService, Mockito.times(1)).forgotPassword(recoveryPasswordDTO.email());
     }
 
     @Test
@@ -217,7 +217,7 @@ public class AuthControllerTest {
                 .andExpect(status().isTooManyRequests())
                 .andExpect(header().string("Retry-After", "1800"));
 
-        verify(authService, never()).forgorPassword(any());
+        verify(authService, never()).forgotPassword(any());
     }
 
     @Test
