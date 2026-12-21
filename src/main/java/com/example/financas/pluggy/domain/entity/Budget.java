@@ -28,19 +28,19 @@ public class Budget {
     @UuidV7
     private UUID id;
 
-    @Column(name = "month_budget", nullable = true)
+    @Column(name = "month_budget", nullable = true, precision = 19, scale = 2)
     private BigDecimal monthBudget;
 
-    @Column(name = "month_forecast", nullable = false)
+    @Column(name = "month_forecast", nullable = false, precision = 19, scale = 2)
     private BigDecimal monthForecast;
 
-    @Column(name = "month_expenses", nullable = false)
+    @Column(name = "month_expenses", nullable = false, precision = 19, scale = 2)
     private BigDecimal monthExpenses;
 
     @Column(name = "month_year", nullable = false)
     private String monthYear;
 
-    @Column(name = "expected_returns", nullable = false)
+    @Column(name = "expected_returns", nullable = false, precision = 19, scale = 2)
     private BigDecimal expectedReturns;
 
     @ManyToOne(fetch = FetchType.LAZY)

@@ -4,11 +4,11 @@ import ai.pluggy.client.response.Transaction;
 import com.example.financas.category.service.PluggyCategoryResolver;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.domain.entity.Transactions;
+import com.example.financas.shared.money.MoneyUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
-import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -39,7 +39,7 @@ public class PluggyTransactionMapper {
         Transactions entity = new Transactions();
         entity.setPluggyTransactionsId(dto.getId());
         entity.setDescription(dto.getDescription());
-        entity.setAmount(BigDecimal.valueOf(dto.getAmount()));
+        entity.setAmount(MoneyUtil.fromDouble(dto.getAmount()));
         entity.setDate(date);
         entity.setCategoryId(categoryResolver.resolve(dto.getCategory()).getId());
         entity.setType(dto.getType() != null ? dto.getType().getValue() : null);
