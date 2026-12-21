@@ -3,6 +3,7 @@ package com.example.financas.pluggy.service;
 import com.example.financas.category.domain.entity.Category;
 import com.example.financas.category.domain.entity.CategoryKind;
 import com.example.financas.category.repository.CategoryRepository;
+import com.example.financas.category.service.CategoryRuleService;
 import com.example.financas.pluggy.domain.dto.CreateTransactionDTO;
 import com.example.financas.pluggy.domain.dto.TransactionDetailDTO;
 import com.example.financas.pluggy.domain.dto.TransactionListFilterDTO;
@@ -45,12 +46,15 @@ public class TransactionCrudService {
 
     private final TransactionsRepository transactionsRepository;
     private final CategoryRepository categoryRepository;
+    private final CategoryRuleService categoryRuleService;
     private final Clock clock;
 
     public TransactionCrudService(TransactionsRepository transactionsRepository,
-                                  CategoryRepository categoryRepository, Clock clock) {
+                                  CategoryRepository categoryRepository, CategoryRuleService categoryRuleService,
+                                  Clock clock) {
         this.transactionsRepository = transactionsRepository;
         this.categoryRepository = categoryRepository;
+        this.categoryRuleService = categoryRuleService;
         this.clock = clock;
     }
 
@@ -140,7 +144,10 @@ public class TransactionCrudService {
         apply(t, dto.amount(), dto.type(), dto.date());
         t.setCategoryId(category.getId());
         t.setCategoryOverridden(false);
-        return new TransactionDetailDTO(transactionsRepository.saveAndFlush(t), category.getName());
+        Transactions saved = transactionsRepository.saveAndFlush(t);
+        // Escolha explicita em lancamento MANUAL ensina a regra (mesma transacao; Pluggy nao ensina).
+        categoryRuleService.learn(user.getId(), saved.getDescription(), category.getId());
+        return new TransactionDetailDTO(saved, category.getName());
     }
 
     @Transactional
@@ -174,7 +181,11 @@ public class TransactionCrudService {
         }
         apply(t, amount, type, date);
         t.setCategoryId(category.getId());
-        return new TransactionDetailDTO(transactionsRepository.saveAndFlush(t), category.getName());
+        Transactions saved = transactionsRepository.saveAndFlush(t);
+        if (categoryChanged) {
+            categoryRuleService.learn(user.getId(), saved.getDescription(), category.getId());
+        }
+        return new TransactionDetailDTO(saved, category.getName());
     }
 
     @Transactional

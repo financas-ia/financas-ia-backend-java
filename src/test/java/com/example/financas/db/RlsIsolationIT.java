@@ -59,10 +59,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class RlsIsolationIT extends PostgresIT {
 
-    /** Tabela -> coluna do id, para as 10 tabelas com dono. */
+    /** Tabela -> coluna do id, para as 11 tabelas com dono. */
     private static final List<String> TABLES = List.of(
             "users", "refresh_tokens", "password_recovery", "two_factor_codes",
-            "tb_items", "account", "tb_transactions", "budget", "forecast", "tb_ia");
+            "tb_items", "account", "tb_transactions", "budget", "forecast", "tb_ia", "category_rule");
 
     record Seed(UUID userId, Map<String, Object> ids) {
         Object id(String table) {
@@ -86,6 +86,8 @@ class RlsIsolationIT extends PostgresIT {
     private BudgetRepository budgetRepository;
     @Autowired
     private TwoFactorCodeRepository twoFactorCodeRepository;
+    @Autowired
+    private com.example.financas.category.repository.CategoryRuleRepository categoryRuleRepository;
 
     private Seed a;
     private Seed b;
@@ -141,6 +143,7 @@ class RlsIsolationIT extends PostgresIT {
         UUID budget = UUID.randomUUID();
         UUID forecast = UUID.randomUUID();
         UUID ia = UUID.randomUUID();
+        UUID rule = UUID.randomUUID();
         UUID refresh = UUID.randomUUID();
         UUID recovery = UUID.randomUUID();
         ids.put("users", user);
@@ -150,6 +153,7 @@ class RlsIsolationIT extends PostgresIT {
         ids.put("budget", budget);
         ids.put("forecast", forecast);
         ids.put("tb_ia", ia);
+        ids.put("category_rule", rule);
         ids.put("refresh_tokens", refresh);
         ids.put("password_recovery", recovery);
         asSystem(() -> {
@@ -167,6 +171,8 @@ class RlsIsolationIT extends PostgresIT {
             jdbc.update("INSERT INTO forecast (id, user_id, month_year, predicted_amount, method, history_months, created_at, updated_at) "
                     + "VALUES (?, ?, '12/2026', 1.00, 'WMA_SEASONAL', 6, now(), now())", forecast, user);
             jdbc.update("INSERT INTO tb_ia (id, insight, user_id, month_year, created_at, updated_at) VALUES (?, 'x', ?, '12/2026', now(), now())", ia, user);
+            jdbc.update("INSERT INTO category_rule (id, user_id, description_key, category_id, hits, created_at, updated_at) "
+                    + "VALUES (?, ?, 'uber trip', ?, 1, now(), now())", rule, user, com.example.financas.category.domain.entity.Category.OTHERS_ID);
             jdbc.update("INSERT INTO refresh_tokens (id, token_hash, family_id, expires_at, user_id, created_at, updated_at) "
                     + "VALUES (?, ?, ?, now() + interval '7 days', ?, now(), now())",
                     refresh, hash64("rt-" + suffix), UUID.randomUUID(), user);
@@ -275,6 +281,43 @@ class RlsIsolationIT extends PostgresIT {
                 "INSERT INTO forecast (id, user_id, month_year, predicted_amount, method, history_months, created_at, updated_at) "
                         + "VALUES (?, ?, '01/2027', 1.00, 'WMA_SEASONAL', 6, now(), now())", UUID.randomUUID(), b.userId())))
                 .isInstanceOf(DataAccessException.class).rootCause().hasMessageContaining("row-level security");
+    }
+
+    @Test
+    void usuarioA_insertEmCategoryRuleEmNomeDeB_eRejeitado() {
+        assertThatThrownBy(() -> asUser(a, () -> jdbc.update(
+                "INSERT INTO category_rule (id, user_id, description_key, category_id, hits, created_at, updated_at) "
+                        + "VALUES (?, ?, 'x', ?, 1, now(), now())", UUID.randomUUID(), b.userId(),
+                com.example.financas.category.domain.entity.Category.OTHERS_ID)))
+                .isInstanceOf(DataAccessException.class).rootCause().hasMessageContaining("row-level security");
+    }
+
+    @Test
+    void categoryRule_upsertDuasVezes_mantemUmaLinhaComUltimaCategoriaEHitsSomados() {
+        UUID alimentacao = UUID.fromString("a0000000-0000-7000-8000-000000000002");
+        UUID outros = com.example.financas.category.domain.entity.Category.OTHERS_ID;
+        asUser(a, () -> categoryRuleRepository.upsert(UUID.randomUUID(), a.userId(), "padaria", outros, Instant.now()));
+        asUser(a, () -> categoryRuleRepository.upsert(UUID.randomUUID(), a.userId(), "padaria", alimentacao, Instant.now()));
+
+        var rule = asUser(a, () -> categoryRuleRepository.findByUserIdAndDescriptionKey(a.userId(), "padaria")).orElseThrow();
+        assertThat(rule.getCategoryId()).isEqualTo(alimentacao);
+        assertThat(rule.getHits()).isEqualTo(2);
+        assertThat(asUser(a, () -> jdbc.queryForObject(
+                "SELECT count(*) FROM category_rule WHERE description_key = 'padaria'", Integer.class))).isEqualTo(1);
+        // B com a mesma descricao tem regra propria e nao ve a de A
+        assertThat(asUser(b, () -> categoryRuleRepository.findByUserIdAndDescriptionKey(a.userId(), "padaria"))).isEmpty();
+    }
+
+    @Test
+    void categoryRule_excluirCategoriaDoUsuario_apagaAsRegrasDela() {
+        UUID cat = UUID.randomUUID();
+        asUser(a, () -> jdbc.update("INSERT INTO category (id, owner_id, name, kind, active, created_at, updated_at) "
+                + "VALUES (?, ?, 'Minha', 'EXPENSE', true, now(), now())", cat, a.userId()));
+        asUser(a, () -> categoryRuleRepository.upsert(UUID.randomUUID(), a.userId(), "minha loja", cat, Instant.now()));
+
+        asUser(a, () -> jdbc.update("DELETE FROM category WHERE id = ?", cat));
+
+        assertThat(asUser(a, () -> categoryRuleRepository.findByUserIdAndDescriptionKey(a.userId(), "minha loja"))).isEmpty();
     }
 
     @Test
