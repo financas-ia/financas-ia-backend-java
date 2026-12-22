@@ -87,7 +87,7 @@ public class AuthService {
             // Login nao revoga as outras sessoes: cada login abre uma familia nova (limite de 5 ativas).
             String refreshToken = inSystemTransaction("auth:login",
                     () -> this.refreshTokenService.startSession(user, userAgent));
-            var accessToken = accessTokenJwt.generateToken(user.getEmail(), user.getId());
+            var accessToken = accessTokenJwt.generateToken(user.getEmail(), user.getId(), user.getRole());
             return new LoginResponseDTO(accessToken, refreshToken);
         }
 
@@ -143,7 +143,8 @@ public class AuthService {
         twoFactorCodeService.validTwoFactorCode(user, code);
 
         var refreshToken = this.refreshTokenService.startSession(user, userAgent);
-        var accessToken = accessTokenJwt.generateToken(user.getEmail(), user.getId());
+        // getRole() da entidade: as authorities do principal aqui sao so ROLE_PRE_AUTH.
+        var accessToken = accessTokenJwt.generateToken(user.getEmail(), user.getId(), user.getRole());
         return new LoginResponseDTO(accessToken, refreshToken);
     }
 
@@ -154,7 +155,8 @@ public class AuthService {
         if (rotation == null) {
             throw new BadRequestException("Refresh token has been invalidated");
         }
-        var accessToken = accessTokenJwt.generateToken(rotation.user().getEmail(), rotation.user().getId());
+        var accessToken = accessTokenJwt.generateToken(
+                rotation.user().getEmail(), rotation.user().getId(), rotation.user().getRole());
         return new LoginResponseDTO(accessToken, rotation.refreshToken());
     }
 
