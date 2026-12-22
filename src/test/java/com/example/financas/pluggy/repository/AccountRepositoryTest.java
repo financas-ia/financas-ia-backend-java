@@ -4,6 +4,8 @@ import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.domain.entity.Item;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.repository.UserRepository;
+import jakarta.persistence.EntityManager;
+import org.hibernate.Hibernate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,6 +35,9 @@ class AccountRepositoryTest {
 
     @Autowired
     private UserRepository userRepository;
+
+    @Autowired
+    private EntityManager entityManager;
 
     private User userA;
     private User userB;
@@ -96,7 +101,7 @@ class AccountRepositoryTest {
         saveAccount(itemA, "A3");
 
         Page<AccountEntity> result = accountRepository.findByUser(
-                userA.getId(), PageRequest.of(0, 10, Sort.by("created_at").descending()));
+                userA.getId(), PageRequest.of(0, 10, Sort.by("createdAt").descending()));
 
         assertEquals(3, result.getTotalElements());
         List<String> names = result.getContent().stream().map(AccountEntity::getName).toList();
@@ -112,10 +117,23 @@ class AccountRepositoryTest {
         saveAccount(saveItem(userB), "B1");
 
         Page<AccountEntity> result = accountRepository.findByUser(
-                userA.getId(), PageRequest.of(0, 2, Sort.by("created_at").descending()));
+                userA.getId(), PageRequest.of(0, 2, Sort.by("createdAt").descending()));
 
         assertEquals(3, result.getTotalElements());
         assertEquals(2, result.getContent().size());
+    }
+
+    @Test
+    void findByUser_accountsOfDifferentItems_loadsItemInSameQuery() {
+        saveAccount(saveItem(userA), "A1");
+        saveAccount(saveItem(userA), "A2");
+        entityManager.clear();
+
+        Page<AccountEntity> result = accountRepository.findByUser(
+                userA.getId(), PageRequest.of(0, 10, Sort.by("createdAt").descending()));
+
+        assertEquals(2, result.getContent().size());
+        assertTrue(result.getContent().stream().allMatch(account -> Hibernate.isInitialized(account.getItem())));
     }
 
     @Test
@@ -123,7 +141,7 @@ class AccountRepositoryTest {
         saveAccount(saveItem(userA), "A1");
 
         Page<AccountEntity> result = accountRepository.findByUser(
-                userC.getId(), PageRequest.of(0, 10, Sort.by("created_at").descending()));
+                userC.getId(), PageRequest.of(0, 10, Sort.by("createdAt").descending()));
 
         assertTrue(result.isEmpty());
         assertEquals(0, result.getTotalElements());

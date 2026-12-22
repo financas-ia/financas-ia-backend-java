@@ -9,8 +9,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.example.financas.shared.exception.RestExceptionHandle;
+import com.example.financas.shared.exception.dto.BadRequestException;
 import com.example.financas.pluggy.domain.dto.AccountResponseDTO;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
+import com.example.financas.pluggy.domain.entity.Item;
 import com.example.financas.pluggy.service.AccountService;
 import com.example.financas.user.domain.entity.User;
 import org.junit.jupiter.api.BeforeEach;
@@ -79,6 +81,10 @@ class AccountControllerTest {
         accountEntity.setBalance(new BigDecimal("1000.00"));
         accountEntity.setCurrencyCode("BRL");
         accountEntity.setName("Conta Principal");
+        Item item = new Item();
+        item.setInstitutionName("Banco Exemplo");
+        item.setInstitutionImageUrl("http://img/banco.png");
+        accountEntity.setItem(item);
 
         when(accountService.findMyAccounts(any(User.class), any()))
                 .thenReturn(new PageImpl<>(List.of(new AccountResponseDTO(accountEntity)), org.springframework.data.domain.PageRequest.of(0, 10), 1));
@@ -88,7 +94,9 @@ class AccountControllerTest {
                 .andExpect(jsonPath("$.content[0].pluggyAcountId").value("pluggy123"))
                 .andExpect(jsonPath("$.content[0].number").value("12345-6"))
                 .andExpect(jsonPath("$.content[0].type").value("Corrente"))
-                .andExpect(jsonPath("$.content[0].balance").value(1000.0));
+                .andExpect(jsonPath("$.content[0].balance").value(1000.0))
+                .andExpect(jsonPath("$.content[0].institutionName").value("Banco Exemplo"))
+                .andExpect(jsonPath("$.content[0].institutionImageUrl").value("http://img/banco.png"));
     }
 
     @Test
@@ -99,6 +107,15 @@ class AccountControllerTest {
                 .andExpect(status().isOk());
 
         verify(accountService).findMyAccounts(org.mockito.ArgumentMatchers.eq(user), any());
+    }
+
+    @Test
+    void findMyAccounts_invalidSort_returnsBadRequest() throws Exception {
+        when(accountService.findMyAccounts(any(User.class), any()))
+                .thenThrow(new BadRequestException("Ordenacao invalida: item"));
+
+        mockMvc.perform(get("/account").param("sort", "item"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

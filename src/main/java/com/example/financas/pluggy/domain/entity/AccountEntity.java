@@ -60,10 +60,10 @@ public class AccountEntity {
     private boolean active = true;
 
     @CreatedDate
-    @Column(nullable = false)
-    private Instant created_at;
+    @Column(nullable = false, name = "created_at")
+    private Instant createdAt;
 
     @LastModifiedDate
-    @Column(nullable = false)
-    private Instant updated_at;
+    @Column(nullable = false, name = "updated_at")
+    private Instant updatedAt;
 }

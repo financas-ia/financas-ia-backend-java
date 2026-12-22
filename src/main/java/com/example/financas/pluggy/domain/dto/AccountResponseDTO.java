@@ -25,9 +25,14 @@ public record AccountResponseDTO (
 
         String currencyCode,
 
-        String name
+        String name,
+
+        String institutionName,
+
+        String institutionImageUrl
 ) {
     public AccountResponseDTO(AccountEntity data) {
-        this (data.getId(), data.getPluggyAccountId(), data.getType(), data.getSubtype(), data.getNumber(), data.getBalance(), data.getCurrencyCode(), data.getName());
+        this (data.getId(), data.getPluggyAccountId(), data.getType(), data.getSubtype(), data.getNumber(), data.getBalance(), data.getCurrencyCode(), data.getName(),
+                data.getItem().getInstitutionName(), data.getItem().getInstitutionImageUrl());
     }
 }

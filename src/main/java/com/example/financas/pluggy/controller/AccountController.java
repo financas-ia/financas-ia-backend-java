@@ -32,11 +32,15 @@ public class AccountController {
     @Operation(summary = "Lista as contas do usuario autenticado",
             description = "Retorna de forma paginada somente as contas em banco do usuario autenticado. " +
                     "Contas de outros usuarios (inclusive para ADMIN) nunca sao retornadas. " +
+                    "Cada conta traz o nome e a imagem da instituicao (institutionName e institutionImageUrl). " +
+                    "Ordenacao (sort) aceita id, name, type, subtype, number, balance, currencyCode, createdAt " +
+                    "(ou created_at) e updatedAt (ou updated_at); o padrao e createdAt decrescente. " +
                     "Se nao houver contas, uma pagina vazia e retornada")
     @ApiResponse(responseCode = "200", description = "Contas retornadas com sucesso")
+    @ApiResponse(responseCode = "400", description = "Campo de ordenacao invalido")
     @ApiResponse(responseCode = "401", description = "Usuario nao autenticado")
     public ResponseEntity<Page<AccountResponseDTO>> findMyAccounts(
-            @PageableDefault(size = 10, sort = "created_at", direction = Sort.Direction.DESC) Pageable pageable,
+            @PageableDefault(size = 10, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable,
             @AuthenticationPrincipal User user) {
         Page<AccountResponseDTO> accounts = this.accountService.findMyAccounts(user, pageable);
         return ResponseEntity.ok().body(accounts);
