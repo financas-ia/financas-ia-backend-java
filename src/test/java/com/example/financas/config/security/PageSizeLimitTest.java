@@ -55,6 +55,8 @@ class PageSizeLimitTest {
     @MockitoBean
     private UserService userService;
     @MockitoBean
+    private com.example.financas.user.service.UserStatusService userStatusService;
+    @MockitoBean
     private SavePhotoService savePhotoService;
     @MockitoBean
     private com.example.financas.user.service.AccountDeletionService accountDeletionService;

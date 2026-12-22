@@ -183,4 +183,15 @@ class PreAuthTokenFilterTest {
 
         assertNull(SecurityContextHolder.getContext().getAuthentication());
     }
+
+    @Test
+    void doFilter_blockedUser_leavesContextEmpty() throws Exception {
+        User u = user("u@x.com");
+        u.setStatus(com.example.financas.user.domain.enums.UserStatus.BLOCKED);
+        when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(u);
+
+        run(request("/auth/verify-2fa", "Bearer " + preAuthTokenJwt.generatePreAuthToken("u@x.com", u.getId())));
+
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
+    }
 }

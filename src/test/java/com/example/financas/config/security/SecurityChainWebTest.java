@@ -36,7 +36,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** Slice web com a SecurityConfig e os filtros reais (nao usa standaloneSetup). */
-@WebMvcTest(controllers = {UserController.class, AuthController.class}, properties = {
+@WebMvcTest(controllers = {UserController.class, AuthController.class,
+        com.example.financas.admin.controller.AdminStatsController.class}, properties = {
         "api.security.token.secret=test-access-secret-with-more-than-32-characters-01",
         "api.security.refresh-token.secret=test-refresh-secret-with-more-than-32-characters-02",
         "api.security.preauth.token=test-preauth-secret-with-more-than-32-characters-03"
@@ -63,7 +64,11 @@ class SecurityChainWebTest {
     @MockitoBean
     private UserService userService;
     @MockitoBean
+    private com.example.financas.user.service.UserStatusService userStatusService;
+    @MockitoBean
     private SavePhotoService savePhotoService;
+    @MockitoBean
+    private com.example.financas.admin.service.AdminStatsService adminStatsService;
     @MockitoBean
     private com.example.financas.user.service.AccountDeletionService accountDeletionService;
     @MockitoBean
@@ -371,5 +376,58 @@ class SecurityChainWebTest {
 
         mockMvc.perform(post("/auth/refresh-token").contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"used\"}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions patchStatus(String email, RoleUser role) throws Exception {
+        User u = user(email, role);
+        when(userDetailsService.loadUserByUsername(email)).thenReturn(u);
+        return mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .patch("/users/" + UUID.randomUUID() + "/status")
+                .header("Authorization", "Bearer " + accessTokenJwt.generateToken(email, u.getId(), u.getRole()))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"BLOCKED\"}"));
+    }
+
+    @Test
+    void patchUserStatus_userRole_returns403() throws Exception {
+        patchStatus("u@x.com", RoleUser.USER).andExpect(status().isForbidden());
+
+        org.mockito.Mockito.verifyNoInteractions(userStatusService);
+    }
+
+    @Test
+    void patchUserStatus_adminRole_returns200() throws Exception {
+        patchStatus("a@x.com", RoleUser.ADMIN).andExpect(status().isOk());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions getAdminStats(String email, RoleUser role) throws Exception {
+        User u = user(email, role);
+        when(userDetailsService.loadUserByUsername(email)).thenReturn(u);
+        return mockMvc.perform(get("/admin/stats")
+                .header("Authorization", "Bearer " + accessTokenJwt.generateToken(email, u.getId(), u.getRole())));
+    }
+
+    @Test
+    void adminStats_adminRole_returns200WithCounts() throws Exception {
+        when(adminStatsService.getStats())
+                .thenReturn(new com.example.financas.admin.domain.dto.AdminStatsDTO(10, 4));
+
+        getAdminStats("a@x.com", RoleUser.ADMIN)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalUsers").value(10))
+                .andExpect(jsonPath("$.activeUsersLast30Days").value(4));
+    }
+
+    @Test
+    void adminStats_userRole_returns403() throws Exception {
+        getAdminStats("u@x.com", RoleUser.USER).andExpect(status().isForbidden());
+
+        org.mockito.Mockito.verifyNoInteractions(adminStatsService);
+    }
+
+    @Test
+    void adminStats_anonymous_returns401() throws Exception {
+        mockMvc.perform(get("/admin/stats")).andExpect(status().isUnauthorized());
+
+        org.mockito.Mockito.verifyNoInteractions(adminStatsService);
     }
 }

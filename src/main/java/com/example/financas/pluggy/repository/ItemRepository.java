@@ -41,6 +41,12 @@ public interface ItemRepository extends JpaRepository<Item, UUID> {
             + "AND i.disconnectAttempts < :maxAttempts ORDER BY i.disconnectPendingAt")
     List<UUID> findPendingDisconnectIds(@Param("maxAttempts") int maxAttempts, Pageable pageable);
 
+    /** Dono bloqueado pelo ADMIN: a sincronizacao fica suspensa. */
+    @Transactional(readOnly = true)
+    @Query("SELECT COUNT(i) > 0 FROM Item i WHERE i.pluggyItemId = :pluggyItemId "
+            + "AND i.user.status = com.example.financas.user.domain.enums.UserStatus.BLOCKED")
+    boolean isOwnerBlocked(@Param("pluggyItemId") String pluggyItemId);
+
     // Purga da conta (apaga o item depois de contas e transacoes).
     @Modifying
     @Query("DELETE FROM Item i WHERE i.user.id = :userId")

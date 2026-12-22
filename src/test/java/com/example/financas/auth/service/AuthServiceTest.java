@@ -145,6 +145,7 @@ class AuthServiceTest {
         // Then
         verify(refreshTokenService).startSession(user, "UA");
         verify(refreshTokenService, never()).revokeAll(any());
+        verify(userRepository).updateLastLoginAt(user.getId(), clock.instant());
         assertEquals("accessToken", response.accessToken());
         assertEquals("refreshToken", response.refreshToken());
     }
@@ -195,6 +196,7 @@ class AuthServiceTest {
         verify(twoFactorCodeService).sendTwoFactorCode(eq(user.getEmail()), anyString());
 
         assertEquals("preAuthToken", response.code());
+        verify(userRepository, never()).updateLastLoginAt(any(), any());
     }
 
     @Test
@@ -209,6 +211,7 @@ class AuthServiceTest {
 
         // Then
         verify(refreshTokenService).startSession(user, "UA");
+        verify(userRepository).updateLastLoginAt(user.getId(), clock.instant());
         assertEquals("accessToken", response.accessToken());
         assertEquals("refreshToken", response.refreshToken());
     }
@@ -238,6 +241,7 @@ class AuthServiceTest {
 
         assertEquals("newAccessToken", response.accessToken());
         assertEquals("newRefreshToken", response.refreshToken());
+        verify(userRepository).updateLastLoginAt(user.getId(), clock.instant());
     }
 
     private User userWithRole(RoleUser role) {
@@ -285,7 +289,7 @@ class AuthServiceTest {
 
         assertThrows(BadRequestException.class, () -> authService.refreshToken("used", null));
 
-        verifyNoInteractions(accessTokenJwt);
+        verifyNoInteractions(accessTokenJwt, userRepository);
     }
 
     @Test
@@ -432,5 +436,54 @@ class AuthServiceTest {
         assertEquals("Invalid token", exception.getMessage());
         verify(userRepository, never()).save(any());
         verify(passwordRecoveryService, never()).completeRecovery(any());
+    }
+
+    private User blocked() {
+        User u = new User();
+        u.setId(java.util.UUID.randomUUID());
+        u.setEmail("b@x.com");
+        u.setStatus(com.example.financas.user.domain.enums.UserStatus.BLOCKED);
+        return u;
+    }
+
+    @Test
+    void login_blockedUser_throwsBadCredentialsWithoutSessionOrCode() {
+        when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
+                .thenReturn(new UsernamePasswordAuthenticationToken(blocked(), null));
+
+        assertThrows(org.springframework.security.authentication.BadCredentialsException.class,
+                () -> authService.login(new LoginDTO("b@x.com", "pw"), "UA"));
+
+        verifyNoInteractions(refreshTokenService, twoFactorCodeService, accessTokenJwt, preAuthTokenJwt);
+    }
+
+    @Test
+    void verifyTwoFactorCode_blockedUser_throwsBadCredentials() {
+        User user = blocked();
+
+        assertThrows(org.springframework.security.authentication.BadCredentialsException.class,
+                () -> authService.verifyTwoFactorCode("123456", user, "UA"));
+
+        verifyNoInteractions(refreshTokenService, twoFactorCodeService, accessTokenJwt);
+    }
+
+    @Test
+    void forgotPassword_blockedUser_sendsNothing() {
+        when(userRepository.findByEmail("b@x.com")).thenReturn(Optional.of(blocked()));
+
+        authService.forgotPassword("b@x.com");
+
+        verifyNoInteractions(passwordRecoveryService);
+    }
+
+    @Test
+    void resetPassword_blockedUser_throwsNotFoundWithoutChangingPassword() {
+        PasswordRecovery passwordRecovery = mock(PasswordRecovery.class);
+        when(passwordRecovery.getUser()).thenReturn(blocked());
+        when(passwordRecoveryService.validateAndGetToken("t")).thenReturn(passwordRecovery);
+
+        assertThrows(NotFoundException.class, () -> authService.resetPassword("t", "newPassword123"));
+
+        verify(userRepository, never()).save(any());
     }
 }

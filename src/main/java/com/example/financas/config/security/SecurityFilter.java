@@ -47,7 +47,8 @@ public class SecurityFilter extends OncePerRequestFilter {
             if (identity != null) {
                 try {
                     UserDetails user = userDetailsService.loadUserByUsername(identity.email());
-                    if (!(user instanceof User account) || account.getDeletedAt() != null || !identity.matches(account.getId())) {
+                    if (!(user instanceof User account) || account.getDeletedAt() != null || account.isBlocked()
+                            || !identity.matches(account.getId())) {
                         // Conta com exclusao pedida, ou e-mail agora de outra conta (id diferente da claim uid, ou claim ausente):
                         // o access token antigo deixa de valer (so o login reativa).
                         SecurityContextHolder.clearContext();

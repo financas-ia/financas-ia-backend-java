@@ -111,6 +111,7 @@ public class AccountAnonymizationService {
         user.setDateOfBirth(ANONYMIZED_BIRTH);
         user.setPhotoUrl(null);
         user.setTwoFactorEnabled(false);
+        user.setLastLoginAt(null);
         user.setPassword(this.passwordEncoder.encode(UUID.randomUUID().toString()));
         user.setAnonymizedAt(now);
         this.userRepository.save(user);

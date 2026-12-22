@@ -67,6 +67,9 @@ public class RefreshTokenService {
             throw new BadRequestException("Invalid refresh token");
         }
         User user = current.getUser();
+        if (user.isBlocked()) {
+            throw new BadRequestException("Invalid refresh token");
+        }
         UUID familyId = current.getFamilyId();
         boolean consumed = current.getRevokedAt() == null && this.refreshTokenRepository.consume(current.getId(), now) == 1;
         if (!consumed) {

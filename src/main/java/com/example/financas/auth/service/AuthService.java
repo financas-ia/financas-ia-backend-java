@@ -80,13 +80,19 @@ public class AuthService {
         var usernamePassword = new UsernamePasswordAuthenticationToken(IdentityNormalizer.normalizeEmail(data.email()), data.password());
         var auth = this.authenticationManager.authenticate(usernamePassword);
 
+        // Bloqueio conferido so depois da senha e com o mesmo 401 de credencial invalida (nao revela a conta).
+        rejectIfBlocked((User) auth.getPrincipal());
+
         // Conta em carencia de exclusao: senha correta cancela a exclusao (antes do 2FA, que so existe para conta ativa).
         User user = reactivateIfPendingDeletion((User) auth.getPrincipal());
 
         if (!user.isTwoFactorEnabled()) {
             // Login nao revoga as outras sessoes: cada login abre uma familia nova (limite de 5 ativas).
-            String refreshToken = inSystemTransaction("auth:login",
-                    () -> this.refreshTokenService.startSession(user, userAgent));
+            String refreshToken = inSystemTransaction("auth:login", () -> {
+                String token = this.refreshTokenService.startSession(user, userAgent);
+                recordLogin(user);
+                return token;
+            });
             var accessToken = accessTokenJwt.generateToken(user.getEmail(), user.getId(), user.getRole());
             return new LoginResponseDTO(accessToken, refreshToken);
         }
@@ -138,11 +144,24 @@ public class AuthService {
         }
     }
 
+    /** Marca o usuario como ativo (#133); chamar dentro da transacao que emite os tokens. */
+    private void recordLogin(User user) {
+        this.userRepository.updateLastLoginAt(user.getId(), Instant.now(this.clock));
+    }
+
+    private static void rejectIfBlocked(User user) {
+        if (user.isBlocked()) {
+            throw new BadCredentialsException("Bad credentials");
+        }
+    }
+
     @Transactional
     public LoginResponseDTO verifyTwoFactorCode(String code, User user, String userAgent) {
+        rejectIfBlocked(user);
         twoFactorCodeService.validTwoFactorCode(user, code);
 
         var refreshToken = this.refreshTokenService.startSession(user, userAgent);
+        recordLogin(user);
         // getRole() da entidade: as authorities do principal aqui sao so ROLE_PRE_AUTH.
         var accessToken = accessTokenJwt.generateToken(user.getEmail(), user.getId(), user.getRole());
         return new LoginResponseDTO(accessToken, refreshToken);
@@ -150,8 +169,13 @@ public class AuthService {
 
     public LoginResponseDTO refreshToken(String refreshToken, String userAgent) {
         // Reuso: a revogacao da familia precisa commitar, entao o 400 sai depois da transacao.
-        RefreshTokenService.Rotation rotation = inSystemTransaction("auth:refresh",
-                () -> this.refreshTokenService.rotate(refreshToken, userAgent));
+        RefreshTokenService.Rotation rotation = inSystemTransaction("auth:refresh", () -> {
+            RefreshTokenService.Rotation result = this.refreshTokenService.rotate(refreshToken, userAgent);
+            if (result != null) {
+                recordLogin(result.user());
+            }
+            return result;
+        });
         if (rotation == null) {
             throw new BadRequestException("Refresh token has been invalidated");
         }
@@ -176,7 +200,8 @@ public class AuthService {
         String email = IdentityNormalizer.normalizeEmail(rawEmail);
         PendingRecovery pending = inSystemTransaction("auth:forgot-password", () -> {
             Optional<User> user = this.userRepository.findByEmail(email);
-            if (user.isEmpty()) {
+            // Conta bloqueada recebe a mesma resposta de e-mail inexistente.
+            if (user.isEmpty() || user.get().isBlocked()) {
                 return null;
             }
 
@@ -201,6 +226,9 @@ public class AuthService {
             PasswordRecovery passwordRecovery = this.passwordRecoveryService.validateAndGetToken(token);
 
             User user = passwordRecovery.getUser();
+            if (user.isBlocked()) {
+                throw new NotFoundException("Invalid or expired password recovery token");
+            }
             String hashPassword = this.bCryptPasswordEncoder.encode(newPassword);
             user.setPassword(hashPassword);
             userRepository.save(user);
