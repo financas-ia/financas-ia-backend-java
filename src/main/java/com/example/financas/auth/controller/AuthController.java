@@ -40,7 +40,8 @@ public class AuthController {
     @PostMapping("/login")
     @Operation(summary = "Rota para login de usuarios",
             description = "Recebe o dto de login e realiza o login no sistema. " +
-                    "Retorna o token de acesso curto e o RefreshToken. O e-mail e case-insensitive e ignora espacos nas pontas.")
+                    "Retorna o token de acesso curto e o RefreshToken. O e-mail e case-insensitive e ignora espacos nas pontas. " +
+                    "O token de acesso leva a claim \"role\" (ADMIN ou USER), apenas para a interface.")
     @ApiResponse(responseCode = "200", description = "Login Realizado com sucesso")
     @ApiResponse(responseCode = "400", description = "Dados de entrada inválidos")
     @ApiResponse(responseCode = "401", description = "Usuario não encontrado")
@@ -69,7 +70,8 @@ public class AuthController {
     @PostMapping("/verify-2fa")
     @Operation(summary = "Rota para verificação do codigo de 2 fatores",
             description = "Recebe o codigo de 2 fatores enviado no email do usuario" +
-                    " e verifica se ele esta correto.")
+                    " e verifica se ele esta correto. " +
+                    "O token de acesso leva a claim \"role\" (ADMIN ou USER), apenas para a interface.")
     @ApiResponse(responseCode = "200", description = "Codigo validado com sucesso")
     @ApiResponse(responseCode = "400", description = "Dados de entrada inválidos")
     @ApiResponse(responseCode = "401", description = "Codigo invalido")
@@ -93,7 +95,8 @@ public class AuthController {
     @PostMapping("/refresh-token")
     @Operation(summary = "Rota para renovar o token de acesso do usuario",
             description = "Recebe o refreshToken do usuario, verifica sua validade " +
-                    "e retorna um novo token de acesso e refreshToken para o usuario")
+                    "e retorna um novo token de acesso e refreshToken para o usuario. " +
+                    "O token de acesso leva a claim \"role\" (ADMIN ou USER) atual, apenas para a interface.")
     @ApiResponse(responseCode = "200", description = "Token validado e novos tokens retornados")
     @ApiResponse(responseCode = "400", description = "Token invalido")
     public ResponseEntity<LoginResponseDTO> refreshToken(@RequestBody @Valid RefreshTokenRequestDTO data,

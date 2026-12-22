@@ -65,7 +65,7 @@ class ActuatorSecurityWebTest {
         u.setEmail(email);
         u.setRole(role);
         when(userDetailsService.loadUserByUsername(email)).thenReturn(u);
-        return accessTokenJwt.generateToken(email, u.getId());
+        return accessTokenJwt.generateToken(email, u.getId(), role);
     }
 
     @Test

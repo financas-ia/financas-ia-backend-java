@@ -75,7 +75,7 @@ class PageSizeLimitTest {
         admin.setRole(RoleUser.ADMIN);
         when(userDetailsService.loadUserByUsername("a@x.com")).thenReturn(admin);
         when(userService.findAllUsers(any(), any())).thenReturn(Page.empty());
-        String token = accessTokenJwt.generateToken("a@x.com", java.util.UUID.nameUUIDFromBytes("a@x.com".getBytes()));
+        String token = accessTokenJwt.generateToken("a@x.com", java.util.UUID.nameUUIDFromBytes("a@x.com".getBytes()), RoleUser.ADMIN);
 
         mockMvc.perform(get("/users").param("size", "1000").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk());
