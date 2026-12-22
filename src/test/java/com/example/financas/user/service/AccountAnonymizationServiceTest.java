@@ -59,6 +59,7 @@ class AccountAnonymizationServiceTest {
         u.setPhoneNumber("11999999999");
         u.setPhotoUrl("http://x/p.png");
         u.setTwoFactorEnabled(true);
+        u.setLastLoginAt(NOW.minusSeconds(3600L * 24 * 40));
         u.setDeletedAt(NOW.minusSeconds(3600L * 24 * 31));
         u.setPurgeAfter(NOW.minusSeconds(3600));
         return u;
@@ -82,6 +83,7 @@ class AccountAnonymizationServiceTest {
         assertEquals("", u.getPhoneNumber());
         assertNull(u.getPhotoUrl());
         assertFalse(u.isTwoFactorEnabled());
+        assertNull(u.getLastLoginAt());
         assertEquals("hash", u.getPassword());
         assertEquals(NOW, u.getAnonymizedAt());
         verify(userRepository).save(u);

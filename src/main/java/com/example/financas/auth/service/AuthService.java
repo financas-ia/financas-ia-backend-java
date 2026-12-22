@@ -88,8 +88,11 @@ public class AuthService {
 
         if (!user.isTwoFactorEnabled()) {
             // Login nao revoga as outras sessoes: cada login abre uma familia nova (limite de 5 ativas).
-            String refreshToken = inSystemTransaction("auth:login",
-                    () -> this.refreshTokenService.startSession(user, userAgent));
+            String refreshToken = inSystemTransaction("auth:login", () -> {
+                String token = this.refreshTokenService.startSession(user, userAgent);
+                recordLogin(user);
+                return token;
+            });
             var accessToken = accessTokenJwt.generateToken(user.getEmail(), user.getId());
             return new LoginResponseDTO(accessToken, refreshToken);
         }
@@ -141,6 +144,11 @@ public class AuthService {
         }
     }
 
+    /** Marca o usuario como ativo (#133); chamar dentro da transacao que emite os tokens. */
+    private void recordLogin(User user) {
+        this.userRepository.updateLastLoginAt(user.getId(), Instant.now(this.clock));
+    }
+
     private static void rejectIfBlocked(User user) {
         if (user.isBlocked()) {
             throw new BadCredentialsException("Bad credentials");
@@ -153,14 +161,20 @@ public class AuthService {
         twoFactorCodeService.validTwoFactorCode(user, code);
 
         var refreshToken = this.refreshTokenService.startSession(user, userAgent);
+        recordLogin(user);
         var accessToken = accessTokenJwt.generateToken(user.getEmail(), user.getId());
         return new LoginResponseDTO(accessToken, refreshToken);
     }
 
     public LoginResponseDTO refreshToken(String refreshToken, String userAgent) {
         // Reuso: a revogacao da familia precisa commitar, entao o 400 sai depois da transacao.
-        RefreshTokenService.Rotation rotation = inSystemTransaction("auth:refresh",
-                () -> this.refreshTokenService.rotate(refreshToken, userAgent));
+        RefreshTokenService.Rotation rotation = inSystemTransaction("auth:refresh", () -> {
+            RefreshTokenService.Rotation result = this.refreshTokenService.rotate(refreshToken, userAgent);
+            if (result != null) {
+                recordLogin(result.user());
+            }
+            return result;
+        });
         if (rotation == null) {
             throw new BadRequestException("Refresh token has been invalidated");
         }

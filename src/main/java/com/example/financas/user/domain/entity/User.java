@@ -86,6 +86,10 @@ public class User implements UserDetails {
     @Column(name = "anonymized_at")
     private Instant anonymizedAt;
 
+    /** Ultimo login, verify-2fa ou refresh; nulo se nunca houve desde a V22. */
+    @Column(name = "last_login_at")
+    private Instant lastLoginAt;
+
     @OneToMany(mappedBy = "user", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<RefreshToken> tokens = new ArrayList<>();
 

@@ -142,6 +142,7 @@ class AuthServiceTest {
         // Then
         verify(refreshTokenService).startSession(user, "UA");
         verify(refreshTokenService, never()).revokeAll(any());
+        verify(userRepository).updateLastLoginAt(user.getId(), clock.instant());
         assertEquals("accessToken", response.accessToken());
         assertEquals("refreshToken", response.refreshToken());
     }
@@ -192,6 +193,7 @@ class AuthServiceTest {
         verify(twoFactorCodeService).sendTwoFactorCode(eq(user.getEmail()), anyString());
 
         assertEquals("preAuthToken", response.code());
+        verify(userRepository, never()).updateLastLoginAt(any(), any());
     }
 
     @Test
@@ -206,6 +208,7 @@ class AuthServiceTest {
 
         // Then
         verify(refreshTokenService).startSession(user, "UA");
+        verify(userRepository).updateLastLoginAt(user.getId(), clock.instant());
         assertEquals("accessToken", response.accessToken());
         assertEquals("refreshToken", response.refreshToken());
     }
@@ -235,6 +238,7 @@ class AuthServiceTest {
 
         assertEquals("newAccessToken", response.accessToken());
         assertEquals("newRefreshToken", response.refreshToken());
+        verify(userRepository).updateLastLoginAt(user.getId(), clock.instant());
     }
 
     @Test
@@ -243,7 +247,7 @@ class AuthServiceTest {
 
         assertThrows(BadRequestException.class, () -> authService.refreshToken("used", null));
 
-        verifyNoInteractions(accessTokenJwt);
+        verifyNoInteractions(accessTokenJwt, userRepository);
     }
 
     @Test
