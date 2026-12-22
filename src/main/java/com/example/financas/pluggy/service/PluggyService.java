@@ -118,6 +118,12 @@ public class PluggyService {
             return;
         }
 
+        // Dono bloqueado: nada e sincronizado (o proximo sync apos o desbloqueio recupera o periodo).
+        if (event != PluggyWebhookEvent.ITEM_DELETED
+                && SystemContext.run("pluggy:webhook-lookup", () -> itemRepository.isOwnerBlocked(pluggyItemId))) {
+            return;
+        }
+
         UserContext.runAs(owner.id(), () -> {
             switch (event) {
                 case ITEM_UPDATED, TRANSACTIONS_CREATED, TRANSACTIONS_UPDATED -> syncItem(pluggyItemId);

@@ -201,4 +201,15 @@ class SecurityFilterTest {
         assertNull(SecurityContextHolder.getContext().getAuthentication());
         verify(userDetailsService, never()).loadUserByUsername(anyString());
     }
+
+    @Test
+    void doFilter_blockedUser_leavesContextEmptyAndContinues() throws Exception {
+        User u = user("u@x.com");
+        u.setStatus(com.example.financas.user.domain.enums.UserStatus.BLOCKED);
+        when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(u);
+
+        run(request("Bearer " + accessTokenJwt.generateToken("u@x.com", u.getId())));
+
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
+    }
 }

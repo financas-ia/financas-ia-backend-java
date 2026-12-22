@@ -407,4 +407,14 @@ class PluggyServiceTest {
         assertEquals(ItemStatus.WAITING_USER_INPUT, item.getStatus());
     }
 
+    @Test
+    @DisplayName("process - dono bloqueado nao e sincronizado")
+    void process_donoBloqueado_naoSincroniza() {
+        when(itemRepository.findByPluggyItemId("item-123")).thenReturn(Optional.of(itemOf(UUID.randomUUID())));
+        when(itemRepository.isOwnerBlocked("item-123")).thenReturn(true);
+
+        pluggyService.process(PluggyWebhookEvent.ITEM_UPDATED, "item-123");
+
+        verifyNoInteractions(webhookService);
+    }
 }

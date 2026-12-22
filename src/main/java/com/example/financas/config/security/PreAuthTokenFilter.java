@@ -46,7 +46,8 @@ public class PreAuthTokenFilter extends OncePerRequestFilter {
             if (identity != null) {
                 try {
                     UserDetails user = userDetailsService.loadUserByUsername(identity.email());
-                    if (!(user instanceof User account) || account.getDeletedAt() != null || !identity.matches(account.getId())) {
+                    if (!(user instanceof User account) || account.getDeletedAt() != null || account.isBlocked()
+                            || !identity.matches(account.getId())) {
                         SecurityContextHolder.clearContext();
                         filterChain.doFilter(request, response);
                         return;

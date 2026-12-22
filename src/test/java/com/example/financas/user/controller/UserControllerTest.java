@@ -47,6 +47,9 @@ public class UserControllerTest {
     @Mock
     private AccountDeletionService accountDeletionService;
 
+    @Mock
+    private com.example.financas.user.service.UserStatusService userStatusService;
+
     @InjectMocks
     private UserController userController;
 
@@ -97,7 +100,8 @@ public class UserControllerTest {
                 "USER",
                 createUserDTO.cpf(),
                 createUserDTO.phoneNumber(),
-                createUserDTO.dateOfBirth()
+                createUserDTO.dateOfBirth(),
+                "ACTIVE"
         );
 
         when(userService.createUser(any(CreateUserDTO.class))).thenReturn(userResponseDTO);
@@ -158,7 +162,8 @@ public class UserControllerTest {
                 "USER",
                 "147.421.570-01",
                 "123456789",
-                LocalDate.of(1990, 1, 1)
+                LocalDate.of(1990, 1, 1),
+                "ACTIVE"
         );
 
         when(userService.getUserById(eq(userId), any(User.class))).thenReturn(userResponseDTO);
@@ -193,7 +198,8 @@ public class UserControllerTest {
                 "USER",
                 "147.421.570-01",
                 "123456789",
-                LocalDate.of(1990, 1, 1)
+                LocalDate.of(1990, 1, 1),
+                "ACTIVE"
         );
 
         PageRequest pageRequest = PageRequest.of(0, 10);
@@ -224,7 +230,8 @@ public class UserControllerTest {
                 "USER",
                 "147.421.570-01",
                 "123456789",
-                LocalDate.of(1990, 1, 1)
+                LocalDate.of(1990, 1, 1),
+                "ACTIVE"
         );
 
         when(userService.updateUser(eq(userId), any(UpdateUserDTO.class), any(User.class))).thenReturn(updatedUser);
@@ -373,5 +380,36 @@ public class UserControllerTest {
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.message").value("Internal server error"))
                 .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("MinIO connection failed"))));
+    }
+
+    @Test
+    public void updateStatus_withValidStatus_shouldReturnUserWithStatus() throws Exception {
+        UUID userId = UUID.randomUUID();
+        when(userStatusService.updateStatus(eq(userId), eq(com.example.financas.user.domain.enums.UserStatus.BLOCKED), any()))
+                .thenReturn(new UserResponseDTO(userId, "a@x.com", "A", "USER", null, "11999999999",
+                        LocalDate.of(1990, 1, 1), "BLOCKED"));
+
+        mockMvc.perform(patch("/users/{id}/status", userId).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"BLOCKED\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("BLOCKED"));
+    }
+
+    @Test
+    public void updateStatus_withInvalidOrMissingStatus_shouldReturnBadRequest() throws Exception {
+        for (String body : new String[]{"{}", "{\"status\":\"XYZ\"}"}) {
+            mockMvc.perform(patch("/users/{id}/status", UUID.randomUUID()).contentType(MediaType.APPLICATION_JSON)
+                            .content(body))
+                    .andExpect(status().isBadRequest());
+        }
+    }
+
+    @Test
+    public void updateStatus_whenNotFound_shouldReturnNotFound() throws Exception {
+        when(userStatusService.updateStatus(any(), any(), any())).thenThrow(new NotFoundException("User not found"));
+
+        mockMvc.perform(patch("/users/{id}/status", UUID.randomUUID()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"ACTIVE\"}"))
+                .andExpect(status().isNotFound());
     }
 }

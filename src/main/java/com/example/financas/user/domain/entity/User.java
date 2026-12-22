@@ -4,6 +4,8 @@ import com.example.financas.auth.domain.entity.PasswordRecovery;
 import com.example.financas.auth.domain.entity.RefreshToken;
 import com.example.financas.config.interfaces.UuidV7;
 import com.example.financas.user.domain.enums.RoleUser;
+import com.example.financas.user.domain.enums.UserStatus;
+import org.hibernate.annotations.DynamicUpdate;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -25,6 +27,8 @@ import java.util.UUID;
 
 @Entity
 @Table(name = "users")
+// So as colunas alteradas vao no UPDATE: uma escrita concorrente de outro campo nao desfaz um bloqueio.
+@DynamicUpdate
 @Getter
 @Setter
 @NoArgsConstructor
@@ -66,6 +70,11 @@ public class User implements UserDetails {
     @Column(name = "two_factor_enabled", nullable = false)
     private boolean twoFactorEnabled = false;
 
+    /** Bloqueio por moderacao (ADMIN); independente da exclusao de conta. */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private UserStatus status = UserStatus.ACTIVE;
+
     /** Pedido de exclusao da conta; nulo enquanto a conta esta ativa. Login durante a carencia limpa o campo. */
     @Column(name = "deleted_at")
     private Instant deletedAt;
@@ -90,6 +99,10 @@ public class User implements UserDetails {
     @LastModifiedDate
     @Column(name = "updated_at")
     private Instant updatedAt;
+
+    public boolean isBlocked() {
+        return this.status == UserStatus.BLOCKED;
+    }
 
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {

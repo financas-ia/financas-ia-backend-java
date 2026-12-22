@@ -252,4 +252,18 @@ class RefreshTokenServiceTest {
 
         assertEquals(3, service.deleteStale());
     }
+
+    @Test
+    void rotate_blockedUser_throwsBadRequestWithoutIssuingToken() {
+        user.setStatus(com.example.financas.user.domain.enums.UserStatus.BLOCKED);
+        RefreshToken current = row(UUID.randomUUID(), NOW.plusSeconds(60), null);
+        when(jwt.validateToken("old")).thenReturn("a@x.com");
+        when(repository.findByTokenHash(RefreshTokenService.hash("old"))).thenReturn(Optional.of(current));
+
+        assertThrows(com.example.financas.shared.exception.dto.BadRequestException.class,
+                () -> service.rotate("old", "UA"));
+
+        verify(repository, never()).consume(any(), any());
+        verify(repository, never()).save(any());
+    }
 }

@@ -9,6 +9,8 @@ import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.service.AccountDeletionService;
 import com.example.financas.user.service.SavePhotoService;
 import com.example.financas.user.service.UserService;
+import com.example.financas.user.service.UserStatusService;
+import com.example.financas.user.domain.dto.UpdateUserStatusDTO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -34,12 +36,14 @@ public class UserController {
     private final UserService userService;
     private final SavePhotoService savePhotoService;
     private final AccountDeletionService accountDeletionService;
+    private final UserStatusService userStatusService;
 
     public UserController(UserService userService, SavePhotoService savePhotoService,
-                          AccountDeletionService accountDeletionService) {
+                          AccountDeletionService accountDeletionService, UserStatusService userStatusService) {
         this.userService = userService;
         this.savePhotoService = savePhotoService;
         this.accountDeletionService = accountDeletionService;
+        this.userStatusService = userStatusService;
     }
 
     @PostMapping()
@@ -109,6 +113,23 @@ public class UserController {
             @AuthenticationPrincipal User user) {
         UserResponseDTO updatedUser = this.userService.updateUser(id, updateUserDTO, user);
         return ResponseEntity.ok(updatedUser);
+    }
+
+    @PatchMapping("/{id}/status")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Bloqueia ou ativa um usuario",
+            description = "Somente Admins. BLOCKED revoga as sessoes, invalida codigos e tokens pendentes e suspende a "
+                    + "sincronizacao bancaria, com efeito imediato; ACTIVE libera um novo login. "
+                    + "Nao e permitido alterar o proprio status nem o de outro ADMIN.")
+    @ApiResponse(responseCode = "200", description = "Status alterado")
+    @ApiResponse(responseCode = "400", description = "Status ausente ou invalido")
+    @ApiResponse(responseCode = "401", description = "Usuario nao autenticado")
+    @ApiResponse(responseCode = "403", description = "Sem permissao, proprio usuario ou alvo ADMIN")
+    @ApiResponse(responseCode = "404", description = "Usuario nao encontrado ou excluido")
+    public ResponseEntity<UserResponseDTO> updateStatus(@PathVariable UUID id,
+                                                        @RequestBody @Valid UpdateUserStatusDTO body,
+                                                        @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(this.userStatusService.updateStatus(id, body.status(), user));
     }
 
     @DeleteMapping("/me")

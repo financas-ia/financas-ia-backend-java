@@ -43,6 +43,7 @@ class SystemContextCallersTest {
             "AccountSecurityService",  // auth:email-unique (troca de e-mail autenticada)
             // trilha de conta (#67): exclusao com carencia
             "AccountDeletionService",   // account:deletion-request
+            "UserStatusService",        // account:status-change (#134)
             "AccountAnonymizationJob",  // job:account-anonymization
             // fase 2, P2: webhook robusto e nova tentativa de desconexao
             "PluggyWebhookService",     // pluggy:webhook-receive

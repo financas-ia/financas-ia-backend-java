@@ -13,7 +13,8 @@ public record UserResponseDTO(
         String role,
         String CPF,
         String phoneNumber,
-        LocalDate dateofBirth
+        LocalDate dateofBirth,
+        String status
 ) {
     public UserResponseDTO(User user) {
         this(
@@ -23,7 +24,8 @@ public record UserResponseDTO(
                 user.getRole().name(),
                 IdentityNormalizer.maskCpf(user.getCpf()),
                 user.getPhoneNumber(),
-                user.getDateOfBirth()
+                user.getDateOfBirth(),
+                user.getStatus().name()
         );
     }
 }

@@ -63,6 +63,8 @@ class SecurityChainWebTest {
     @MockitoBean
     private UserService userService;
     @MockitoBean
+    private com.example.financas.user.service.UserStatusService userStatusService;
+    @MockitoBean
     private SavePhotoService savePhotoService;
     @MockitoBean
     private com.example.financas.user.service.AccountDeletionService accountDeletionService;
@@ -350,5 +352,26 @@ class SecurityChainWebTest {
 
         mockMvc.perform(post("/auth/refresh-token").contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"used\"}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions patchStatus(String email, RoleUser role) throws Exception {
+        User u = user(email, role);
+        when(userDetailsService.loadUserByUsername(email)).thenReturn(u);
+        return mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .patch("/users/" + UUID.randomUUID() + "/status")
+                .header("Authorization", "Bearer " + accessTokenJwt.generateToken(email, u.getId()))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"BLOCKED\"}"));
+    }
+
+    @Test
+    void patchUserStatus_userRole_returns403() throws Exception {
+        patchStatus("u@x.com", RoleUser.USER).andExpect(status().isForbidden());
+
+        org.mockito.Mockito.verifyNoInteractions(userStatusService);
+    }
+
+    @Test
+    void patchUserStatus_adminRole_returns200() throws Exception {
+        patchStatus("a@x.com", RoleUser.ADMIN).andExpect(status().isOk());
     }
 }

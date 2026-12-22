@@ -80,6 +80,9 @@ public class AuthService {
         var usernamePassword = new UsernamePasswordAuthenticationToken(IdentityNormalizer.normalizeEmail(data.email()), data.password());
         var auth = this.authenticationManager.authenticate(usernamePassword);
 
+        // Bloqueio conferido so depois da senha e com o mesmo 401 de credencial invalida (nao revela a conta).
+        rejectIfBlocked((User) auth.getPrincipal());
+
         // Conta em carencia de exclusao: senha correta cancela a exclusao (antes do 2FA, que so existe para conta ativa).
         User user = reactivateIfPendingDeletion((User) auth.getPrincipal());
 
@@ -138,8 +141,15 @@ public class AuthService {
         }
     }
 
+    private static void rejectIfBlocked(User user) {
+        if (user.isBlocked()) {
+            throw new BadCredentialsException("Bad credentials");
+        }
+    }
+
     @Transactional
     public LoginResponseDTO verifyTwoFactorCode(String code, User user, String userAgent) {
+        rejectIfBlocked(user);
         twoFactorCodeService.validTwoFactorCode(user, code);
 
         var refreshToken = this.refreshTokenService.startSession(user, userAgent);
@@ -174,7 +184,8 @@ public class AuthService {
         String email = IdentityNormalizer.normalizeEmail(rawEmail);
         PendingRecovery pending = inSystemTransaction("auth:forgot-password", () -> {
             Optional<User> user = this.userRepository.findByEmail(email);
-            if (user.isEmpty()) {
+            // Conta bloqueada recebe a mesma resposta de e-mail inexistente.
+            if (user.isEmpty() || user.get().isBlocked()) {
                 return null;
             }
 
@@ -199,6 +210,9 @@ public class AuthService {
             PasswordRecovery passwordRecovery = this.passwordRecoveryService.validateAndGetToken(token);
 
             User user = passwordRecovery.getUser();
+            if (user.isBlocked()) {
+                throw new NotFoundException("Invalid or expired password recovery token");
+            }
             String hashPassword = this.bCryptPasswordEncoder.encode(newPassword);
             user.setPassword(hashPassword);
             userRepository.save(user);

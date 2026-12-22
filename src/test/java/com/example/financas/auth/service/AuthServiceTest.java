@@ -391,4 +391,53 @@ class AuthServiceTest {
         verify(userRepository, never()).save(any());
         verify(passwordRecoveryService, never()).completeRecovery(any());
     }
+
+    private User blocked() {
+        User u = new User();
+        u.setId(java.util.UUID.randomUUID());
+        u.setEmail("b@x.com");
+        u.setStatus(com.example.financas.user.domain.enums.UserStatus.BLOCKED);
+        return u;
+    }
+
+    @Test
+    void login_blockedUser_throwsBadCredentialsWithoutSessionOrCode() {
+        when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
+                .thenReturn(new UsernamePasswordAuthenticationToken(blocked(), null));
+
+        assertThrows(org.springframework.security.authentication.BadCredentialsException.class,
+                () -> authService.login(new LoginDTO("b@x.com", "pw"), "UA"));
+
+        verifyNoInteractions(refreshTokenService, twoFactorCodeService, accessTokenJwt, preAuthTokenJwt);
+    }
+
+    @Test
+    void verifyTwoFactorCode_blockedUser_throwsBadCredentials() {
+        User user = blocked();
+
+        assertThrows(org.springframework.security.authentication.BadCredentialsException.class,
+                () -> authService.verifyTwoFactorCode("123456", user, "UA"));
+
+        verifyNoInteractions(refreshTokenService, twoFactorCodeService, accessTokenJwt);
+    }
+
+    @Test
+    void forgotPassword_blockedUser_sendsNothing() {
+        when(userRepository.findByEmail("b@x.com")).thenReturn(Optional.of(blocked()));
+
+        authService.forgotPassword("b@x.com");
+
+        verifyNoInteractions(passwordRecoveryService);
+    }
+
+    @Test
+    void resetPassword_blockedUser_throwsNotFoundWithoutChangingPassword() {
+        PasswordRecovery passwordRecovery = mock(PasswordRecovery.class);
+        when(passwordRecovery.getUser()).thenReturn(blocked());
+        when(passwordRecoveryService.validateAndGetToken("t")).thenReturn(passwordRecovery);
+
+        assertThrows(NotFoundException.class, () -> authService.resetPassword("t", "newPassword123"));
+
+        verify(userRepository, never()).save(any());
+    }
 }
