@@ -13,6 +13,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -85,12 +86,14 @@ public class UserController {
     @Operation(summary = "Retorna todos os usuarios",
             description = "Retorna todos os usuarios do Banco de Dados." +
                         " Somente Admins podem acessar." +
+                        " Os filtros name e email buscam por trecho, sem diferenciar maiúsculas," +
+                        " e todos os filtros informados são combinados com AND." +
                         " Como o retorno é uma lista, se não houver usuarios ele retorna uma lista vazia")
     @ApiResponse(responseCode = "200", description = "Lista de usuarios retornadas com sucesso")
     @ApiResponse(responseCode = "403", description = "Usuario não possui autorização para acessar a rota")
     public ResponseEntity<Page<UserResponseDTO>> findAllUsers(
             @PageableDefault(size = 10, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable,
-            UserFilterDTO filterDTO) {
+            @ParameterObject UserFilterDTO filterDTO) {
         Page<UserResponseDTO> users = this.userService.findAllUsers(pageable, filterDTO);
         return ResponseEntity.ok(users);
     }

@@ -3,9 +3,13 @@ package com.example.financas.user.repository.spec;
 import com.example.financas.shared.normalization.IdentityNormalizer;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.domain.enums.RoleUser;
+import jakarta.persistence.criteria.CriteriaBuilder;
+import jakarta.persistence.criteria.Expression;
+import jakarta.persistence.criteria.Predicate;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.time.LocalDate;
+import java.util.Locale;
 import java.util.UUID;
 
 public class UserSpec {
@@ -25,7 +29,7 @@ public class UserSpec {
     public static Specification<User> hasEmail(String email) {
         return ((root, query, builder) -> {
             if (email == null || email.isBlank()) return null;
-            return builder.equal(root.get("email"), IdentityNormalizer.normalizeEmail(email));
+            return containsIgnoreCase(builder, root.get("email"), IdentityNormalizer.normalizeEmail(email));
         });
     }
 
@@ -39,9 +43,14 @@ public class UserSpec {
     public static Specification<User> hasName(String name) {
         return ((root, query, builder) -> {
             if (name == null || name.isBlank()) return null;
-            String pattern = "%" + name.trim().toLowerCase() + "%";
-            return (builder.like(builder.lower(root.get("name")), pattern));
+            return containsIgnoreCase(builder, root.get("name"), name.trim().toLowerCase(Locale.ROOT));
         });
+    }
+
+    /** Busca por substring; {@code %}, {@code _} e a barra do termo sao literais. {@code term} ja vem em minusculas. */
+    private static Predicate containsIgnoreCase(CriteriaBuilder builder, Expression<String> field, String term) {
+        String escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+        return builder.like(builder.lower(field), "%" + escaped + "%", '\\');
     }
 
     public static Specification<User> hasMinDateOfBirth(LocalDate minDate) {
