@@ -6,7 +6,7 @@ API backend de finanças pessoais: autenticação JWT com 2FA, gestão de usuár
 
 - Java 21 e Spring Boot 4 (Web, Data JPA, Security, Validation, Mail), Maven Wrapper
 - PostgreSQL 15 (execução) e H2 (somente testes unitários e de slice)
-- Redis (memória do chat) e MinIO (fotos de perfil)
+- Redis 8 ou Redis Stack (memória do chat, exige busca e JSON; sem suporte a senha) e MinIO (fotos de perfil)
 - Flyway (migrations) e Testcontainers (testes `*IT`)
 - Spring AI com Google Gemini e SDK `ai.pluggy:pluggy-java`
 - springdoc-openapi (Swagger) e Lombok
