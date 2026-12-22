@@ -5,7 +5,6 @@ import com.example.financas.auth.repository.RefreshTokenRepository;
 import com.example.financas.config.jwt.RefreshTokenJwt;
 import com.example.financas.shared.exception.dto.BadRequestException;
 import com.example.financas.user.domain.entity.User;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
