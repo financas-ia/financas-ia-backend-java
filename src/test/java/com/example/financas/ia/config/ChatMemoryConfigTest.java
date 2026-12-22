@@ -8,8 +8,10 @@ import org.springframework.ai.model.chat.memory.autoconfigure.ChatMemoryAutoConf
 import org.springframework.ai.model.chat.memory.redis.autoconfigure.RedisChatMemoryAutoConfiguration;
 import org.springframework.ai.model.chat.memory.redis.autoconfigure.RedisChatMemoryProperties;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.data.redis.autoconfigure.DataRedisProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.io.support.ResourcePropertySource;
+import redis.clients.jedis.JedisClientConfig;
 import redis.clients.jedis.RedisClient;
 
 import java.io.IOException;
@@ -40,17 +42,42 @@ class ChatMemoryConfigTest {
     }
 
     @Test
-    void applicationProperties_variaveisDeRedis_chegamNaMemoriaDoChat() throws IOException {
+    void applicationProperties_variaveisDeRedis_chegamNaConexaoENaMemoriaDoChat() throws IOException {
         ResourcePropertySource application = new ResourcePropertySource("classpath:application.properties");
 
         runner.withInitializer(context -> context.getEnvironment().getPropertySources().addLast(application))
                 .withPropertyValues("SPRING_DATA_REDIS_HOST=redis-interno", "SPRING_DATA_REDIS_PORT=6380",
-                        "SPRING_AI_CHAT_MEMORY_REDIS_TTL=PT1H")
+                        "SPRING_DATA_REDIS_PASSWORD=segredo", "SPRING_AI_CHAT_MEMORY_REDIS_TTL=PT1H")
                 .run(context -> {
                     RedisChatMemoryProperties properties = context.getBean(RedisChatMemoryProperties.class);
-                    assertThat(properties.getHost()).isEqualTo("redis-interno");
-                    assertThat(properties.getPort()).isEqualTo(6380);
+                    DataRedisProperties connection = context.getBean(DataRedisProperties.class);
+                    assertThat(connection.getHost()).isEqualTo("redis-interno");
+                    assertThat(connection.getPort()).isEqualTo(6380);
+                    assertThat(connection.getPassword()).isEqualTo("segredo");
                     assertThat(properties.getTimeToLive()).isEqualTo(Duration.ofHours(1));
                 });
+    }
+
+    @Test
+    void clientConfig_comSenhaETls_autenticaECriptografa() {
+        DataRedisProperties redis = new DataRedisProperties();
+        redis.setPassword("segredo");
+        redis.getSsl().setEnabled(true);
+
+        JedisClientConfig config = ChatMemoryConfig.clientConfig(redis);
+
+        assertThat(config.getPassword()).isEqualTo("segredo");
+        assertThat(config.isSsl()).isTrue();
+    }
+
+    @Test
+    void clientConfig_senhaVazia_naoAutentica() {
+        DataRedisProperties redis = new DataRedisProperties();
+        redis.setPassword("");
+
+        JedisClientConfig config = ChatMemoryConfig.clientConfig(redis);
+
+        assertThat(config.getPassword()).isNull();
+        assertThat(config.isSsl()).isFalse();
     }
 }
