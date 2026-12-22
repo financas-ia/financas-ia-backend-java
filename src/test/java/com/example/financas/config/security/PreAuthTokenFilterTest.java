@@ -167,7 +167,7 @@ class PreAuthTokenFilterTest {
 
     @Test
     void doFilter_accessToken_doesNotAuthenticate() throws Exception {
-        String access = new AccessTokenJwt(ACCESS_SECRET, Duration.ofMinutes(10), Clock.systemUTC()).generateToken("u@x.com", java.util.UUID.nameUUIDFromBytes("u@x.com".getBytes()));
+        String access = new AccessTokenJwt(ACCESS_SECRET, Duration.ofMinutes(10), Clock.systemUTC()).generateToken("u@x.com", java.util.UUID.nameUUIDFromBytes("u@x.com".getBytes()), RoleUser.USER);
 
         run(request("/auth/verify-2fa", "Bearer " + access));
 

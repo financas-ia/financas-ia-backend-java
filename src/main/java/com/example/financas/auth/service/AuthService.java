@@ -93,7 +93,7 @@ public class AuthService {
                 recordLogin(user);
                 return token;
             });
-            var accessToken = accessTokenJwt.generateToken(user.getEmail(), user.getId());
+            var accessToken = accessTokenJwt.generateToken(user.getEmail(), user.getId(), user.getRole());
             return new LoginResponseDTO(accessToken, refreshToken);
         }
 
@@ -162,7 +162,8 @@ public class AuthService {
 
         var refreshToken = this.refreshTokenService.startSession(user, userAgent);
         recordLogin(user);
-        var accessToken = accessTokenJwt.generateToken(user.getEmail(), user.getId());
+        // getRole() da entidade: as authorities do principal aqui sao so ROLE_PRE_AUTH.
+        var accessToken = accessTokenJwt.generateToken(user.getEmail(), user.getId(), user.getRole());
         return new LoginResponseDTO(accessToken, refreshToken);
     }
 
@@ -178,7 +179,8 @@ public class AuthService {
         if (rotation == null) {
             throw new BadRequestException("Refresh token has been invalidated");
         }
-        var accessToken = accessTokenJwt.generateToken(rotation.user().getEmail(), rotation.user().getId());
+        var accessToken = accessTokenJwt.generateToken(
+                rotation.user().getEmail(), rotation.user().getId(), rotation.user().getRole());
         return new LoginResponseDTO(accessToken, rotation.refreshToken());
     }
 

@@ -92,7 +92,7 @@ class SecurityChainWebTest {
     void getUser_validJwtForDeletedUser_returns401Json() throws Exception {
         when(userDetailsService.loadUserByUsername("gone@x.com"))
                 .thenThrow(new UsernameNotFoundException("Not found user"));
-        String token = accessTokenJwt.generateToken("gone@x.com", java.util.UUID.nameUUIDFromBytes("gone@x.com".getBytes()));
+        String token = accessTokenJwt.generateToken("gone@x.com", java.util.UUID.nameUUIDFromBytes("gone@x.com".getBytes()), RoleUser.USER);
 
         mockMvc.perform(get("/users/" + UUID.randomUUID()).header("Authorization", "Bearer " + token))
                 .andExpect(status().isUnauthorized())
@@ -110,7 +110,7 @@ class SecurityChainWebTest {
     @Test
     void getUsers_userRole_returns403Json() throws Exception {
         when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(user("u@x.com", RoleUser.USER));
-        String token = accessTokenJwt.generateToken("u@x.com", java.util.UUID.nameUUIDFromBytes("u@x.com".getBytes()));
+        String token = accessTokenJwt.generateToken("u@x.com", java.util.UUID.nameUUIDFromBytes("u@x.com".getBytes()), RoleUser.USER);
 
         mockMvc.perform(get("/users").header("Authorization", "Bearer " + token))
                 .andExpect(status().isForbidden())
@@ -121,7 +121,28 @@ class SecurityChainWebTest {
     void getUsers_adminRole_returns200() throws Exception {
         when(userDetailsService.loadUserByUsername("a@x.com")).thenReturn(user("a@x.com", RoleUser.ADMIN));
         when(userService.findAllUsers(any(), any())).thenReturn(Page.empty());
-        String token = accessTokenJwt.generateToken("a@x.com", java.util.UUID.nameUUIDFromBytes("a@x.com".getBytes()));
+        String token = accessTokenJwt.generateToken("a@x.com", java.util.UUID.nameUUIDFromBytes("a@x.com".getBytes()), RoleUser.ADMIN);
+
+        mockMvc.perform(get("/users").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void getUsers_adminClaimButUserInDatabase_returns403() throws Exception {
+        User u = user("u@x.com", RoleUser.USER);
+        when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(u);
+        String token = accessTokenJwt.generateToken("u@x.com", u.getId(), RoleUser.ADMIN);
+
+        mockMvc.perform(get("/users").header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void getUsers_userClaimButAdminInDatabase_returns200() throws Exception {
+        User u = user("a@x.com", RoleUser.ADMIN);
+        when(userDetailsService.loadUserByUsername("a@x.com")).thenReturn(u);
+        when(userService.findAllUsers(any(), any())).thenReturn(Page.empty());
+        String token = accessTokenJwt.generateToken("a@x.com", u.getId(), RoleUser.USER);
 
         mockMvc.perform(get("/users").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk());
@@ -131,7 +152,7 @@ class SecurityChainWebTest {
     void getUser_headerWithExtraSpaces_tokenIsExtractedAfterPrefix() throws Exception {
         User u = user("u@x.com", RoleUser.USER);
         when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(u);
-        String token = accessTokenJwt.generateToken("u@x.com", java.util.UUID.nameUUIDFromBytes("u@x.com".getBytes()));
+        String token = accessTokenJwt.generateToken("u@x.com", java.util.UUID.nameUUIDFromBytes("u@x.com".getBytes()), RoleUser.USER);
 
         mockMvc.perform(get("/users/" + u.getId()).header("Authorization", "Bearer   " + token + "  "))
                 .andExpect(status().isOk());
@@ -139,7 +160,7 @@ class SecurityChainWebTest {
 
     @Test
     void getUser_headerWithoutBearerPrefix_returns401() throws Exception {
-        String token = accessTokenJwt.generateToken("u@x.com", java.util.UUID.nameUUIDFromBytes("u@x.com".getBytes()));
+        String token = accessTokenJwt.generateToken("u@x.com", java.util.UUID.nameUUIDFromBytes("u@x.com".getBytes()), RoleUser.USER);
 
         mockMvc.perform(get("/users/" + UUID.randomUUID()).header("Authorization", token))
                 .andExpect(status().isUnauthorized());
@@ -220,7 +241,7 @@ class SecurityChainWebTest {
     @Test
     void verify2fa_accessToken_returns401() throws Exception {
         when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(user("u@x.com", RoleUser.USER));
-        String token = accessTokenJwt.generateToken("u@x.com", java.util.UUID.nameUUIDFromBytes("u@x.com".getBytes()));
+        String token = accessTokenJwt.generateToken("u@x.com", java.util.UUID.nameUUIDFromBytes("u@x.com".getBytes()), RoleUser.USER);
 
         mockMvc.perform(post("/auth/verify-2fa").header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON).content(VERIFY_BODY))
@@ -336,7 +357,7 @@ class SecurityChainWebTest {
     void logoutAndLogoutAll_validAccessToken_return204() throws Exception {
         User u = user("u@x.com", RoleUser.USER);
         when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(u);
-        String token = accessTokenJwt.generateToken("u@x.com", java.util.UUID.nameUUIDFromBytes("u@x.com".getBytes()));
+        String token = accessTokenJwt.generateToken("u@x.com", java.util.UUID.nameUUIDFromBytes("u@x.com".getBytes()), RoleUser.USER);
 
         mockMvc.perform(post("/auth/logout").header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"r\"}"))
@@ -362,7 +383,7 @@ class SecurityChainWebTest {
         when(userDetailsService.loadUserByUsername(email)).thenReturn(u);
         return mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                 .patch("/users/" + UUID.randomUUID() + "/status")
-                .header("Authorization", "Bearer " + accessTokenJwt.generateToken(email, u.getId()))
+                .header("Authorization", "Bearer " + accessTokenJwt.generateToken(email, u.getId(), u.getRole()))
                 .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"BLOCKED\"}"));
     }
 
@@ -382,7 +403,7 @@ class SecurityChainWebTest {
         User u = user(email, role);
         when(userDetailsService.loadUserByUsername(email)).thenReturn(u);
         return mockMvc.perform(get("/admin/stats")
-                .header("Authorization", "Bearer " + accessTokenJwt.generateToken(email, u.getId())));
+                .header("Authorization", "Bearer " + accessTokenJwt.generateToken(email, u.getId(), u.getRole())));
     }
 
     @Test
