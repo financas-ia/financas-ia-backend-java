@@ -9,9 +9,12 @@ import com.example.financas.config.jwt.PreAuthTokenJwt;
 import com.example.financas.shared.exception.NotFoundException;
 import com.example.financas.shared.exception.dto.BadRequestException;
 import com.example.financas.user.domain.entity.User;
+import com.example.financas.user.domain.enums.RoleUser;
 import com.example.financas.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -78,7 +81,7 @@ class AuthServiceTest {
         when(userRepository.findById(principal.getId())).thenReturn(java.util.Optional.of(principal));
         when(userRepository.saveAndFlush(principal)).thenReturn(principal);
         when(refreshTokenService.startSession(principal, "UA")).thenReturn("refresh");
-        when(accessTokenJwt.generateToken("p@x.com", principal.getId())).thenReturn("access");
+        when(accessTokenJwt.generateToken("p@x.com", principal.getId(), principal.getRole())).thenReturn("access");
 
         LoginResponseDTO response = (LoginResponseDTO) authService.login(new LoginDTO("p@x.com", "pw"), "UA");
 
@@ -134,7 +137,7 @@ class AuthServiceTest {
         when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
                 .thenReturn(new UsernamePasswordAuthenticationToken(user, null));
         when(refreshTokenService.startSession(user, "UA")).thenReturn("refreshToken");
-        when(accessTokenJwt.generateToken(user.getEmail(), user.getId())).thenReturn("accessToken");
+        when(accessTokenJwt.generateToken(user.getEmail(), user.getId(), user.getRole())).thenReturn("accessToken");
 
         // When
         LoginResponseDTO response = (LoginResponseDTO) authService.login(loginDTO, "UA");
@@ -199,7 +202,7 @@ class AuthServiceTest {
         // Given
         User user = mock(User.class);
         when(refreshTokenService.startSession(user, "UA")).thenReturn("refreshToken");
-        when(accessTokenJwt.generateToken(user.getEmail(), user.getId())).thenReturn("accessToken");
+        when(accessTokenJwt.generateToken(user.getEmail(), user.getId(), user.getRole())).thenReturn("accessToken");
 
         // When
         LoginResponseDTO response = authService.verifyTwoFactorCode("validCode", user, "UA");
@@ -229,12 +232,51 @@ class AuthServiceTest {
         when(user.getEmail()).thenReturn("test@example.com");
         when(refreshTokenService.rotate("validToken", "UA"))
                 .thenReturn(new RefreshTokenService.Rotation(user, "newRefreshToken"));
-        when(accessTokenJwt.generateToken("test@example.com", user.getId())).thenReturn("newAccessToken");
+        when(accessTokenJwt.generateToken("test@example.com", user.getId(), user.getRole())).thenReturn("newAccessToken");
 
         LoginResponseDTO response = authService.refreshToken("validToken", "UA");
 
         assertEquals("newAccessToken", response.accessToken());
         assertEquals("newRefreshToken", response.refreshToken());
+    }
+
+    private User userWithRole(RoleUser role) {
+        User u = new User();
+        u.setId(java.util.UUID.randomUUID());
+        u.setEmail("r@x.com");
+        u.setRole(role);
+        return u;
+    }
+
+    @ParameterizedTest
+    @EnumSource(RoleUser.class)
+    void login_twoFactorDisabled_issuesAccessTokenWithUserRole(RoleUser role) {
+        User user = userWithRole(role);
+        when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
+                .thenReturn(new UsernamePasswordAuthenticationToken(user, null));
+
+        authService.login(new LoginDTO("r@x.com", "pw"), "UA");
+
+        verify(accessTokenJwt).generateToken("r@x.com", user.getId(), role);
+    }
+
+    @Test
+    void verifyTwoFactorCode_admin_issuesAccessTokenWithAdminRole() {
+        User user = userWithRole(RoleUser.ADMIN);
+
+        authService.verifyTwoFactorCode("123456", user, "UA");
+
+        verify(accessTokenJwt).generateToken("r@x.com", user.getId(), RoleUser.ADMIN);
+    }
+
+    @Test
+    void refreshToken_roleChangedInDatabase_issuesAccessTokenWithCurrentRole() {
+        User user = userWithRole(RoleUser.ADMIN);
+        when(refreshTokenService.rotate("t", null)).thenReturn(new RefreshTokenService.Rotation(user, "r"));
+
+        authService.refreshToken("t", null);
+
+        verify(accessTokenJwt).generateToken("r@x.com", user.getId(), RoleUser.ADMIN);
     }
 
     @Test
