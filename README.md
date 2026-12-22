@@ -6,7 +6,7 @@ API backend de finanças pessoais: autenticação JWT com 2FA, gestão de usuár
 
 - Java 21 e Spring Boot 4 (Web, Data JPA, Security, Validation, Mail), Maven Wrapper
 - PostgreSQL 15 (execução) e H2 (somente testes unitários e de slice)
-- Redis 8 ou Redis Stack (memória do chat, exige busca e JSON; sem suporte a senha) e MinIO (fotos de perfil)
+- Redis 8 ou Redis Stack (memória do chat, exige busca e JSON) e MinIO (fotos de perfil)
 - Flyway (migrations) e Testcontainers (testes `*IT`)
 - Spring AI com Google Gemini e SDK `ai.pluggy:pluggy-java`
 - springdoc-openapi (Swagger) e Lombok
@@ -47,7 +47,7 @@ Preencha os valores no `.env` (nunca o versione). Grupos de chaves de `.env.exam
 | IA | `GEMINI_KEY` |
 | E-mail | `MAIL_HOST`, `MAIL_PORT`, `MAIL_USER`, `MAIL_PASS` (`MAIL_FROM` é opcional) |
 | Pluggy | `CLIENT_ID`, `CLIENT_SECRET`, `PLUGGY_WEBHOOK_SECRET`, `PLUGGY_WEBHOOK_URL` (vazia desabilita o webhook) |
-| Redis | `SPRING_DATA_REDIS_HOST`, `SPRING_DATA_REDIS_PORT`, `SPRING_AI_CHAT_MEMORY_REDIS_TTL` |
+| Redis | `SPRING_DATA_REDIS_HOST`, `SPRING_DATA_REDIS_PORT`, `SPRING_DATA_REDIS_PASSWORD` (vazia no Redis local), `SPRING_AI_CHAT_MEMORY_REDIS_TTL` |
 | MinIO | `MINIO_URL`, `MINIO_PUBLIC_URL`, `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD` |
 | Web | `FRONTEND_URL`, `CORS_ALLOWED_ORIGINS` |
 | Build Docker | `GITHUB_ACTOR`, `GITHUB_TOKEN` |
