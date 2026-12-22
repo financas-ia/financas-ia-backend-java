@@ -208,7 +208,7 @@ class SecurityFilterTest {
         u.setStatus(com.example.financas.user.domain.enums.UserStatus.BLOCKED);
         when(userDetailsService.loadUserByUsername("u@x.com")).thenReturn(u);
 
-        run(request("Bearer " + accessTokenJwt.generateToken("u@x.com", u.getId())));
+        run(request("Bearer " + accessTokenJwt.generateToken("u@x.com", u.getId(), u.getRole())));
 
         assertNull(SecurityContextHolder.getContext().getAuthentication());
     }

@@ -380,7 +380,7 @@ class SecurityChainWebTest {
         when(userDetailsService.loadUserByUsername(email)).thenReturn(u);
         return mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                 .patch("/users/" + UUID.randomUUID() + "/status")
-                .header("Authorization", "Bearer " + accessTokenJwt.generateToken(email, u.getId()))
+                .header("Authorization", "Bearer " + accessTokenJwt.generateToken(email, u.getId(), u.getRole()))
                 .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"BLOCKED\"}"));
     }
 
