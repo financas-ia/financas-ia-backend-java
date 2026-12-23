@@ -1,20 +1,12 @@
 package com.example.financas.user.service;
 
 import com.example.financas.auth.service.AuthService;
+import com.example.financas.shared.storage.PhotoStorage;
 import com.example.financas.shared.exception.ExternalServiceException;
 import com.example.financas.shared.exception.NotFoundException;
 import com.example.financas.shared.exception.dto.BadRequestException;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.repository.UserRepository;
-import io.minio.BucketExistsArgs;
-import io.minio.MakeBucketArgs;
-import io.minio.MinioClient;
-import io.minio.ListObjectsArgs;
-import io.minio.PutObjectArgs;
-import io.minio.RemoveObjectArgs;
-import io.minio.Result;
-import io.minio.messages.Item;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -28,7 +20,6 @@ import java.util.UUID;
 @Service
 public class SavePhotoService {
 
-    private static final String BUCKET_NAME = "financas-archives";
     private static final int HEADER_SIZE = 12;
 
     private enum ImageType {
@@ -46,21 +37,13 @@ public class SavePhotoService {
     }
 
     private final UserRepository userRepository;
-    private final MinioClient minioClient;
+    private final PhotoStorage photoStorage;
     private final AuthService authService;
-    private final String publicUrl;
-    private final boolean includeBucketInUrl;
 
-    public SavePhotoService(UserRepository userRepository,
-                            MinioClient minioClient,
-                            AuthService authService,
-                            @Value("${minio.public-url}") String publicUrl,
-                            @Value("${minio.public-include-bucket:true}") boolean includeBucketInUrl) {
+    public SavePhotoService(UserRepository userRepository, PhotoStorage photoStorage, AuthService authService) {
         this.userRepository = userRepository;
-        this.minioClient = minioClient;
+        this.photoStorage = photoStorage;
         this.authService = authService;
-        this.publicUrl = publicUrl;
-        this.includeBucketInUrl = includeBucketInUrl;
     }
 
     @Transactional
@@ -75,29 +58,12 @@ public class SavePhotoService {
 
         String archivePath = "profile-pictures/user_" + userId + "/" + UUID.randomUUID() + type.extension;
 
-        try {
-            boolean bucketExists = minioClient.bucketExists(BucketExistsArgs.builder().bucket(BUCKET_NAME).build());
-            if (!bucketExists) {
-                minioClient.makeBucket(MakeBucketArgs.builder().bucket(BUCKET_NAME).build());
-            }
-
-            try (InputStream in = photo.getInputStream()) {
-                minioClient.putObject(
-                        PutObjectArgs.builder()
-                                .bucket(BUCKET_NAME)
-                                .object(archivePath)
-                                .stream(in, photo.getSize(), -1)
-                                .contentType(type.contentType)
-                                .build()
-                );
-            }
+        String url;
+        try (InputStream in = photo.getInputStream()) {
+            url = photoStorage.upload(archivePath, in, photo.getSize(), type.contentType);
         } catch (Exception e) {
             throw new ExternalServiceException("Error storing profile photo", e);
         }
-
-        String base = publicUrl.endsWith("/") ? publicUrl.substring(0, publicUrl.length() - 1) : publicUrl;
-        // Dominio publico ligado direto ao bucket (ex.: Cloudflare R2) nao leva o nome do bucket no caminho.
-        String url = base + (includeBucketInUrl ? "/" + BUCKET_NAME : "") + "/" + archivePath;
 
         user.setPhotoUrl(url);
         userRepository.save(user);
@@ -105,20 +71,12 @@ public class SavePhotoService {
     }
 
     /**
-     * Remove todas as fotos de perfil do usuario no MinIO (cada upload gera um objeto novo, entao varre o prefixo).
-     * Nao mexe no banco. Falha no MinIO vira {@link ExternalServiceException}; sem bucket nao ha o que remover.
+     * Remove todas as fotos de perfil do usuario no armazenamento (cada upload gera um objeto novo, entao apaga a pasta).
+     * Nao mexe no banco. Falha vira {@link ExternalServiceException}.
      */
     public void deletePhotos(UUID userId) {
-        String prefix = "profile-pictures/user_" + userId + "/";
         try {
-            if (!minioClient.bucketExists(BucketExistsArgs.builder().bucket(BUCKET_NAME).build())) {
-                return;
-            }
-            Iterable<Result<Item>> objects = minioClient.listObjects(
-                    ListObjectsArgs.builder().bucket(BUCKET_NAME).prefix(prefix).recursive(true).build());
-            for (Result<Item> result : objects) {
-                minioClient.removeObject(RemoveObjectArgs.builder().bucket(BUCKET_NAME).object(result.get().objectName()).build());
-            }
+            photoStorage.deleteAll("profile-pictures/user_" + userId + "/");
         } catch (Exception e) {
             throw new ExternalServiceException("Error removing profile photos", e);
         }

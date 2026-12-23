@@ -2,6 +2,7 @@ package com.example.financas.shared.minio;
 
 import io.minio.BucketExistsArgs;
 import io.minio.MinioClient;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.health.autoconfigure.contributor.ConditionalOnEnabledHealthIndicator;
 import org.springframework.boot.health.contributor.AbstractHealthIndicator;
@@ -19,6 +20,7 @@ import java.util.concurrent.TimeUnit;
  * {@code management.health.minio.enabled=false} desliga o indicador em ambiente sem armazenamento de objetos.
  */
 @Component("minio")
+@ConditionalOnProperty(name = "storage.provider", havingValue = "minio", matchIfMissing = true)
 @ConditionalOnEnabledHealthIndicator("minio")
 public class MinioHealthIndicator extends AbstractHealthIndicator {
 

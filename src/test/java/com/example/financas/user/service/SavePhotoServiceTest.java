@@ -1,5 +1,6 @@
 package com.example.financas.user.service;
 
+import com.example.financas.shared.minio.MinioPhotoStorage;
 import com.example.financas.auth.service.AuthService;
 import com.example.financas.shared.exception.ForbiddenException;
 import com.example.financas.shared.exception.NotFoundException;
@@ -44,7 +45,7 @@ class SavePhotoServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new SavePhotoService(userRepository, minioClient, authService, PUBLIC_URL + "/", true);
+        service = new SavePhotoService(userRepository, new MinioPhotoStorage(minioClient, PUBLIC_URL + "/", true), authService);
         userId = UUID.randomUUID();
         user = new User();
         user.setId(userId);
@@ -115,7 +116,8 @@ class SavePhotoServiceTest {
 
     @Test
     void updateUserPhoto_publicUrlWithoutBucket_omitsBucketFromPath() throws Exception {
-        SavePhotoService withoutBucket = new SavePhotoService(userRepository, minioClient, authService, PUBLIC_URL, false);
+        SavePhotoService withoutBucket = new SavePhotoService(userRepository,
+                new MinioPhotoStorage(minioClient, PUBLIC_URL, false), authService);
         when(userRepository.findById(userId)).thenReturn(Optional.of(user));
         when(minioClient.bucketExists(any(BucketExistsArgs.class))).thenReturn(true);
 
