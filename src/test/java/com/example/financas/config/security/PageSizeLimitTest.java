@@ -39,7 +39,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.data.web.pageable.max-page-size=100"
 })
 @Import({SecurityConfig.class, CorsConfig.class, SecurityFilter.class, PreAuthTokenFilter.class,
-        RestAuthenticationEntryPoint.class, RestAccessDeniedHandler.class,
+        RestAuthenticationEntryPoint.class, RestAccessDeniedHandler.class, com.example.financas.auth.security.ClientIpResolver.class,
         AccessTokenJwt.class, PreAuthTokenJwt.class, RestExceptionHandle.class, com.example.financas.config.ClockConfig.class})
 class PageSizeLimitTest {
 

@@ -1,6 +1,9 @@
 package com.example.financas.user.controller;
 
 import com.example.financas.auth.domain.dto.CurrentPasswordDTO;
+import com.example.financas.auth.security.AuthAttemptService;
+import com.example.financas.auth.security.ClientIpResolver;
+import jakarta.servlet.http.HttpServletRequest;
 import com.example.financas.user.domain.dto.CreateUserDTO;
 import com.example.financas.user.domain.dto.UpdateUserDTO;
 import com.example.financas.user.domain.dto.UserFilterDTO;
@@ -38,9 +41,14 @@ public class UserController {
     private final SavePhotoService savePhotoService;
     private final AccountDeletionService accountDeletionService;
     private final UserStatusService userStatusService;
+    private final AuthAttemptService authAttemptService;
+    private final ClientIpResolver clientIpResolver;
 
     public UserController(UserService userService, SavePhotoService savePhotoService,
-                          AccountDeletionService accountDeletionService, UserStatusService userStatusService) {
+                          AccountDeletionService accountDeletionService, UserStatusService userStatusService,
+                          AuthAttemptService authAttemptService, ClientIpResolver clientIpResolver) {
+        this.authAttemptService = authAttemptService;
+        this.clientIpResolver = clientIpResolver;
         this.userService = userService;
         this.savePhotoService = savePhotoService;
         this.accountDeletionService = accountDeletionService;
@@ -52,7 +60,10 @@ public class UserController {
     @ApiResponse(responseCode = "201", description = "Usuario criado com sucesso")
     @ApiResponse(responseCode = "400", description = "Dados de entrada inválidos")
     @ApiResponse(responseCode = "409", description = "Email ou CPF ja está em uso")
-    public ResponseEntity<UserResponseDTO> create(@RequestBody @Valid CreateUserDTO createUserDTO) {
+    @ApiResponse(responseCode = "429", description = "Muitos cadastros deste IP; veja o cabecalho Retry-After")
+    public ResponseEntity<UserResponseDTO> create(@RequestBody @Valid CreateUserDTO createUserDTO,
+                                                  HttpServletRequest request) {
+        this.authAttemptService.checkAndRecordSignup(this.clientIpResolver.resolve(request));
         UserResponseDTO newUser = this.userService.createUser(createUserDTO);
         return ResponseEntity.status(HttpStatus.CREATED).body(newUser);
     }

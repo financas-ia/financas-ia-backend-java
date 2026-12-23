@@ -42,6 +42,10 @@ public class AuthControllerTest {
     @Mock
     private com.example.financas.auth.service.EmailVerificationService emailVerificationService;
 
+    @org.mockito.Spy
+    private com.example.financas.auth.security.ClientIpResolver clientIpResolver =
+            new com.example.financas.auth.security.ClientIpResolver("");
+
     @InjectMocks
     private AuthController authController;
 

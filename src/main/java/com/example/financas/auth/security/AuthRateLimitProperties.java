@@ -19,6 +19,8 @@ public class AuthRateLimitProperties {
     private final int twoFactorBlockAfter;
     private final Duration twoFactorWindow;
     private final Duration cleanupGrace;
+    private final int signupMaxPerIp;
+    private final Duration signupWindow;
 
     public AuthRateLimitProperties(
             @Value("${auth.rate-limit.login.max-per-email-ip:5}") int loginMaxPerEmailIp,
@@ -30,7 +32,9 @@ public class AuthRateLimitProperties {
             @Value("${auth.rate-limit.two-factor.invalidate-after:5}") int twoFactorInvalidateAfter,
             @Value("${auth.rate-limit.two-factor.block-after:10}") int twoFactorBlockAfter,
             @Value("${auth.rate-limit.two-factor.window:PT1H}") Duration twoFactorWindow,
-            @Value("${auth.rate-limit.cleanup-grace:PT1H}") Duration cleanupGrace) {
+            @Value("${auth.rate-limit.cleanup-grace:PT1H}") Duration cleanupGrace,
+            @Value("${auth.rate-limit.signup.max-per-ip:10}") int signupMaxPerIp,
+            @Value("${auth.rate-limit.signup.window:PT1H}") Duration signupWindow) {
         this.loginMaxPerEmailIp = loginMaxPerEmailIp;
         this.loginMaxPerIp = loginMaxPerIp;
         this.loginWindow = loginWindow;
@@ -41,6 +45,8 @@ public class AuthRateLimitProperties {
         this.twoFactorBlockAfter = twoFactorBlockAfter;
         this.twoFactorWindow = twoFactorWindow;
         this.cleanupGrace = cleanupGrace;
+        this.signupMaxPerIp = signupMaxPerIp;
+        this.signupWindow = signupWindow;
     }
 
     public int loginMaxPerEmailIp() { return loginMaxPerEmailIp; }
@@ -53,4 +59,6 @@ public class AuthRateLimitProperties {
     public int twoFactorBlockAfter() { return twoFactorBlockAfter; }
     public Duration twoFactorWindow() { return twoFactorWindow; }
     public Duration cleanupGrace() { return cleanupGrace; }
+    public int signupMaxPerIp() { return signupMaxPerIp; }
+    public Duration signupWindow() { return signupWindow; }
 }

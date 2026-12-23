@@ -69,6 +69,7 @@ services:
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
       EMAIL_VERIFICATION_ENABLED: ${EMAIL_VERIFICATION_ENABLED:-false}
+      CLIENT_IP_HEADER: ${CLIENT_IP_HEADER:-}
     # Liveness (nao depende de DB/Redis/MinIO); a imagem alpine traz o wget do busybox.
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8080/actuator/health/liveness"]

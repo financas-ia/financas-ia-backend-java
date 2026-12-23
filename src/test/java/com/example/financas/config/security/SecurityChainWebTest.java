@@ -43,7 +43,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "api.security.preauth.token=test-preauth-secret-with-more-than-32-characters-03"
 })
 @Import({SecurityConfig.class, SecurityFilter.class, PreAuthTokenFilter.class,
-        RestAuthenticationEntryPoint.class, RestAccessDeniedHandler.class,
+        RestAuthenticationEntryPoint.class, RestAccessDeniedHandler.class, com.example.financas.auth.security.ClientIpResolver.class,
         AccessTokenJwt.class, PreAuthTokenJwt.class, RestExceptionHandle.class, com.example.financas.config.ClockConfig.class})
 class SecurityChainWebTest {
 

@@ -50,6 +50,13 @@ public class UserControllerTest {
     @Mock
     private com.example.financas.user.service.UserStatusService userStatusService;
 
+    @Mock
+    private com.example.financas.auth.security.AuthAttemptService authAttemptService;
+
+    @org.mockito.Spy
+    private com.example.financas.auth.security.ClientIpResolver clientIpResolver =
+            new com.example.financas.auth.security.ClientIpResolver("");
+
     @InjectMocks
     private UserController userController;
 

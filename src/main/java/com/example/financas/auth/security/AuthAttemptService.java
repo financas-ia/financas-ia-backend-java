@@ -99,6 +99,22 @@ public class AuthAttemptService {
         });
     }
 
+    // ---- cadastro ----
+
+    /**
+     * Conta toda tentativa de cadastro do IP, com sucesso ou nao, e lanca 429 acima do limite. Decide pelo
+     * contador incrementado (e nao por uma leitura anterior) para que pedidos em paralelo nao passem juntos.
+     */
+    public void checkAndRecordSignup(String ip) {
+        AuthAttempt attempt = inTx(() -> registerFailure(AuthAttemptScope.SIGNUP_IP, hash(ip),
+                props.signupWindow(), props.signupMaxPerIp()));
+        if (attempt != null && attempt.getFailures() > props.signupMaxPerIp()) {
+            Instant until = attempt.getWindowStartedAt().plus(props.signupWindow());
+            long seconds = Math.max(1, Duration.between(Instant.now(clock), until).toSeconds());
+            throw new TooManyRequestsException(BLOCKED_MESSAGE, seconds);
+        }
+    }
+
     // ---- 2FA ----
 
     /** Lanca 429 se o 2FA do usuario (chave pelo e-mail) esta bloqueado: sem verificar codigo e sem gerar codigo novo. */
@@ -171,6 +187,8 @@ public class AuthAttemptService {
                 + repository.deleteExpired(List.of(AuthAttemptScope.RECOVERY_EMAIL, AuthAttemptScope.RECOVERY_IP,
                                 AuthAttemptScope.VERIFICATION_EMAIL, AuthAttemptScope.VERIFICATION_IP),
                         now.minus(props.recoveryWindow()).minus(grace))
+                + repository.deleteExpired(List.of(AuthAttemptScope.SIGNUP_IP),
+                        now.minus(props.signupWindow()).minus(grace))
                 + repository.deleteExpired(List.of(AuthAttemptScope.TWO_FACTOR, AuthAttemptScope.ACCOUNT_CODE_REQUEST),
                         now.minus(props.twoFactorWindow()).minus(grace));
     }
