@@ -143,3 +143,43 @@ jobs:
           if [ -n "$GITHUB_TOKEN_SECRET" ] && printf '%s' "$history" | grep -qF -- "$GITHUB_TOKEN_SECRET"; then
             echo "docker history contem o valor do token"; exit 1
           fi
+
+      # Boot real com Postgres e Redis no profile prod. Os testes mockam parte das integracoes, entao e aqui
+      # que um erro de configuracao ou de bean aparece. Todos os valores abaixo sao ficticios.
+      - name: Boot the image with real dependencies
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/boot.env" <<'ENV'
+          SPRING_PROFILES_ACTIVE=prod
+          DB_URL=jdbc:postgresql://db:5432/financas
+          DB_HOST=financas
+          DB_USER=ci_owner
+          DB_PASS=ci-owner-password
+          DB_APP_USER=financas_app
+          DB_APP_PASS=ci-app-password
+          GEMINI_KEY=ci-fake-key
+          acess_jwt_secret=ci-access-secret-0123456789012345678901234567890123456789
+          refresh_jwt_secret=ci-refresh-secret-012345678901234567890123456789012345678
+          pre_auth_token=ci-preauth-secret-012345678901234567890123456789012345678
+          MAIL_HOST=localhost
+          MAIL_PORT=2525
+          MAIL_USER=ci@example.com
+          MAIL_PASS=ci-mail-password
+          MINIO_ROOT_USER=ciminio
+          MINIO_ROOT_PASSWORD=ci-minio-password
+          SPRING_AI_CHAT_MEMORY_REDIS_TTL=PT1H
+          CLIENT_ID=ci-client
+          CLIENT_SECRET=ci-client-secret
+          PLUGGY_WEBHOOK_SECRET=ci-webhook-secret
+          PLUGGY_WEBHOOK_URL=
+          GITHUB_ACTOR=unused
+          GITHUB_TOKEN=unused
+          ENV
+          dc() { docker compose --env-file "$RUNNER_TEMP/boot.env" -f docker-compose.yml -f .github/ci/compose-boot.yml "$@"; }
+          # GITHUB_ACTOR e GITHUB_TOKEN do ambiente do runner nao podem chegar ao compose
+          unset GITHUB_TOKEN
+          if ! dc up -d --no-build --wait --wait-timeout 240 api; then
+            dc logs api | tail -n 100
+            exit 1
+          fi
+          curl -fsS http://localhost:8080/actuator/health/readiness

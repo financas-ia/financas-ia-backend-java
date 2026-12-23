@@ -1,0 +1,9 @@
+# Sobreposicao usada so no CI: sobe a imagem ja construida, com Redis protegido por senha como em producao.
+services:
+  api:
+    image: financas-api:ci
+    pull_policy: never
+    environment:
+      SPRING_DATA_REDIS_PASSWORD: ci-redis-password
+  redis:
+    command: ["redis-server", "--requirepass", "ci-redis-password"]
