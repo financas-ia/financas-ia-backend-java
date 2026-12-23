@@ -42,6 +42,7 @@ public class AuthService {
     private final BCryptPasswordEncoder bCryptPasswordEncoder;
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
+    private final EmailVerificationService emailVerificationService;
 
     public AuthService(
             AuthenticationManager authenticationManager,
@@ -53,7 +54,8 @@ public class AuthService {
             PasswordRecoveryService passwordRecoveryService,
             BCryptPasswordEncoder bCryptPasswordEncoder,
             PlatformTransactionManager transactionManager,
-            Clock clock) {
+            Clock clock,
+            EmailVerificationService emailVerificationService) {
         this.authenticationManager = authenticationManager;
         this.accessTokenJwt = accessTokenJwt;
         this.preAuthTokenJwt = preAuthTokenJwt;
@@ -64,6 +66,7 @@ public class AuthService {
         this.bCryptPasswordEncoder = bCryptPasswordEncoder;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.clock = clock;
+        this.emailVerificationService = emailVerificationService;
     }
 
     /**
@@ -82,6 +85,7 @@ public class AuthService {
 
         // Bloqueio conferido so depois da senha e com o mesmo 401 de credencial invalida (nao revela a conta).
         rejectIfBlocked((User) auth.getPrincipal());
+        emailVerificationService.requireVerified((User) auth.getPrincipal());
 
         // Conta em carencia de exclusao: senha correta cancela a exclusao (antes do 2FA, que so existe para conta ativa).
         User user = reactivateIfPendingDeletion((User) auth.getPrincipal());
@@ -231,6 +235,10 @@ public class AuthService {
             }
             String hashPassword = this.bCryptPasswordEncoder.encode(newPassword);
             user.setPassword(hashPassword);
+            // Quem recebeu o link de redefinicao provou que o e-mail e seu.
+            if (user.getEmailVerifiedAt() == null) {
+                user.setEmailVerifiedAt(Instant.now(clock));
+            }
             userRepository.save(user);
             // Mesma transacao: senha nova, todos os refresh tokens revogados e demais tokens de recuperacao invalidos.
             this.refreshTokenService.revokeAll(user);

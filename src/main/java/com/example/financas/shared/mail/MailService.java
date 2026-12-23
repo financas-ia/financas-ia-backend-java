@@ -66,6 +66,29 @@ public class MailService {
         return true;
     }
 
+    /**
+     * Link de confirmacao do e-mail do cadastro (#158). Mesma regra do link de senha: sem FRONTEND_URL nao envia.
+     *
+     * @return true se o e-mail foi enviado
+     */
+    public boolean sendEmailVerificationEmail(String toEmail, String token) {
+        if (frontendUrl == null || frontendUrl.isBlank()) {
+            log.error("FRONTEND_URL nao configurada: e-mail de verificacao nao enviado");
+            return false;
+        }
+        String base = frontendUrl.trim().replaceAll("/+$", "");
+
+        SimpleMailMessage message = new SimpleMailMessage();
+        applyFrom(message);
+        message.setTo(toEmail);
+        message.setSubject("Confirme seu e-mail - Finanças");
+        message.setText("Seu cadastro foi recebido. Acesse o link abaixo para confirmar seu e-mail:\n\n" +
+                base + "/verify-email?token=" + token + "\n\n" +
+                "Este link é válido por 24 horas. Se você não se cadastrou, ignore esta mensagem.");
+        mailSender.send(message);
+        return true;
+    }
+
     private void applyFrom(SimpleMailMessage message) {
         if (from != null && !from.isBlank()) {
             message.setFrom(from);

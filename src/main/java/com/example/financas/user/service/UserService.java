@@ -1,6 +1,7 @@
 package com.example.financas.user.service;
 
 import com.example.financas.auth.service.AuthService;
+import com.example.financas.auth.service.EmailVerificationService;
 import com.example.financas.config.db.SystemContext;
 import com.example.financas.shared.exception.ConflictException;
 import com.example.financas.shared.exception.NotFoundException;
@@ -37,14 +38,16 @@ public class UserService {
     private final AuthService authService;
     private final BudgetService budgetService;
     private final TransactionTemplate transactionTemplate;
+    private final EmailVerificationService emailVerificationService;
 
     public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder, AuthService authService, BudgetService budgetService,
-                       PlatformTransactionManager transactionManager) {
+                       PlatformTransactionManager transactionManager, EmailVerificationService emailVerificationService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.authService = authService;
         this.budgetService = budgetService;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.emailVerificationService = emailVerificationService;
     }
 
     /**
@@ -59,8 +62,10 @@ public class UserService {
         }
         CreateUserDTO createUserDTO = new CreateUserDTO(email, cpf, input.name(), input.password(),
                 input.dateOfBirth(), input.phoneNumber());
+        // Preenchido dentro da transacao; o e-mail de verificacao so sai depois do commit.
+        String[] verificationToken = new String[1];
         try {
-            return SystemContext.run("auth:signup", () -> transactionTemplate.execute(status -> {
+            UserResponseDTO created = SystemContext.run("auth:signup", () -> transactionTemplate.execute(status -> {
                 if (this.userRepository.existsByCpf(createUserDTO.cpf())) {
                     throw new ConflictException("CPF already used");
                 }
@@ -79,12 +84,16 @@ public class UserService {
                 String bcryptPassword = this.passwordEncoder.encode(createUserDTO.password());
                 user.setPassword(bcryptPassword);
                 user.setPhotoUrl(null);
+                this.emailVerificationService.prepareNewUser(user);
 
                 User newUser = this.userRepository.save(user);
                 this.budgetService.createBudgetByUser(newUser);
+                verificationToken[0] = this.emailVerificationService.issueToken(newUser);
 
                 return new UserResponseDTO(newUser);
             }));
+            this.emailVerificationService.sendVerificationEmail(email, verificationToken[0]);
+            return created;
         } catch (DataIntegrityViolationException e) {
             throw new ConflictException("CPF or email already used");
         }

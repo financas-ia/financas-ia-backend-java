@@ -51,6 +51,9 @@ class UserServiceTest {
     @Mock
     private PlatformTransactionManager transactionManager;
 
+    @Mock
+    private com.example.financas.auth.service.EmailVerificationService emailVerificationService;
+
     @InjectMocks
     private UserService userService;
 

@@ -84,6 +84,21 @@ public class AuthAttemptService {
         });
     }
 
+    // ---- reenvio da verificacao de e-mail ----
+
+    /** Mesmos limites da recuperacao de senha, em contadores proprios. */
+    public void checkAndRecordVerificationResend(String email, String ip) {
+        assertNotBlocked(
+                new Key(AuthAttemptScope.VERIFICATION_EMAIL, hash(normalize(email))),
+                new Key(AuthAttemptScope.VERIFICATION_IP, hash(ip)));
+        inTx(() -> {
+            registerFailure(AuthAttemptScope.VERIFICATION_EMAIL, hash(normalize(email)),
+                    props.recoveryWindow(), props.recoveryMaxPerEmail());
+            registerFailure(AuthAttemptScope.VERIFICATION_IP, hash(ip), props.recoveryWindow(), props.recoveryMaxPerIp());
+            return null;
+        });
+    }
+
     // ---- 2FA ----
 
     /** Lanca 429 se o 2FA do usuario (chave pelo e-mail) esta bloqueado: sem verificar codigo e sem gerar codigo novo. */
@@ -153,7 +168,8 @@ public class AuthAttemptService {
         Duration grace = props.cleanupGrace();
         return repository.deleteExpired(List.of(AuthAttemptScope.LOGIN_EMAIL_IP, AuthAttemptScope.LOGIN_IP, AuthAttemptScope.ACCOUNT_PASSWORD),
                         now.minus(props.loginWindow()).minus(grace))
-                + repository.deleteExpired(List.of(AuthAttemptScope.RECOVERY_EMAIL, AuthAttemptScope.RECOVERY_IP),
+                + repository.deleteExpired(List.of(AuthAttemptScope.RECOVERY_EMAIL, AuthAttemptScope.RECOVERY_IP,
+                                AuthAttemptScope.VERIFICATION_EMAIL, AuthAttemptScope.VERIFICATION_IP),
                         now.minus(props.recoveryWindow()).minus(grace))
                 + repository.deleteExpired(List.of(AuthAttemptScope.TWO_FACTOR, AuthAttemptScope.ACCOUNT_CODE_REQUEST),
                         now.minus(props.twoFactorWindow()).minus(grace));

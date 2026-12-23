@@ -61,6 +61,9 @@ class AuthServiceTest {
     @org.mockito.Spy
     private java.time.Clock clock = java.time.Clock.fixed(java.time.Instant.parse("2026-12-20T12:00:00Z"), java.time.ZoneOffset.UTC);
 
+    @Mock
+    private com.example.financas.auth.service.EmailVerificationService emailVerificationService;
+
     @InjectMocks
     private AuthService authService;
 
@@ -88,6 +91,21 @@ class AuthServiceTest {
         assertNull(principal.getDeletedAt());
         assertNull(principal.getPurgeAfter());
         assertEquals("access", response.accessToken());
+    }
+
+    @Test
+    void login_unverifiedEmail_throwsForbiddenWithoutSessionOrReactivation() {
+        User principal = pendingDeletion(java.time.Instant.parse("2027-01-09T12:00:00Z"));
+        when(authenticationManager.authenticate(any(UsernamePasswordAuthenticationToken.class)))
+                .thenReturn(new UsernamePasswordAuthenticationToken(principal, null));
+        org.mockito.Mockito.doThrow(new com.example.financas.shared.exception.ForbiddenException("Email not verified"))
+                .when(emailVerificationService).requireVerified(principal);
+
+        assertThrows(com.example.financas.shared.exception.ForbiddenException.class,
+                () -> authService.login(new LoginDTO("p@x.com", "pw"), "UA"));
+
+        verify(refreshTokenService, never()).startSession(any(), any());
+        verify(userRepository, never()).saveAndFlush(any());
     }
 
     @Test
