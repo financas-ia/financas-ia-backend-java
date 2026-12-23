@@ -1,5 +1,7 @@
 package com.example.financas.user.domain.dto;
 
+import com.example.financas.auth.domain.dto.ChangePasswordDTO;
+import com.example.financas.auth.domain.dto.ResetPasswordDTO;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import org.junit.jupiter.api.Test;
@@ -24,7 +26,19 @@ class UserDtoValidationTest {
 
     @Test
     void createUser_passwordLongerThan72_isInvalid() {
-        assertEquals(1, validator.validate(create("a1" + "x".repeat(71))).size());
+        assertEquals(1, validator.validate(create("Aa1" + "x".repeat(70))).size());
+    }
+
+    @Test
+    void createUser_passwordWithoutUppercase_isInvalid() {
+        assertEquals(1, validator.validate(create("senha1234")).size());
+    }
+
+    @Test
+    void passwordChangeAndReset_withoutUppercase_areInvalid() {
+        assertEquals(1, validator.validate(new ChangePasswordDTO("antiga", "senha1234", null)).size());
+        assertEquals(1, validator.validate(new ResetPasswordDTO("senha1234")).size());
+        assertTrue(validator.validate(new ResetPasswordDTO("Senha1234")).isEmpty());
     }
 
     @Test

@@ -88,7 +88,7 @@ public class UserControllerTest {
                 "test@example.com",
                 "147.421.570-01",
                 "Test User",
-                "password123",
+                "Password123",
                 LocalDate.of(1990, 1, 1),
                 "11999999999"
         );
@@ -137,7 +137,7 @@ public class UserControllerTest {
                 "test@example.com",
                 "147.421.570-01",
                 "Test User",
-                "password123",
+                "Password123",
                 LocalDate.of(1990, 1, 1),
                 "11999999999"
         );
