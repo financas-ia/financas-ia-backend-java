@@ -33,7 +33,7 @@ class SystemContextCallersTest {
             "AuthorizationService",   // auth:load-user
             "AuthService",            // auth:login, auth:refresh, auth:forgot-password, auth:reset-password
             "EmailVerificationService", // auth:verify-email, auth:resend-verification (#158)
-            "UserService",            // auth:signup, auth:email-unique
+            "UserService",            // auth:signup
             // trilha de auth (limitador e refresh tokens)
             "AuthAttemptService",     // auth:rate-limit
             "AuthAttemptCleanupJob",  // job:auth-attempts-cleanup

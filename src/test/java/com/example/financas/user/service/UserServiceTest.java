@@ -212,21 +212,36 @@ class UserServiceTest {
 
     @Test
     void updateUser_WhenUserExists_ShouldUpdateAndReturnUserResponseDTO() {
-        // Arrange
-        UpdateUserDTO updateData = new UpdateUserDTO("new@example.com", "New Name", null, null);
+        UpdateUserDTO updateData = new UpdateUserDTO(null, "New Name", null, null);
         when(userRepository.findById(userId)).thenReturn(Optional.of(user));
-        when(userRepository.findByEmail(updateData.email())).thenReturn(Optional.empty());
         when(userRepository.save(any(User.class))).thenReturn(user);
 
-        // Act
         UserResponseDTO response = userService.updateUser(userId, updateData, user);
 
-        // Assert
         assertNotNull(response);
-        assertEquals(updateData.email(), user.getEmail());
-        assertEquals(updateData.name(), user.getName());
-        verify(userRepository, times(1)).findById(userId);
+        assertEquals("New Name", user.getName());
         verify(userRepository, times(1)).save(user);
+    }
+
+    @Test
+    void updateUser_differentEmail_throwsBadRequestWithoutSaving() {
+        String current = user.getEmail();
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+
+        assertThrows(BadRequestException.class, () -> userService.updateUser(userId,
+                new UpdateUserDTO("outro@example.com", "New Name", null, null), user));
+
+        assertEquals(current, user.getEmail());
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void updateUser_currentEmailInAnotherCase_isAccepted() {
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.save(any(User.class))).thenReturn(user);
+
+        assertNotNull(userService.updateUser(userId,
+                new UpdateUserDTO("  " + user.getEmail().toUpperCase() + " ", null, null, null), user));
     }
 
     @Test
@@ -239,42 +254,6 @@ class UserServiceTest {
         NotFoundException exception = assertThrows(NotFoundException.class, () -> userService.updateUser(userId, updateData, user));
         assertEquals("User not found", exception.getMessage());
         verify(userRepository, times(1)).findById(userId);
-    }
-
-    @Test
-    void updateUser_WhenEmailAlreadyExists_ShouldThrowConflictException() {
-        // Arrange
-        UpdateUserDTO updateData = new UpdateUserDTO("existing@example.com", null, null, null);
-        User other = new User();
-        other.setId(UUID.randomUUID());
-        when(userRepository.findByEmail(updateData.email())).thenReturn(Optional.of(other));
-
-        // Act & Assert
-        ConflictException exception = assertThrows(ConflictException.class, () -> userService.updateUser(userId, updateData, user));
-        assertEquals("Email already used", exception.getMessage());
-        verify(userRepository, never()).findById(any());
-        verify(userRepository, never()).save(any());
-    }
-
-    @Test
-    void updateUser_WhenEmailIsOwn_ShouldNotConflict() {
-        UpdateUserDTO updateData = new UpdateUserDTO(user.getEmail(), null, null, null);
-        when(userRepository.findByEmail(user.getEmail())).thenReturn(Optional.of(user));
-        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
-        when(userRepository.save(any(User.class))).thenReturn(user);
-
-        assertNotNull(userService.updateUser(userId, updateData, user));
-    }
-
-    @Test
-    void updateUser_WhenConstraintRejectsEmail_ShouldThrowConflictException() {
-        UpdateUserDTO updateData = new UpdateUserDTO("race@example.com", null, null, null);
-        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
-        when(userRepository.findByEmail(updateData.email())).thenReturn(Optional.empty());
-        when(userRepository.save(any(User.class)))
-                .thenThrow(new org.springframework.dao.DataIntegrityViolationException("uk_users_email"));
-
-        assertThrows(ConflictException.class, () -> userService.updateUser(userId, updateData, user));
     }
 
     @Test
@@ -300,16 +279,6 @@ class UserServiceTest {
                 LocalDate.of(1990, 1, 1), "123456789");
         assertThrows(BadRequestException.class, () -> userService.createUser(dto));
         verify(userRepository, never()).save(any());
-    }
-
-    @Test
-    void updateUser_emailWithCaseAndSpaces_checksCanonicalEmailAndConflicts() {
-        User other = new User();
-        other.setId(UUID.randomUUID());
-        when(userRepository.findByEmail("novo@x.com")).thenReturn(Optional.of(other));
-
-        assertThrows(ConflictException.class,
-                () -> userService.updateUser(userId, new UpdateUserDTO("  Novo@X.com", null, null, null), user));
     }
 
     @Test
