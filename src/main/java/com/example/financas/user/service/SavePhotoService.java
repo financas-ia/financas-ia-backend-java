@@ -49,15 +49,18 @@ public class SavePhotoService {
     private final MinioClient minioClient;
     private final AuthService authService;
     private final String publicUrl;
+    private final boolean includeBucketInUrl;
 
     public SavePhotoService(UserRepository userRepository,
                             MinioClient minioClient,
                             AuthService authService,
-                            @Value("${minio.public-url}") String publicUrl) {
+                            @Value("${minio.public-url}") String publicUrl,
+                            @Value("${minio.public-include-bucket:true}") boolean includeBucketInUrl) {
         this.userRepository = userRepository;
         this.minioClient = minioClient;
         this.authService = authService;
         this.publicUrl = publicUrl;
+        this.includeBucketInUrl = includeBucketInUrl;
     }
 
     @Transactional
@@ -93,7 +96,8 @@ public class SavePhotoService {
         }
 
         String base = publicUrl.endsWith("/") ? publicUrl.substring(0, publicUrl.length() - 1) : publicUrl;
-        String url = base + "/" + BUCKET_NAME + "/" + archivePath;
+        // Dominio publico ligado direto ao bucket (ex.: Cloudflare R2) nao leva o nome do bucket no caminho.
+        String url = base + (includeBucketInUrl ? "/" + BUCKET_NAME : "") + "/" + archivePath;
 
         user.setPhotoUrl(url);
         userRepository.save(user);

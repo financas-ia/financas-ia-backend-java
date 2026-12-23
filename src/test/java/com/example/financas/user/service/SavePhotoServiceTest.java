@@ -44,7 +44,7 @@ class SavePhotoServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new SavePhotoService(userRepository, minioClient, authService, PUBLIC_URL + "/");
+        service = new SavePhotoService(userRepository, minioClient, authService, PUBLIC_URL + "/", true);
         userId = UUID.randomUUID();
         user = new User();
         user.setId(userId);
@@ -111,6 +111,17 @@ class SavePhotoServiceTest {
         verify(minioClient).makeBucket(any());
         verify(minioClient).putObject(any(PutObjectArgs.class));
         verify(userRepository).save(user);
+    }
+
+    @Test
+    void updateUserPhoto_publicUrlWithoutBucket_omitsBucketFromPath() throws Exception {
+        SavePhotoService withoutBucket = new SavePhotoService(userRepository, minioClient, authService, PUBLIC_URL, false);
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(minioClient.bucketExists(any(BucketExistsArgs.class))).thenReturn(true);
+
+        String url = withoutBucket.updateUserPhoto(userId, file("a.png", "image/png", PNG), user);
+
+        assertTrue(url.startsWith(PUBLIC_URL + "/profile-pictures/user_" + userId + "/"));
     }
 
     @Test
