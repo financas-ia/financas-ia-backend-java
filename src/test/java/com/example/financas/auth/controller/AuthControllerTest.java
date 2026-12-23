@@ -39,6 +39,13 @@ public class AuthControllerTest {
     @Mock
     private AccountSecurityService accountSecurityService;
 
+    @Mock
+    private com.example.financas.auth.service.EmailVerificationService emailVerificationService;
+
+    @org.mockito.Spy
+    private com.example.financas.auth.security.ClientIpResolver clientIpResolver =
+            new com.example.financas.auth.security.ClientIpResolver("");
+
     @InjectMocks
     private AuthController authController;
 
@@ -227,6 +234,36 @@ public class AuthControllerTest {
                 .andExpect(status().isBadRequest());
 
         verify(authAttemptService, never()).checkAndRecordRecovery(any(), any());
+    }
+
+    @Test
+    void verifyEmail_validToken_returns204() throws Exception {
+        mockMvc.perform(post("/auth/verify-email").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"abc\"}"))
+                .andExpect(status().isNoContent());
+
+        verify(emailVerificationService).verify("abc");
+    }
+
+    @Test
+    void verifyEmail_blankToken_returns400() throws Exception {
+        mockMvc.perform(post("/auth/verify-email").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"\"}"))
+                .andExpect(status().isBadRequest());
+
+        verify(emailVerificationService, never()).verify(any());
+    }
+
+    @Test
+    void resendVerification_blocked_returns429WithoutSending() throws Exception {
+        Mockito.doThrow(new TooManyRequestsException("Too many attempts. Try again later", 1800))
+                .when(authAttemptService).checkAndRecordVerificationResend("test@example.com", "127.0.0.1");
+
+        mockMvc.perform(post("/auth/resend-verification").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"test@example.com\"}"))
+                .andExpect(status().isTooManyRequests());
+
+        verify(emailVerificationService, never()).resend(any());
     }
 
     @Test

@@ -70,6 +70,10 @@ public class User implements UserDetails {
     @Column(name = "two_factor_enabled", nullable = false)
     private boolean twoFactorEnabled = false;
 
+    /** Nulo enquanto o e-mail do cadastro nao foi confirmado (#158); so e exigido com a verificacao ligada. */
+    @Column(name = "email_verified_at")
+    private Instant emailVerifiedAt;
+
     /** Bloqueio por moderacao (ADMIN); independente da exclusao de conta. */
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)

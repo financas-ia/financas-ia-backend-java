@@ -84,6 +84,37 @@ public class AuthAttemptService {
         });
     }
 
+    // ---- reenvio da verificacao de e-mail ----
+
+    /** Mesmos limites da recuperacao de senha, em contadores proprios. */
+    public void checkAndRecordVerificationResend(String email, String ip) {
+        assertNotBlocked(
+                new Key(AuthAttemptScope.VERIFICATION_EMAIL, hash(normalize(email))),
+                new Key(AuthAttemptScope.VERIFICATION_IP, hash(ip)));
+        inTx(() -> {
+            registerFailure(AuthAttemptScope.VERIFICATION_EMAIL, hash(normalize(email)),
+                    props.recoveryWindow(), props.recoveryMaxPerEmail());
+            registerFailure(AuthAttemptScope.VERIFICATION_IP, hash(ip), props.recoveryWindow(), props.recoveryMaxPerIp());
+            return null;
+        });
+    }
+
+    // ---- cadastro ----
+
+    /**
+     * Conta toda tentativa de cadastro do IP, com sucesso ou nao, e lanca 429 acima do limite. Decide pelo
+     * contador incrementado (e nao por uma leitura anterior) para que pedidos em paralelo nao passem juntos.
+     */
+    public void checkAndRecordSignup(String ip) {
+        AuthAttempt attempt = inTx(() -> registerFailure(AuthAttemptScope.SIGNUP_IP, hash(ip),
+                props.signupWindow(), props.signupMaxPerIp()));
+        if (attempt != null && attempt.getFailures() > props.signupMaxPerIp()) {
+            Instant until = attempt.getWindowStartedAt().plus(props.signupWindow());
+            long seconds = Math.max(1, Duration.between(Instant.now(clock), until).toSeconds());
+            throw new TooManyRequestsException(BLOCKED_MESSAGE, seconds);
+        }
+    }
+
     // ---- 2FA ----
 
     /** Lanca 429 se o 2FA do usuario (chave pelo e-mail) esta bloqueado: sem verificar codigo e sem gerar codigo novo. */
@@ -153,8 +184,11 @@ public class AuthAttemptService {
         Duration grace = props.cleanupGrace();
         return repository.deleteExpired(List.of(AuthAttemptScope.LOGIN_EMAIL_IP, AuthAttemptScope.LOGIN_IP, AuthAttemptScope.ACCOUNT_PASSWORD),
                         now.minus(props.loginWindow()).minus(grace))
-                + repository.deleteExpired(List.of(AuthAttemptScope.RECOVERY_EMAIL, AuthAttemptScope.RECOVERY_IP),
+                + repository.deleteExpired(List.of(AuthAttemptScope.RECOVERY_EMAIL, AuthAttemptScope.RECOVERY_IP,
+                                AuthAttemptScope.VERIFICATION_EMAIL, AuthAttemptScope.VERIFICATION_IP),
                         now.minus(props.recoveryWindow()).minus(grace))
+                + repository.deleteExpired(List.of(AuthAttemptScope.SIGNUP_IP),
+                        now.minus(props.signupWindow()).minus(grace))
                 + repository.deleteExpired(List.of(AuthAttemptScope.TWO_FACTOR, AuthAttemptScope.ACCOUNT_CODE_REQUEST),
                         now.minus(props.twoFactorWindow()).minus(grace));
     }

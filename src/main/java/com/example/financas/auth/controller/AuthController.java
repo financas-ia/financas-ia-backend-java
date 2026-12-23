@@ -9,6 +9,8 @@ import com.example.financas.user.domain.entity.User;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import com.example.financas.auth.service.EmailVerificationService;
+import com.example.financas.auth.security.ClientIpResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
@@ -29,8 +31,14 @@ public class AuthController {
     private final TwoFactorCodeService twoFactorCodeService;
     private final AccountSecurityService accountSecurityService;
 
+    private final EmailVerificationService emailVerificationService;
+    private final ClientIpResolver clientIpResolver;
+
     public AuthController(AuthService authService, AuthAttemptService authAttemptService,
-                          TwoFactorCodeService twoFactorCodeService, AccountSecurityService accountSecurityService) {
+                          TwoFactorCodeService twoFactorCodeService, AccountSecurityService accountSecurityService,
+                          EmailVerificationService emailVerificationService, ClientIpResolver clientIpResolver) {
+        this.clientIpResolver = clientIpResolver;
+        this.emailVerificationService = emailVerificationService;
         this.accountSecurityService = accountSecurityService;
         this.authService = authService;
         this.authAttemptService = authAttemptService;
@@ -45,10 +53,10 @@ public class AuthController {
     @ApiResponse(responseCode = "200", description = "Login Realizado com sucesso")
     @ApiResponse(responseCode = "400", description = "Dados de entrada inválidos")
     @ApiResponse(responseCode = "401", description = "Usuario não encontrado")
-    @ApiResponse(responseCode = "403", description = "Acesso negado")
+    @ApiResponse(responseCode = "403", description = "\"Email not verified\": senha correta, mas o e-mail nao foi confirmado")
     @ApiResponse(responseCode = "429", description = "Muitas tentativas; veja o cabecalho Retry-After")
     public ResponseEntity<?> login(@RequestBody @Valid LoginDTO data, HttpServletRequest request) {
-        String ip = request.getRemoteAddr();
+        String ip = this.clientIpResolver.resolve(request);
         // O limitador roda aqui, fora da transacao do login (que faz rollback na falha).
         this.authAttemptService.assertLoginAllowed(data.email(), ip);
         // 2FA bloqueado: o login nao pode gerar codigo novo (senao o limite acumulado seria contornado).
@@ -128,6 +136,28 @@ public class AuthController {
         return ResponseEntity.noContent().build();
     }
 
+    @PostMapping("/verify-email")
+    @Operation(summary = "Confirma o e-mail do cadastro",
+            description = "Recebe o token enviado no link de verificacao (valido por 24 horas, uso unico).")
+    @ApiResponse(responseCode = "204", description = "E-mail confirmado")
+    @ApiResponse(responseCode = "400", description = "Token invalido, expirado ou ja usado")
+    public ResponseEntity<Void> verifyEmail(@RequestBody @Valid VerifyEmailDTO data) {
+        this.emailVerificationService.verify(data.token());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/resend-verification")
+    @Operation(summary = "Reenvia o link de verificacao de e-mail",
+            description = "Responde igual exista a conta ou nao. So envia para conta ainda nao verificada.")
+    @ApiResponse(responseCode = "204", description = "Pedido recebido")
+    @ApiResponse(responseCode = "400", description = "Dados de entrada inválidos")
+    @ApiResponse(responseCode = "429", description = "Muitas tentativas; veja o cabecalho Retry-After")
+    public ResponseEntity<Void> resendVerification(@RequestBody @Valid ResendVerificationDTO data, HttpServletRequest request) {
+        this.authAttemptService.checkAndRecordVerificationResend(data.email(), this.clientIpResolver.resolve(request));
+        this.emailVerificationService.resend(data.email());
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/request-password-recovery")
     @Operation(summary = "Rota para solicitar recuperação de senha",
             description = "Usuario solicita recuperação de senha e um email é disparado")
@@ -136,7 +166,7 @@ public class AuthController {
     @ApiResponse(responseCode = "429", description = "Muitas tentativas; veja o cabecalho Retry-After")
     public ResponseEntity<String> requestPasswordRecovery(@RequestBody @Valid RecoveryPasswordDTO data, HttpServletRequest request) {
         // Conta o pedido exista o e-mail ou nao: a resposta nao revela se o usuario existe.
-        this.authAttemptService.checkAndRecordRecovery(data.email(), request.getRemoteAddr());
+        this.authAttemptService.checkAndRecordRecovery(data.email(), this.clientIpResolver.resolve(request));
         this.authService.forgotPassword(data.email());
         return ResponseEntity.ok("Password recovery email sent");
     }

@@ -32,6 +32,7 @@ class SystemContextCallersTest {
             // bloco J-a: auth e cadastro
             "AuthorizationService",   // auth:load-user
             "AuthService",            // auth:login, auth:refresh, auth:forgot-password, auth:reset-password
+            "EmailVerificationService", // auth:verify-email, auth:resend-verification (#158)
             "UserService",            // auth:signup, auth:email-unique
             // trilha de auth (limitador e refresh tokens)
             "AuthAttemptService",     // auth:rate-limit

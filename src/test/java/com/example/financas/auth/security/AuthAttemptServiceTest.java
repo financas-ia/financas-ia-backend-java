@@ -47,8 +47,26 @@ class AuthAttemptServiceTest {
     @BeforeEach
     void setUp() {
         props = new AuthRateLimitProperties(5, 20, Duration.ofMinutes(15), 3, 10, Duration.ofHours(1),
-                5, 10, Duration.ofHours(1), Duration.ofHours(1));
+                5, 10, Duration.ofHours(1), Duration.ofHours(1), 10, Duration.ofHours(1));
         service = new AuthAttemptService(repository, props, Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
+    }
+
+    @Test
+    void checkAndRecordSignup_atTheLimit_passes() {
+        when(repository.findByScopeAndKeyHash(AuthAttemptScope.SIGNUP_IP, AuthAttemptService.hash(IP)))
+                .thenReturn(java.util.Optional.of(attempt(AuthAttemptScope.SIGNUP_IP, 10, NOW, null)));
+
+        service.checkAndRecordSignup(IP);
+    }
+
+    @Test
+    void checkAndRecordSignup_aboveTheLimit_throws429() {
+        when(repository.findByScopeAndKeyHash(AuthAttemptScope.SIGNUP_IP, AuthAttemptService.hash(IP)))
+                .thenReturn(java.util.Optional.of(attempt(AuthAttemptScope.SIGNUP_IP, 11, NOW,
+                        NOW.plus(Duration.ofHours(1)))));
+
+        assertThatThrownBy(() -> service.checkAndRecordSignup(IP))
+                .isInstanceOf(com.example.financas.shared.exception.TooManyRequestsException.class);
     }
 
     private AuthAttempt attempt(AuthAttemptScope scope, int failures, Instant windowStart, Instant blockedUntil) {
@@ -292,12 +310,13 @@ class AuthAttemptServiceTest {
 
         int removed = service.deleteExpired();
 
-        assertThat(removed).isEqualTo(3);
+        assertThat(removed).isEqualTo(4);
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Collection<AuthAttemptScope>> scopes = ArgumentCaptor.forClass(Collection.class);
         ArgumentCaptor<Instant> cutoffs = ArgumentCaptor.forClass(Instant.class);
-        verify(repository, org.mockito.Mockito.times(3)).deleteExpired(scopes.capture(), cutoffs.capture());
+        verify(repository, org.mockito.Mockito.times(4)).deleteExpired(scopes.capture(), cutoffs.capture());
         assertThat(cutoffs.getAllValues()).containsExactly(
-                NOW.minus(Duration.ofMinutes(75)), NOW.minus(Duration.ofHours(2)), NOW.minus(Duration.ofHours(2)));
+                NOW.minus(Duration.ofMinutes(75)), NOW.minus(Duration.ofHours(2)), NOW.minus(Duration.ofHours(2)),
+                NOW.minus(Duration.ofHours(2)));
     }
 }

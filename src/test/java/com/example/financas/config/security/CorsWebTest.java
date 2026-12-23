@@ -36,7 +36,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "springdoc.swagger-ui.enabled=false"
 })
 @Import({SecurityConfig.class, CorsConfig.class, SecurityFilter.class, PreAuthTokenFilter.class,
-        RestAuthenticationEntryPoint.class, RestAccessDeniedHandler.class,
+        RestAuthenticationEntryPoint.class, RestAccessDeniedHandler.class, com.example.financas.auth.security.ClientIpResolver.class,
         AccessTokenJwt.class, PreAuthTokenJwt.class, RestExceptionHandle.class, com.example.financas.config.ClockConfig.class})
 class CorsWebTest {
 
@@ -63,6 +63,8 @@ class CorsWebTest {
     private com.example.financas.auth.service.TwoFactorCodeService twoFactorCodeService;
     @MockitoBean
     private com.example.financas.auth.service.AccountSecurityService accountSecurityService;
+    @MockitoBean
+    private com.example.financas.auth.service.EmailVerificationService emailVerificationService;
 
     @Test
     void preflight_originPermitida_returns200ComHeader() throws Exception {
