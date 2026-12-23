@@ -63,6 +63,8 @@ class CorsWebTest {
     private com.example.financas.auth.service.TwoFactorCodeService twoFactorCodeService;
     @MockitoBean
     private com.example.financas.auth.service.AccountSecurityService accountSecurityService;
+    @MockitoBean
+    private com.example.financas.auth.service.EmailVerificationService emailVerificationService;
 
     @Test
     void preflight_originPermitida_returns200ComHeader() throws Exception {
