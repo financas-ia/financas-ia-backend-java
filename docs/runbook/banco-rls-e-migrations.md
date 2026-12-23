@@ -80,6 +80,10 @@ UserContext.runAs(userId, () -> servico.processa());               // processa c
 
 `FRONTEND_URL` e `CORS_ALLOWED_ORIGINS` ficam vazias por padrão em produção: a recuperação de senha não envia e-mail e o front não consegue chamar a API até serem preenchidas. É intencional; preencha antes do deploy.
 
+## Falha de TLS no boot
+
+`SSL error: Remote host terminated the handshake` aparece de forma intermitente ao conectar pelo session pooler. O perfil `prod` repete a conexao (`spring.flyway.connect-retries` e `spring.datasource.hikari.initialization-fail-timeout`). Se todas as tentativas falharem, confira `DB_URL`, restricoes de rede e bloqueios de IP no provedor do banco.
+
 ## 8. Regra registrada: transação em contexto
 
 Não há teste de arquitetura automático para "repositório chamado em contexto sem transação" (a análise estática de fluxo seria frágil). A defesa é: `SystemContextCallersTest` limita os chamadores, os ITs de RLS (`RlsHttpIT` e afins) rodam como `financas_app` e falham com zero linhas, e a revisão de PR verifica esta regra.

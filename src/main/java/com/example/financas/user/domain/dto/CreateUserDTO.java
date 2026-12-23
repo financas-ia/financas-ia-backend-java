@@ -1,5 +1,6 @@
 package com.example.financas.user.domain.dto;
 
+import com.example.financas.shared.validation.PasswordRules;
 import java.time.LocalDate;
 import com.example.financas.shared.normalization.IdentityNormalizer;
 import jakarta.validation.constraints.*;
@@ -20,10 +21,7 @@ public record CreateUserDTO (
         String name,
 
         @NotBlank
-        @Pattern(
-                regexp = "^(?=.*[A-Za-z])(?=.*\\d)[\\x21-\\x7E]{8,72}$",
-                message = "A senha deve ter de 8 a 72 caracteres ASCII imprimiveis (simbolos permitidos, sem espacos), com pelo menos uma letra e um numero"
-        )
+        @Pattern(regexp = PasswordRules.REGEXP, message = PasswordRules.MESSAGE)
         String password,
 
         @NotNull(message = "Data de nascimento não pode ser nula")
