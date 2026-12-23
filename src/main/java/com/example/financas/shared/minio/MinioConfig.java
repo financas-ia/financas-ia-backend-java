@@ -4,6 +4,7 @@ import io.minio.MinioClient;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.util.StringUtils;
 
 @Configuration
 public class MinioConfig {
@@ -17,11 +18,18 @@ public class MinioConfig {
     @Value("${MINIO_ROOT_PASSWORD}")
     private String password;
 
+    // Vazia no MinIO local; no Cloudflare R2 use "auto".
+    @Value("${minio.region:}")
+    private String region;
+
     @Bean
     public MinioClient minioClient() {
-        return MinioClient.builder()
+        MinioClient.Builder builder = MinioClient.builder()
                 .endpoint(url)
-                .credentials(user, password)
-                .build();
+                .credentials(user, password);
+        if (StringUtils.hasText(region)) {
+            builder.region(region);
+        }
+        return builder.build();
     }
 }

@@ -3,6 +3,7 @@ package com.example.financas.shared.minio;
 import io.minio.BucketExistsArgs;
 import io.minio.MinioClient;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.health.autoconfigure.contributor.ConditionalOnEnabledHealthIndicator;
 import org.springframework.boot.health.contributor.AbstractHealthIndicator;
 import org.springframework.boot.health.contributor.Health;
 import org.springframework.stereotype.Component;
@@ -15,8 +16,10 @@ import java.util.concurrent.TimeUnit;
  * Health do MinIO: confere se o servico responde ({@code bucketExists}) com timeout curto. Nao expoe URL, usuario,
  * senha nem a mensagem do SDK (que pode trazer o endpoint): so o tipo da excecao no log e status DOWN. A chamada de
  * rede roda numa thread virtual para o timeout nao depender do cliente compartilhado, e fora de qualquer transacao.
+ * {@code management.health.minio.enabled=false} desliga o indicador em ambiente sem armazenamento de objetos.
  */
 @Component("minio")
+@ConditionalOnEnabledHealthIndicator("minio")
 public class MinioHealthIndicator extends AbstractHealthIndicator {
 
     private static final String BUCKET_NAME = "financas-archives";
