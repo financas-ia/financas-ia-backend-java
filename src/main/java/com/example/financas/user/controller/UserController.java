@@ -116,7 +116,8 @@ public class UserController {
     @PatchMapping("/{id}")
     @Operation(summary = "Atualiza um usuario por id.",
             description = "Recebe o id do usuario e um DTO de update. " +
-                        "Somente Admins e o dono da conta podem acessar.")
+                        "Somente Admins e o dono da conta podem acessar. " +
+                        "O e-mail nao muda por aqui (use /auth/change-email); enviar o e-mail atual e aceito.")
     @ApiResponse(responseCode = "200", description = "Usuario atualizado com sucesso")
     @ApiResponse(responseCode = "400", description = "Dados de entrada inválidos")
     @ApiResponse(responseCode = "404", description = "Usuario não encontrado")
