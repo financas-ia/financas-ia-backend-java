@@ -219,6 +219,44 @@ class AuthAttemptsIT extends PostgresIT {
                 .isInstanceOf(TooManyRequestsException.class);
     }
 
+    private int accepted(int calls, Runnable call) throws Exception {
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(calls)) {
+            java.util.concurrent.Callable<Boolean> task = () -> {
+                try {
+                    call.run();
+                    return true;
+                } catch (TooManyRequestsException e) {
+                    return false;
+                }
+            };
+            int ok = 0;
+            for (var result : pool.invokeAll(java.util.Collections.nCopies(calls, task))) {
+                ok += result.get() ? 1 : 0;
+            }
+            return ok;
+        }
+    }
+
+    @Test
+    void recoveryAndResend_parallelRequests_doNotPassTheEmailLimit() throws Exception {
+        assertThat(accepted(10, () -> service.checkAndRecordRecovery(EMAIL, IP))).isEqualTo(3);
+        assertThat(accepted(10, () -> service.checkAndRecordVerificationResend(EMAIL, IP))).isEqualTo(3);
+    }
+
+    @Test
+    void passwordReset_parallelReservations_stopAtTheCapAndReleaseGivesOneBack() throws Exception {
+        assertThat(accepted(25, () -> {
+            if (!service.tryReservePasswordResetAttempt(EMAIL)) {
+                throw new TooManyRequestsException("cap", 1);
+            }
+        })).isEqualTo(20);
+
+        for (int i = 0; i < 6; i++) {
+            service.releasePasswordResetAttempt(EMAIL);
+        }
+        assertThat(service.tryReservePasswordResetAttempt(EMAIL)).isTrue();
+    }
+
     @Test
     void twoFactor_errorsAccumulateAcrossLogins_invalidateEveryFifth_andBlockAtTenth() {
         for (int i = 1; i <= 4; i++) {

@@ -37,8 +37,8 @@ class UserDtoValidationTest {
     @Test
     void passwordChangeAndReset_withoutUppercase_areInvalid() {
         assertEquals(1, validator.validate(new ChangePasswordDTO("antiga", "senha1234", null)).size());
-        assertEquals(1, validator.validate(new ResetPasswordDTO("senha1234")).size());
-        assertTrue(validator.validate(new ResetPasswordDTO("Senha1234")).isEmpty());
+        assertEquals(1, validator.validate(new ResetPasswordDTO("a@x.com", "123456", "senha1234")).size());
+        assertTrue(validator.validate(new ResetPasswordDTO("a@x.com", "123456", "Senha1234")).isEmpty());
     }
 
     @Test

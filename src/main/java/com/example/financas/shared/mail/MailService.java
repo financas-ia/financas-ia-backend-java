@@ -42,32 +42,19 @@ public class MailService {
         mailSender.send(message);
     }
 
-    /**
-     * Envia o link de redefinição. Sem FRONTEND_URL configurada não há link válido: não envia e loga ERROR
-     * (o token nunca é logado).
-     *
-     * @return true se o e-mail foi enviado
-     */
-    public boolean sendResetPasswordEmail(String toEmail, String token) {
-        if (frontendUrl == null || frontendUrl.isBlank()) {
-            log.error("FRONTEND_URL nao configurada: e-mail de recuperacao de senha nao enviado");
-            return false;
-        }
-        String base = frontendUrl.trim().replaceAll("/+$", "");
-
+    /** Envia o codigo de redefinicao de senha (o codigo nunca e logado). */
+    public void sendResetPasswordEmail(String toEmail, String code) {
         SimpleMailMessage message = new SimpleMailMessage();
         applyFrom(message);
         message.setTo(toEmail);
         message.setSubject("Redefinição de Senha - Finanças");
-        message.setText("Você solicitou a redefinição de senha. Acesse o link abaixo para redefinir sua senha:\n\n" +
-                base + "/reset-password?token=" + token + "\n\n" +
-                "Este link é válido por 10 minutos.");
+        message.setText("Você solicitou a redefinição de senha. Seu código é: " + code + "\n\n" +
+                "Ele é válido por 10 minutos. Se você não fez esse pedido, ignore esta mensagem.");
         mailSender.send(message);
-        return true;
     }
 
     /**
-     * Link de confirmacao do e-mail do cadastro (#158). Mesma regra do link de senha: sem FRONTEND_URL nao envia.
+     * Link de confirmacao do e-mail do cadastro (#158). Sem FRONTEND_URL nao ha link valido: nao envia.
      *
      * @return true se o e-mail foi enviado
      */

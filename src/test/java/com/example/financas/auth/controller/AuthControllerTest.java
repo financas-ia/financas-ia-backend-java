@@ -10,6 +10,8 @@ import org.springframework.security.authentication.BadCredentialsException;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Mockito;
@@ -141,35 +143,75 @@ public class AuthControllerTest {
     }
 
     @Test
-    void resetPassword_ShouldReturnOk_WhenTokenIsValid() throws Exception {
-        ResetPasswordDTO resetPasswordDTO = new ResetPasswordDTO("newPassword123");
-        String token = "validToken";
+    void resetPassword_ShouldReturnOk_WhenCodeIsValid() throws Exception {
+        Mockito.when(authAttemptService.tryReservePasswordResetAttempt("test@example.com")).thenReturn(true);
 
         mockMvc.perform(post("/auth/reset-password")
-                        .param("token", token)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(resetPasswordDTO)))
+                        .content("{\"email\":\" Test@Example.com \",\"code\":\"012345\",\"newPassword\":\"newPassword123\"}"))
                 .andExpect(status().isOk());
 
-        Mockito.verify(authService, Mockito.times(1)).resetPassword(token, resetPasswordDTO.newPassword());
+        Mockito.verify(authService).resetPassword("test@example.com", "012345", "newPassword123");
+        Mockito.verify(authAttemptService).checkAndRecordPasswordResetIp("127.0.0.1");
+        Mockito.verify(authAttemptService).releasePasswordResetAttempt("test@example.com");
+    }
+
+    private static final String RESET_BODY =
+            "{\"email\":\"test@example.com\",\"code\":\"012345\",\"newPassword\":\"newPassword123\"}";
+
+    @Test
+    void resetPassword_ShouldReturnSame400WithoutTestingCode_WhenEmailCapIsReached() throws Exception {
+        mockMvc.perform(post("/auth/reset-password").contentType(MediaType.APPLICATION_JSON).content(RESET_BODY))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Invalid or expired password recovery code"));
+
+        Mockito.verifyNoInteractions(authService);
     }
 
     @Test
-    void resetPassword_ShouldReturnBadRequest_WhenTokenIsInvalid() throws Exception {
-        ResetPasswordDTO resetPasswordDTO = new ResetPasswordDTO("newPassword123");
-        String token = "invalidToken";
+    void resetPassword_ShouldReturn429WithRetryAfter_WhenIpIsOverTheLimit() throws Exception {
+        Mockito.doThrow(new com.example.financas.shared.exception.TooManyRequestsException("Too many attempts. Try again later", 120))
+                .when(authAttemptService).checkAndRecordPasswordResetIp("127.0.0.1");
 
-        Mockito.doThrow(new com.example.financas.shared.exception.NotFoundException("Invalid or expired password recovery token"))
-                .when(authService).resetPassword(token, resetPasswordDTO.newPassword());
+        mockMvc.perform(post("/auth/reset-password").contentType(MediaType.APPLICATION_JSON).content(RESET_BODY))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Retry-After", "120"));
+
+        Mockito.verifyNoInteractions(authService);
+        verify(authAttemptService, never()).tryReservePasswordResetAttempt(any());
+    }
+
+    @Test
+    void resetPassword_ShouldReturnBadRequest_WhenCodeIsRejected() throws Exception {
+        ResetPasswordDTO dto = new ResetPasswordDTO("test@example.com", "000000", "newPassword123");
+        Mockito.when(authAttemptService.tryReservePasswordResetAttempt(dto.email())).thenReturn(true);
+        Mockito.doThrow(new com.example.financas.shared.exception.dto.BadRequestException("Invalid or expired password recovery code"))
+                .when(authService).resetPassword(dto.email(), dto.code(), dto.newPassword());
 
         mockMvc.perform(post("/auth/reset-password")
-                        .param("token", token)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(resetPasswordDTO)))
-                .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.message").value("Invalid or expired password recovery token")); // 🎯 Ajuste a chave do JSON ("detail" ou "message")
+                        .content(objectMapper.writeValueAsString(dto)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Invalid or expired password recovery code"));
 
-        Mockito.verify(authService, Mockito.times(1)).resetPassword(token, resetPasswordDTO.newPassword());
+        verify(authAttemptService, never()).releasePasswordResetAttempt(any());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "test@example.com,12345,newPassword123",
+            "test@example.com,1234567,newPassword123",
+            "test@example.com,12a456,newPassword123",
+            "invalido,123456,newPassword123",
+            "test@example.com,123456,fraca"
+    })
+    void resetPassword_ShouldReturnBadRequest_WhenBodyIsInvalid(String email, String code, String password) throws Exception {
+        mockMvc.perform(post("/auth/reset-password")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new ResetPasswordDTO(email, code, password))))
+                .andExpect(status().isBadRequest());
+
+        Mockito.verifyNoInteractions(authService);
     }
 
     @Test
