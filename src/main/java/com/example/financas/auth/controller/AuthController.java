@@ -160,7 +160,8 @@ public class AuthController {
 
     @PostMapping("/request-password-recovery")
     @Operation(summary = "Rota para solicitar recuperação de senha",
-            description = "Usuario solicita recuperação de senha e um email é disparado")
+            description = "Envia por e-mail um código numérico de 6 dígitos, válido por 10 minutos. " +
+                    "Um novo pedido invalida o código anterior. A resposta é a mesma exista a conta ou não.")
     @ApiResponse(responseCode = "200", description = "Rota realizada com sucesso")
     @ApiResponse(responseCode = "400", description = "Dados de entrada inválidos")
     @ApiResponse(responseCode = "429", description = "Muitas tentativas; veja o cabecalho Retry-After")
@@ -173,11 +174,21 @@ public class AuthController {
 
     @PostMapping("/reset-password")
     @Operation(summary = "Usuario realiza a troca da senha",
-            description = "Usuario envia a nova senha")
+            description = "Recebe o e-mail, o código de 6 dígitos enviado por e-mail e a nova senha. " +
+                    "O código é de uso único, vale por 10 minutos e aceita no máximo 5 tentativas. " +
+                    "Depois de 20 erros em 24 horas no mesmo e-mail, a resposta é o mesmo 400 sem testar o código.")
     @ApiResponse(responseCode = "200", description = "Senha atualizada com sucesso")
-    @ApiResponse(responseCode = "400", description = "Dados de entrada inválidos")
-    public ResponseEntity<?> resetPassword(@RequestBody @Valid ResetPasswordDTO data, @RequestParam String token) {
-        this.authService.resetPassword(token, data.newPassword());
+    @ApiResponse(responseCode = "400", description = "Dados de entrada inválidos ou " +
+            "\"Invalid or expired password recovery code\" (código errado, vencido, esgotado ou conta sem código)")
+    @ApiResponse(responseCode = "429", description = "Mais de 30 chamadas por hora do mesmo IP; veja o cabecalho Retry-After")
+    public ResponseEntity<?> resetPassword(@RequestBody @Valid ResetPasswordDTO data, HttpServletRequest request) {
+        // Os limites rodam antes de qualquer BCrypt e fora das transacoes da redefinicao.
+        this.authAttemptService.checkAndRecordPasswordResetIp(this.clientIpResolver.resolve(request));
+        if (!this.authAttemptService.tryReservePasswordResetAttempt(data.email())) {
+            throw AuthService.invalidRecoveryCode();
+        }
+        this.authService.resetPassword(data.email(), data.code(), data.newPassword());
+        this.authAttemptService.releasePasswordResetAttempt(data.email());
         return ResponseEntity.ok().build();
     }
 
