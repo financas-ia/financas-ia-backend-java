@@ -58,8 +58,9 @@ class ChatServiceTest {
         chatMemory = mock(ChatMemory.class);
         AiProperties props = new AiProperties(Duration.ofSeconds(2),
                 new AiProperties.Chat(1000, 800, new AiProperties.RateLimit(30, Duration.ofHours(1))), null, null);
-        service = new ChatService(chatClient, props, rateLimiter, new AiCallExecutor(props, new io.micrometer.core.instrument.simple.SimpleMeterRegistry()), contextBuilder,
-                new ChatPromptFactory(), chatMemory);
+        AgentChatRunner runner = new AgentChatRunner(chatClient, rateLimiter,
+                new AiCallExecutor(props, new io.micrometer.core.instrument.simple.SimpleMeterRegistry()), chatMemory);
+        service = new ChatService(runner, props, contextBuilder, new ChatPromptFactory());
         user = new User();
         user.setId(UUID.randomUUID());
         user.setEmail("maria@example.com");
@@ -105,7 +106,7 @@ class ChatServiceTest {
         User other = new User();
         other.setId(UUID.randomUUID());
 
-        assertNotEquals(ChatService.conversationId(user), ChatService.conversationId(other));
+        assertNotEquals(AiAgent.ACCOUNTS.conversationId(user.getId()), AiAgent.ACCOUNTS.conversationId(other.getId()));
     }
 
     @Test
@@ -191,6 +192,6 @@ class ChatServiceTest {
         service.clearHistory(user);
         service.clearHistory(user);
 
-        verify(chatMemory, times(2)).clear(ChatService.conversationId(user));
+        verify(chatMemory, times(2)).clear("user:" + user.getId());
     }
 }

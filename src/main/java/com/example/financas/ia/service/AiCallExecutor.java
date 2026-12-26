@@ -55,7 +55,7 @@ public class AiCallExecutor {
     }
 
     /**
-     * @param operation tag da metrica {@code ai.call}: {@code chat}, {@code insight} ou {@code categorization}.
+     * @param operation tag da metrica {@code ai.call}: {@code chat}, {@code investment-chat}, {@code insight} ou {@code categorization}.
      */
     public <T> T call(String operation, Supplier<T> action) {
         long start = System.nanoTime();

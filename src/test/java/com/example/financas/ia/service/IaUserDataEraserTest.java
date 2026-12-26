@@ -20,13 +20,14 @@ class IaUserDataEraserTest {
     private final IaUserDataEraser eraser = new IaUserDataEraser(iaRepository, chatMemory);
 
     @Test
-    void erase_withUser_deletesTableAndClearsChatMemoryOfThatUserOnly() {
+    void erase_withUser_deletesTableAndClearsMemoryOfAllAgentsOfThatUserOnly() {
         UUID userId = UUID.randomUUID();
 
         eraser.erase(userId);
 
         verify(iaRepository).deleteByUserId(userId);
         verify(chatMemory).clear("user:" + userId);
+        verify(chatMemory).clear("invest:" + userId);
         verifyNoMoreInteractions(iaRepository, chatMemory);
     }
 
@@ -39,6 +40,7 @@ class IaUserDataEraserTest {
 
         verify(iaRepository, times(2)).deleteByUserId(userId);
         verify(chatMemory, times(2)).clear("user:" + userId);
+        verify(chatMemory, times(2)).clear("invest:" + userId);
     }
 
     @Test
