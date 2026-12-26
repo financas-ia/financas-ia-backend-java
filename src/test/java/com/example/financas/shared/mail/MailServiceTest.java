@@ -44,32 +44,25 @@ class MailServiceTest {
     }
 
     @Test
-    void sendResetPasswordEmail_sendsMessageWithRecipientSubjectAndTokenInLink() {
-        mailService.sendResetPasswordEmail("u@x.com", "tok-123");
+    void sendResetPasswordEmail_sendsCodeAndValidityWithoutLink() {
+        mailService.sendResetPasswordEmail("u@x.com", "012345");
 
         SimpleMailMessage message = sent();
         assertArrayEquals(new String[]{"u@x.com"}, message.getTo());
         assertTrue(message.getSubject().contains("Redefini"));
         assertEquals("noreply@x.com", message.getFrom());
-        assertTrue(message.getText().contains("http://localhost:5173/reset-password?token=tok-123"));
+        assertTrue(message.getText().contains("012345"));
+        assertTrue(message.getText().contains("10 minutos"));
+        org.junit.jupiter.api.Assertions.assertFalse(message.getText().contains("http"));
     }
 
     @Test
-    void sendResetPasswordEmail_trailingSlashInFrontendUrl_buildsLinkWithoutDoubleSlash() {
-        mailService = new MailService(mailSender, "noreply@x.com", "https://app.x.com/");
-
-        assertTrue(mailService.sendResetPasswordEmail("u@x.com", "tok"));
-
-        assertTrue(sent().getText().contains("https://app.x.com/reset-password?token=tok"));
-    }
-
-    @Test
-    void sendResetPasswordEmail_blankFrontendUrl_doesNotSendEmail() {
+    void sendResetPasswordEmail_blankFrontendUrl_stillSendsCode() {
         mailService = new MailService(mailSender, "noreply@x.com", " ");
 
-        assertFalse(mailService.sendResetPasswordEmail("u@x.com", "tok"));
+        mailService.sendResetPasswordEmail("u@x.com", "012345");
 
-        org.mockito.Mockito.verifyNoInteractions(mailSender);
+        assertTrue(sent().getText().contains("012345"));
     }
 
     @Test

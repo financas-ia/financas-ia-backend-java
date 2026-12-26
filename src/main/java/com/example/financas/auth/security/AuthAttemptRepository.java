@@ -36,6 +36,13 @@ public interface AuthAttemptRepository extends JpaRepository<AuthAttempt, UUID> 
     void registerFailure(@Param("id") UUID id, @Param("scope") String scope, @Param("keyHash") String keyHash,
                          @Param("now") Instant now, @Param("cutoff") Instant cutoff);
 
+    /** Devolve uma tentativa reservada que nao foi um erro. */
+    @Transactional
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update AuthAttempt a set a.failures = a.failures - 1, a.updatedAt = :now "
+            + "where a.scope = :scope and a.keyHash = :keyHash and a.failures > 0")
+    int releaseOne(@Param("scope") AuthAttemptScope scope, @Param("keyHash") String keyHash, @Param("now") Instant now);
+
     @Transactional
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("delete from AuthAttempt a where a.scope = :scope and a.keyHash = :keyHash")

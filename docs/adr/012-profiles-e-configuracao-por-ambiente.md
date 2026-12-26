@@ -17,5 +17,5 @@ Até a Fase 0 existia um único `application.properties`, com Swagger sempre pú
 
 ## Consequências
 - Esquecer o profile é seguro: nada de documentação exposta ou CORS aberto.
-- Em produção, `FRONTEND_URL` e `CORS_ALLOWED_ORIGINS` vazias significam sem link de recuperação de senha e sem origens permitidas até serem preenchidas.
+- Em produção, `FRONTEND_URL` e `CORS_ALLOWED_ORIGINS` vazias significam sem link de verificação de e-mail e sem origens permitidas até serem preenchidas.
 - Dívida: padronizar os nomes das variáveis JWT e validar tamanho mínimo dos segredos com `@ConfigurationProperties`.

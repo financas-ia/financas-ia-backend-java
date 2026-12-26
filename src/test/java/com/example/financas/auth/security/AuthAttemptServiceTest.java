@@ -47,7 +47,8 @@ class AuthAttemptServiceTest {
     @BeforeEach
     void setUp() {
         props = new AuthRateLimitProperties(5, 20, Duration.ofMinutes(15), 3, 10, Duration.ofHours(1),
-                5, 10, Duration.ofHours(1), Duration.ofHours(1), 10, Duration.ofHours(1));
+                5, 10, Duration.ofHours(1), Duration.ofHours(1), 10, Duration.ofHours(1),
+                20, Duration.ofHours(24), 30, Duration.ofHours(1));
         service = new AuthAttemptService(repository, props, Clock.fixed(NOW, ZoneOffset.UTC), transactionManager);
     }
 
@@ -310,13 +311,74 @@ class AuthAttemptServiceTest {
 
         int removed = service.deleteExpired();
 
-        assertThat(removed).isEqualTo(4);
+        assertThat(removed).isEqualTo(6);
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Collection<AuthAttemptScope>> scopes = ArgumentCaptor.forClass(Collection.class);
         ArgumentCaptor<Instant> cutoffs = ArgumentCaptor.forClass(Instant.class);
-        verify(repository, org.mockito.Mockito.times(4)).deleteExpired(scopes.capture(), cutoffs.capture());
+        verify(repository, org.mockito.Mockito.times(6)).deleteExpired(scopes.capture(), cutoffs.capture());
         assertThat(cutoffs.getAllValues()).containsExactly(
                 NOW.minus(Duration.ofMinutes(75)), NOW.minus(Duration.ofHours(2)), NOW.minus(Duration.ofHours(2)),
-                NOW.minus(Duration.ofHours(2)));
+                NOW.minus(Duration.ofHours(2)), NOW.minus(Duration.ofHours(25)), NOW.minus(Duration.ofHours(2)));
+    }
+
+    private void counter(AuthAttemptScope scope, Integer failures) {
+        // 1a leitura (checagem de bloqueio) sem registro; a 2a e o contador ja incrementado.
+        when(repository.findByScopeAndKeyHash(eq(scope), anyString()))
+                .thenReturn(Optional.empty(), Optional.of(attempt(scope, failures, NOW, NOW.plusSeconds(3600))));
+    }
+
+    @Test
+    void checkAndRecordRecovery_counterAboveEmailLimit_throws429EvenIfNotBlockedBefore() {
+        counter(AuthAttemptScope.RECOVERY_EMAIL, 4);
+
+        assertThatThrownBy(() -> service.checkAndRecordRecovery(EMAIL, IP))
+                .isInstanceOfSatisfying(TooManyRequestsException.class,
+                        e -> assertThat(e.getRetryAfterSeconds()).isEqualTo(3600));
+    }
+
+    @Test
+    void checkAndRecordRecovery_counterAboveIpLimit_throws429() {
+        counter(AuthAttemptScope.RECOVERY_IP, 11);
+
+        assertThatThrownBy(() -> service.checkAndRecordRecovery(EMAIL, IP)).isInstanceOf(TooManyRequestsException.class);
+    }
+
+    @Test
+    void checkAndRecordVerificationResend_counterAboveLimit_throws429() {
+        counter(AuthAttemptScope.VERIFICATION_EMAIL, 4);
+
+        assertThatThrownBy(() -> service.checkAndRecordVerificationResend(EMAIL, IP))
+                .isInstanceOf(TooManyRequestsException.class);
+    }
+
+    @Test
+    void checkAndRecordPasswordResetIp_above30_throws429() {
+        when(repository.findByScopeAndKeyHash(AuthAttemptScope.PASSWORD_RESET_IP, AuthAttemptService.hash(IP)))
+                .thenReturn(Optional.of(attempt(AuthAttemptScope.PASSWORD_RESET_IP, 30, NOW, null)),
+                        Optional.of(attempt(AuthAttemptScope.PASSWORD_RESET_IP, 31, NOW, NOW.plusSeconds(3600))));
+
+        assertThatCode(() -> service.checkAndRecordPasswordResetIp(IP)).doesNotThrowAnyException();
+        assertThatThrownBy(() -> service.checkAndRecordPasswordResetIp(IP)).isInstanceOf(TooManyRequestsException.class);
+    }
+
+    @Test
+    void tryReservePasswordResetAttempt_allowsUpToTwentyPerNormalizedEmail() {
+        String key = AuthAttemptService.hash("maria@exemplo.com");
+        when(repository.findByScopeAndKeyHash(AuthAttemptScope.PASSWORD_RESET_EMAIL, key))
+                .thenReturn(Optional.of(attempt(AuthAttemptScope.PASSWORD_RESET_EMAIL, 20, NOW, null)),
+                        Optional.of(attempt(AuthAttemptScope.PASSWORD_RESET_EMAIL, 21, NOW, NOW.plusSeconds(60))));
+
+        assertThat(service.tryReservePasswordResetAttempt(EMAIL)).isTrue();
+        assertThat(service.tryReservePasswordResetAttempt(EMAIL)).isFalse();
+        verify(repository, org.mockito.Mockito.times(2)).registerFailure(any(UUID.class), eq("PASSWORD_RESET_EMAIL"),
+                eq(key), eq(NOW), eq(NOW.minus(Duration.ofHours(24))));
+    }
+
+    @Test
+    void releasePasswordResetAttempt_decrementsTheEmailCounter() {
+        service.releasePasswordResetAttempt(EMAIL);
+
+        verify(repository).releaseOne(AuthAttemptScope.PASSWORD_RESET_EMAIL,
+                AuthAttemptService.hash("maria@exemplo.com"), NOW);
     }
 }

@@ -71,48 +71,53 @@ public class AuthAttemptService {
 
     // ---- recuperacao de senha ----
 
-    /** Conta o pedido (o e-mail existindo ou nao) e lanca 429 quando um dos limites ja estava esgotado. */
+    /**
+     * Conta o pedido (o e-mail existindo ou nao) e lanca 429 acima dos limites por e-mail e por IP.
+     */
     public void checkAndRecordRecovery(String email, String ip) {
-        assertNotBlocked(
+        checkAndRecordEmailAndIp(
                 new Key(AuthAttemptScope.RECOVERY_EMAIL, hash(normalize(email))),
                 new Key(AuthAttemptScope.RECOVERY_IP, hash(ip)));
-        inTx(() -> {
-            registerFailure(AuthAttemptScope.RECOVERY_EMAIL, hash(normalize(email)),
-                    props.recoveryWindow(), props.recoveryMaxPerEmail());
-            registerFailure(AuthAttemptScope.RECOVERY_IP, hash(ip), props.recoveryWindow(), props.recoveryMaxPerIp());
-            return null;
-        });
+    }
+
+    // ---- redefinicao de senha ----
+
+    /** Conta toda chamada de redefinicao do IP e lanca 429 acima do limite. Chamar antes de qualquer BCrypt. */
+    public void checkAndRecordPasswordResetIp(String ip) {
+        checkAndRecordIp(AuthAttemptScope.PASSWORD_RESET_IP, ip, props.passwordResetIpWindow(), props.passwordResetMaxPerIp());
+    }
+
+    /**
+     * Teto acumulado de erros por e-mail (exista a conta ou nao). A tentativa e reservada ANTES de testar o codigo,
+     * para que pedidos em paralelo nao passem do teto; no sucesso, devolver com {@link #releasePasswordResetAttempt}.
+     *
+     * @return false se o teto ja foi atingido (o codigo nao deve ser testado)
+     */
+    public boolean tryReservePasswordResetAttempt(String email) {
+        AuthAttempt attempt = inTx(() -> registerFailure(AuthAttemptScope.PASSWORD_RESET_EMAIL, hash(normalize(email)),
+                props.passwordResetEmailWindow(), props.passwordResetMaxFailuresPerEmail()));
+        return attempt == null || attempt.getFailures() <= props.passwordResetMaxFailuresPerEmail();
+    }
+
+    public void releasePasswordResetAttempt(String email) {
+        inTx(() -> repository.releaseOne(AuthAttemptScope.PASSWORD_RESET_EMAIL, hash(normalize(email)),
+                Instant.now(clock)));
     }
 
     // ---- reenvio da verificacao de e-mail ----
 
     /** Mesmos limites da recuperacao de senha, em contadores proprios. */
     public void checkAndRecordVerificationResend(String email, String ip) {
-        assertNotBlocked(
+        checkAndRecordEmailAndIp(
                 new Key(AuthAttemptScope.VERIFICATION_EMAIL, hash(normalize(email))),
                 new Key(AuthAttemptScope.VERIFICATION_IP, hash(ip)));
-        inTx(() -> {
-            registerFailure(AuthAttemptScope.VERIFICATION_EMAIL, hash(normalize(email)),
-                    props.recoveryWindow(), props.recoveryMaxPerEmail());
-            registerFailure(AuthAttemptScope.VERIFICATION_IP, hash(ip), props.recoveryWindow(), props.recoveryMaxPerIp());
-            return null;
-        });
     }
 
     // ---- cadastro ----
 
-    /**
-     * Conta toda tentativa de cadastro do IP, com sucesso ou nao, e lanca 429 acima do limite. Decide pelo
-     * contador incrementado (e nao por uma leitura anterior) para que pedidos em paralelo nao passem juntos.
-     */
+    /** Conta toda tentativa de cadastro do IP, com sucesso ou nao, e lanca 429 acima do limite. */
     public void checkAndRecordSignup(String ip) {
-        AuthAttempt attempt = inTx(() -> registerFailure(AuthAttemptScope.SIGNUP_IP, hash(ip),
-                props.signupWindow(), props.signupMaxPerIp()));
-        if (attempt != null && attempt.getFailures() > props.signupMaxPerIp()) {
-            Instant until = attempt.getWindowStartedAt().plus(props.signupWindow());
-            long seconds = Math.max(1, Duration.between(Instant.now(clock), until).toSeconds());
-            throw new TooManyRequestsException(BLOCKED_MESSAGE, seconds);
-        }
+        checkAndRecordIp(AuthAttemptScope.SIGNUP_IP, ip, props.signupWindow(), props.signupMaxPerIp());
     }
 
     // ---- 2FA ----
@@ -190,7 +195,11 @@ public class AuthAttemptService {
                 + repository.deleteExpired(List.of(AuthAttemptScope.SIGNUP_IP),
                         now.minus(props.signupWindow()).minus(grace))
                 + repository.deleteExpired(List.of(AuthAttemptScope.TWO_FACTOR, AuthAttemptScope.ACCOUNT_CODE_REQUEST),
-                        now.minus(props.twoFactorWindow()).minus(grace));
+                        now.minus(props.twoFactorWindow()).minus(grace))
+                + repository.deleteExpired(List.of(AuthAttemptScope.PASSWORD_RESET_EMAIL),
+                        now.minus(props.passwordResetEmailWindow()).minus(grace))
+                + repository.deleteExpired(List.of(AuthAttemptScope.PASSWORD_RESET_IP),
+                        now.minus(props.passwordResetIpWindow()).minus(grace));
     }
 
     // ---- internos ----
@@ -213,6 +222,42 @@ public class AuthAttemptService {
         }));
         if (blockedUntil != null) {
             long seconds = Math.max(1, Duration.between(now, blockedUntil).toSeconds());
+            throw new TooManyRequestsException(BLOCKED_MESSAGE, seconds);
+        }
+    }
+
+    /**
+     * Para rotas que contam todo pedido: decide pelo contador ja incrementado (e nao por uma leitura anterior),
+     * para que pedidos em paralelo nao passem juntos. Quem ja esta bloqueado e recusado sem contar de novo.
+     */
+    private void checkAndRecordEmailAndIp(Key emailKey, Key ipKey) {
+        assertNotBlocked(emailKey, ipKey);
+        Duration window = props.recoveryWindow();
+        Instant until = inTx(() -> {
+            Instant byEmail = exceededUntil(registerFailure(emailKey.scope(), emailKey.keyHash(), window,
+                    props.recoveryMaxPerEmail()), window, props.recoveryMaxPerEmail());
+            Instant byIp = exceededUntil(registerFailure(ipKey.scope(), ipKey.keyHash(), window,
+                    props.recoveryMaxPerIp()), window, props.recoveryMaxPerIp());
+            if (byEmail == null || (byIp != null && byIp.isAfter(byEmail))) {
+                return byIp;
+            }
+            return byEmail;
+        });
+        rejectUntil(until);
+    }
+
+    private void checkAndRecordIp(AuthAttemptScope scope, String ip, Duration window, int max) {
+        rejectUntil(exceededUntil(inTx(() -> registerFailure(scope, hash(ip), window, max)), window, max));
+    }
+
+    /** Fim da janela se o contador passou do limite; senao nulo. */
+    private static Instant exceededUntil(AuthAttempt attempt, Duration window, int max) {
+        return attempt != null && attempt.getFailures() > max ? attempt.getWindowStartedAt().plus(window) : null;
+    }
+
+    private void rejectUntil(Instant until) {
+        if (until != null) {
+            long seconds = Math.max(1, Duration.between(Instant.now(clock), until).toSeconds());
             throw new TooManyRequestsException(BLOCKED_MESSAGE, seconds);
         }
     }

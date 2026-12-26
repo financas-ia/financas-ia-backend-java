@@ -9,7 +9,6 @@ import com.example.financas.config.jwt.AccessTokenJwt;
 import com.example.financas.config.jwt.PreAuthTokenJwt;
 import com.example.financas.shared.exception.ForbiddenException;
 import com.example.financas.shared.normalization.IdentityNormalizer;
-import com.example.financas.shared.exception.NotFoundException;
 import com.example.financas.shared.exception.dto.BadRequestException;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.repository.UserRepository;
@@ -202,7 +201,9 @@ public class AuthService {
 
     public void forgotPassword(String rawEmail) {
         String email = IdentityNormalizer.normalizeEmail(rawEmail);
-        PendingRecovery pending = inSystemTransaction("auth:forgot-password", () -> {
+        // Gerado antes da transacao e exista a conta ou nao: o BCrypt nao segura conexao e o custo e o mesmo.
+        PasswordRecoveryService.RecoveryCode code = this.passwordRecoveryService.newRecoveryCode();
+        User pending = inSystemTransaction("auth:forgot-password", () -> {
             Optional<User> user = this.userRepository.findByEmail(email);
             // Conta bloqueada recebe a mesma resposta de e-mail inexistente.
             if (user.isEmpty() || user.get().isBlocked()) {
@@ -212,40 +213,52 @@ public class AuthService {
             User forgotUser = user.get();
 
             this.passwordRecoveryService.invalidAllTokens(forgotUser);
-            String token = this.passwordRecoveryService.generateRecoveryToken(forgotUser);
-            return new PendingRecovery(forgotUser, token);
+            this.passwordRecoveryService.saveRecoveryCode(forgotUser, code.hash());
+            return forgotUser;
         });
 
         // E-mail enviado depois do commit, fora da transacao.
         if (pending != null) {
-            this.passwordRecoveryService.sendRecoveryEmail(pending.user(), pending.token());
+            this.passwordRecoveryService.sendRecoveryEmail(pending, code.code());
         }
     }
 
-    private record PendingRecovery(User user, String token) {
-    }
+    public void resetPassword(String rawEmail, String code, String newPassword) {
+        String email = IdentityNormalizer.normalizeEmail(rawEmail);
+        // A tentativa precisa commitar mesmo com o codigo errado, entao o 400 sai depois da transacao.
+        PasswordRecovery attempt = inSystemTransaction("auth:reset-password", () -> this.userRepository.findByEmail(email)
+                .filter(user -> !user.isBlocked())
+                .flatMap(this.passwordRecoveryService::registerAttempt)
+                .orElse(null));
+        if (!this.passwordRecoveryService.matches(code, attempt)) {
+            throw invalidRecoveryCode();
+        }
 
-    public void resetPassword(String token, String newPassword) {
+        // BCrypt da senha nova fora da transacao.
+        String hashPassword = this.bCryptPasswordEncoder.encode(newPassword);
         inSystemTransaction("auth:reset-password", () -> {
-            PasswordRecovery passwordRecovery = this.passwordRecoveryService.validateAndGetToken(token);
-
-            User user = passwordRecovery.getUser();
-            if (user.isBlocked()) {
-                throw new NotFoundException("Invalid or expired password recovery token");
+            if (!this.passwordRecoveryService.completeRecovery(attempt.getId())) {
+                throw invalidRecoveryCode();
             }
-            String hashPassword = this.bCryptPasswordEncoder.encode(newPassword);
+            User user = this.userRepository.findById(attempt.getUser().getId())
+                    .filter(found -> !found.isBlocked())
+                    .orElseThrow(AuthService::invalidRecoveryCode);
             user.setPassword(hashPassword);
-            // Quem recebeu o link de redefinicao provou que o e-mail e seu.
+            // Quem recebeu o codigo de redefinicao provou que o e-mail e seu.
             if (user.getEmailVerifiedAt() == null) {
                 user.setEmailVerifiedAt(Instant.now(clock));
             }
             userRepository.save(user);
-            // Mesma transacao: senha nova, todos os refresh tokens revogados e demais tokens de recuperacao invalidos.
+            // Mesma transacao: senha nova, todos os refresh tokens revogados e demais codigos de recuperacao invalidos.
             this.refreshTokenService.revokeAll(user);
             this.passwordRecoveryService.invalidAllTokens(user);
-            this.passwordRecoveryService.completeRecovery(passwordRecovery);
             return null;
         });
+    }
+
+    /** Mesma resposta para qualquer motivo de recusa: nao revela se a conta existe. */
+    public static BadRequestException invalidRecoveryCode() {
+        return new BadRequestException("Invalid or expired password recovery code");
     }
 
     public void validateUser(UUID featId, User authenticatedUser) {

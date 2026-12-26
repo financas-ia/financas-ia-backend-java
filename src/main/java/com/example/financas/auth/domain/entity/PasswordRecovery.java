@@ -32,8 +32,12 @@ public class PasswordRecovery {
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
+    /** Hash BCrypt do codigo de 6 digitos. */
     @Column(nullable = false)
     private String token;
+
+    @Column(nullable = false)
+    private int attempts;
 
     @Column(nullable = false)
     private boolean valid = true;

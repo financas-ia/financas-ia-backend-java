@@ -14,7 +14,7 @@ A autenticação do sistema seguirá o modelo JWT stateless com três tipos de t
 2. **Access token:** emitido após confirmação do 2FA (ou diretamente, para usuários sem 2FA habilitado), usado para autorizar as demais chamadas à API.
 3. **Refresh token:** persistido em banco (tabela de `RefreshToken` vinculada ao usuário), permitindo renovação do access token sem reautenticação completa.
 
-A recuperação de senha segue um fluxo próprio, com token de recuperação persistido (`PasswordRecovery` entity) e envio por e-mail via `MailService`/`spring-boot-starter-mail`.
+A recuperação de senha segue um fluxo próprio, com código numérico de 6 dígitos (válido por 10 minutos, uso único, no máximo 5 tentativas; só o hash BCrypt é persistido na entity `PasswordRecovery`; a redefinição tem ainda teto de 20 erros em 24 h por e-mail e 30 chamadas por hora por IP) e envio por e-mail via `MailService`/`spring-boot-starter-mail`.
 
 Com o Row Level Security no PostgreSQL (ADR-010), a carga do usuário por e-mail (filtros JWT, login, refresh, recuperação de senha) e o cadastro executam em contexto de sistema do banco, pois ainda não há usuário autenticado nesses pontos. O `PreAuthTokenFilter` define o usuário (mas não o papel ADMIN) para o contexto de `/auth/verify-2fa`.
 

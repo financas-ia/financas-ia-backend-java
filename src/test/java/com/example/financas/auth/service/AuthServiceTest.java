@@ -6,7 +6,6 @@ import com.example.financas.auth.domain.dto.TwoFactorDTO;
 import com.example.financas.auth.domain.entity.PasswordRecovery;
 import com.example.financas.config.jwt.AccessTokenJwt;
 import com.example.financas.config.jwt.PreAuthTokenJwt;
-import com.example.financas.shared.exception.NotFoundException;
 import com.example.financas.shared.exception.dto.BadRequestException;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.domain.enums.RoleUser;
@@ -365,15 +364,16 @@ class AuthServiceTest {
         String email = "test@example.com";
         User user = mock(User.class);
         when(userRepository.findByEmail(email)).thenReturn(Optional.of(user));
-        when(passwordRecoveryService.generateRecoveryToken(user)).thenReturn("recoveryToken");
+        when(passwordRecoveryService.newRecoveryCode())
+                .thenReturn(new PasswordRecoveryService.RecoveryCode("123456", "hash"));
 
         // When
         authService.forgotPassword(email);
 
         // Then
         verify(passwordRecoveryService).invalidAllTokens(user);
-        verify(passwordRecoveryService).generateRecoveryToken(user);
-        verify(passwordRecoveryService).sendRecoveryEmail(user, "recoveryToken");
+        verify(passwordRecoveryService).saveRecoveryCode(user, "hash");
+        verify(passwordRecoveryService).sendRecoveryEmail(user, "123456");
     }
 
     @Test
@@ -381,47 +381,99 @@ class AuthServiceTest {
         // Given
         String email = "nonexistent@example.com";
         when(userRepository.findByEmail(email)).thenReturn(Optional.empty());
+        when(passwordRecoveryService.newRecoveryCode())
+                .thenReturn(new PasswordRecoveryService.RecoveryCode("123456", "hash"));
 
         // When
         authService.forgotPassword(email);
 
         // Then
         verify(passwordRecoveryService, never()).invalidAllTokens(any());
-        verify(passwordRecoveryService, never()).generateRecoveryToken(any());
+        // O hash e calculado do mesmo jeito (custo igual), mas nada e gravado nem enviado.
+        verify(passwordRecoveryService).newRecoveryCode();
+        verify(passwordRecoveryService, never()).saveRecoveryCode(any(), any());
         verify(passwordRecoveryService, never()).sendRecoveryEmail(any(), any());
     }
 
+    private User activeUser() {
+        User u = new User();
+        u.setId(java.util.UUID.randomUUID());
+        u.setEmail("test@example.com");
+        return u;
+    }
+
+    private PasswordRecovery recoveryFor(User user) {
+        PasswordRecovery recovery = new PasswordRecovery();
+        recovery.setId(java.util.UUID.randomUUID());
+        recovery.setUser(user);
+        when(userRepository.findByEmail("test@example.com")).thenReturn(Optional.of(user));
+        when(passwordRecoveryService.registerAttempt(user)).thenReturn(Optional.of(recovery));
+        return recovery;
+    }
+
     @Test
-    void resetPassword_ValidToken_ShouldResetPassword() {
-        // Given
-        String token = "validToken";
-        String newPassword = "newPassword123";
-        PasswordRecovery passwordRecovery = mock(PasswordRecovery.class);
-        User user = mock(User.class);
+    void resetPassword_validCode_changesPasswordAndRevokesSessions() {
+        User user = activeUser();
+        PasswordRecovery recovery = recoveryFor(user);
+        when(passwordRecoveryService.matches("123456", recovery)).thenReturn(true);
+        when(passwordRecoveryService.completeRecovery(recovery.getId())).thenReturn(true);
+        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+        when(bCryptPasswordEncoder.encode("newPassword123")).thenReturn("hashedPassword");
 
-        when(passwordRecoveryService.validateAndGetToken(token)).thenReturn(passwordRecovery);
-        when(passwordRecovery.getUser()).thenReturn(user);
-        when(bCryptPasswordEncoder.encode(newPassword)).thenReturn("hashedPassword");
+        authService.resetPassword(" Test@Example.com ", "123456", "newPassword123");
 
-        // When
-        authService.resetPassword(token, newPassword);
-
-        // Then
-        verify(user).setPassword("hashedPassword");
+        // BCrypt da senha nova antes de abrir a segunda transacao.
+        org.mockito.InOrder order = inOrder(transactionManager, bCryptPasswordEncoder);
+        order.verify(transactionManager).commit(any());
+        order.verify(bCryptPasswordEncoder).encode("newPassword123");
+        order.verify(transactionManager).getTransaction(any());
+        assertEquals("hashedPassword", user.getPassword());
+        assertEquals(clock.instant(), user.getEmailVerifiedAt());
         verify(userRepository).save(user);
-        verify(passwordRecoveryService).completeRecovery(passwordRecovery);
         verify(refreshTokenService).revokeAll(user);
         verify(passwordRecoveryService).invalidAllTokens(user);
     }
 
     @Test
-    void resetPassword_invalidToken_revokesNothing() {
-        when(passwordRecoveryService.validateAndGetToken("bad")).thenThrow(new NotFoundException("x"));
+    void resetPassword_wrongCode_commitsAttemptAndThrowsBadRequest() {
+        User user = activeUser();
+        PasswordRecovery recovery = recoveryFor(user);
+        when(passwordRecoveryService.matches("000000", recovery)).thenReturn(false);
 
-        assertThrows(NotFoundException.class, () -> authService.resetPassword("bad", "newPassword123"));
+        BadRequestException exception = assertThrows(BadRequestException.class,
+                () -> authService.resetPassword("test@example.com", "000000", "newPassword123"));
 
+        assertEquals("Invalid or expired password recovery code", exception.getMessage());
+        verify(transactionManager).commit(any());
+        verify(transactionManager, never()).rollback(any());
+        verify(userRepository, never()).save(any());
         verifyNoInteractions(refreshTokenService);
-        verify(passwordRecoveryService, never()).invalidAllTokens(any());
+    }
+
+    @Test
+    void resetPassword_unknownEmail_runsDummyComparisonAndThrowsSameError() {
+        when(userRepository.findByEmail("x@x.com")).thenReturn(Optional.empty());
+
+        BadRequestException exception = assertThrows(BadRequestException.class,
+                () -> authService.resetPassword("x@x.com", "123456", "newPassword123"));
+
+        assertEquals("Invalid or expired password recovery code", exception.getMessage());
+        verify(passwordRecoveryService).matches("123456", null);
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void resetPassword_codeAlreadyConsumed_throwsBadRequestWithoutChangingPassword() {
+        User user = activeUser();
+        PasswordRecovery recovery = recoveryFor(user);
+        when(passwordRecoveryService.matches("123456", recovery)).thenReturn(true);
+        when(passwordRecoveryService.completeRecovery(recovery.getId())).thenReturn(false);
+
+        assertThrows(BadRequestException.class,
+                () -> authService.resetPassword("test@example.com", "123456", "newPassword123"));
+
+        verify(userRepository, never()).save(any());
+        verifyNoInteractions(refreshTokenService);
     }
 
     @Test
@@ -440,20 +492,6 @@ class AuthServiceTest {
 
         verify(twoFactorCodeService).invalidateCodes(user);
         verifyNoInteractions(preAuthTokenJwt);
-    }
-
-    @Test
-    void resetPassword_InvalidToken_ShouldThrowException() {
-        // Given
-        String token = "invalidToken";
-        String newPassword = "newPassword123";
-        when(passwordRecoveryService.validateAndGetToken(token)).thenThrow(new RuntimeException("Invalid token"));
-
-        // When & Then
-        RuntimeException exception = assertThrows(RuntimeException.class, () -> authService.resetPassword(token, newPassword));
-        assertEquals("Invalid token", exception.getMessage());
-        verify(userRepository, never()).save(any());
-        verify(passwordRecoveryService, never()).completeRecovery(any());
     }
 
     private User blocked() {
@@ -488,20 +526,23 @@ class AuthServiceTest {
     @Test
     void forgotPassword_blockedUser_sendsNothing() {
         when(userRepository.findByEmail("b@x.com")).thenReturn(Optional.of(blocked()));
+        when(passwordRecoveryService.newRecoveryCode())
+                .thenReturn(new PasswordRecoveryService.RecoveryCode("123456", "hash"));
 
         authService.forgotPassword("b@x.com");
 
-        verifyNoInteractions(passwordRecoveryService);
+        verify(passwordRecoveryService).newRecoveryCode();
+        org.mockito.Mockito.verifyNoMoreInteractions(passwordRecoveryService);
     }
 
     @Test
-    void resetPassword_blockedUser_throwsNotFoundWithoutChangingPassword() {
-        PasswordRecovery passwordRecovery = mock(PasswordRecovery.class);
-        when(passwordRecovery.getUser()).thenReturn(blocked());
-        when(passwordRecoveryService.validateAndGetToken("t")).thenReturn(passwordRecovery);
+    void resetPassword_blockedUser_throwsBadRequestWithoutConsumingAttempt() {
+        when(userRepository.findByEmail("b@x.com")).thenReturn(Optional.of(blocked()));
 
-        assertThrows(NotFoundException.class, () -> authService.resetPassword("t", "newPassword123"));
+        assertThrows(BadRequestException.class,
+                () -> authService.resetPassword("b@x.com", "123456", "newPassword123"));
 
+        verify(passwordRecoveryService, never()).registerAttempt(any());
         verify(userRepository, never()).save(any());
     }
 }

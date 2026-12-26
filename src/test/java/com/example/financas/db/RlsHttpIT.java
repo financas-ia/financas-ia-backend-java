@@ -260,15 +260,16 @@ class RlsHttpIT extends PostgresIT {
     }
 
     @Test
-    void recuperacaoDeSenha_gravaTokenEResetaASenhaSobRls() throws Exception {
+    void recuperacaoDeSenha_gravaCodigoEResetaASenhaSobRls() throws Exception {
         Person a = signup();
         reset(mailService);
 
         mvc.perform(postJson("/auth/request-password-recovery", java.util.Map.of("email", a.email()))).andExpect(status().isOk());
-        ArgumentCaptor<String> token = ArgumentCaptor.forClass(String.class);
-        verify(mailService, timeout(5000)).sendResetPasswordEmail(eq(a.email()), token.capture());
+        ArgumentCaptor<String> code = ArgumentCaptor.forClass(String.class);
+        verify(mailService, timeout(5000)).sendResetPasswordEmail(eq(a.email()), code.capture());
 
-        mvc.perform(postJson("/auth/reset-password", java.util.Map.of("newPassword", "Nova12345")).param("token", token.getValue()))
+        mvc.perform(postJson("/auth/reset-password", java.util.Map.of(
+                        "email", a.email(), "code", code.getValue(), "newPassword", "Nova12345")))
                 .andExpect(status().isOk());
         login(a, "Nova12345");
     }

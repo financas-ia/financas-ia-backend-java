@@ -78,7 +78,7 @@ UserContext.runAs(userId, () -> servico.processa());               // processa c
 
 ## 7. Variáveis de produção pendentes
 
-`FRONTEND_URL` e `CORS_ALLOWED_ORIGINS` ficam vazias por padrão em produção: a recuperação de senha não envia e-mail e o front não consegue chamar a API até serem preenchidas. É intencional; preencha antes do deploy.
+`FRONTEND_URL` e `CORS_ALLOWED_ORIGINS` ficam vazias por padrão em produção: a verificação de e-mail não envia o link e o front não consegue chamar a API até serem preenchidas. É intencional; preencha antes do deploy.
 
 ## Falha de TLS no boot
 
