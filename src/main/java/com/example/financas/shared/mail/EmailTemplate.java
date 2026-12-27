@@ -15,7 +15,7 @@ final class EmailTemplate {
     record Content(String text, String html) {
     }
 
-    private static final String FOOTER = "Mensagem automática do Finanças.";
+    private static final String FOOTER = "Mensagem automática do PredictIA.";
 
     private static final Pattern MARKER = Pattern.compile("\\{\\{(\\w+)}}");
 
@@ -44,7 +44,7 @@ final class EmailTemplate {
             <tr><td align="center" style="padding:24px 12px;">
             <!--[if mso]><table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;font-family:'Plus Jakarta Sans',Arial,sans-serif;">
-            <tr><td align="center" style="padding:16px;background-color:#181321;color:#F5F3FA;font-size:20px;font-weight:bold;">Finanças</td></tr>
+            <tr><td align="center" style="padding:16px;background-color:#181321;color:#F5F3FA;font-size:20px;font-weight:bold;">PredictIA</td></tr>
             <tr><td style="padding-top:12px;">
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
             <tr><td class="card" style="padding:24px;background-color:#FFFFFF;border:1px solid #E3DFEE;border-radius:16px;">
@@ -92,7 +92,7 @@ final class EmailTemplate {
 
     private static Content build(String title, String intro, String highlightHtml, String highlightText,
                                  String validity, String notice) {
-        String text = String.join("\n\n", "Finanças", title, intro, highlightText, validity, notice, FOOTER);
+        String text = String.join("\n\n", "PredictIA", title, intro, highlightText, validity, notice, FOOTER);
         String html = fill(LAYOUT, Map.of(
                 "title", escape(title),
                 "intro", escape(intro),
