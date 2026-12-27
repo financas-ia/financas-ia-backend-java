@@ -144,6 +144,20 @@ class AgentIsolationTest {
     }
 
     @Test
+    void chat_replyTellingWhatToDo_isReplaced() {
+        modelReply = "Você deveria vender o CDB e investir em ações";
+
+        assertThat(investments.chat("o que faço?", user)).isEqualTo(InvestmentReplyGuard.REPLACEMENT);
+    }
+
+    @Test
+    void chat_replyRefusingToRecommend_isKept() {
+        modelReply = "Eu não recomendo investimentos, mas posso explicar: na venda de uma ação pode haver imposto.";
+
+        assertThat(investments.chat("o que comprar?", user)).isEqualTo(modelReply);
+    }
+
+    @Test
     void chat_accountsReplyWithTicker_isNotFiltered() {
         modelReply = "Compra PETR4 na fatura";
 

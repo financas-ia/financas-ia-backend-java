@@ -6,7 +6,7 @@ import com.example.financas.investment.domain.enums.RiskProfile;
 import java.time.Instant;
 import java.time.LocalDate;
 
-/** {@code expired}: passou de 12 meses e precisa ser refeito para pedir recomendacao. */
+/** {@code expired}: passou de 12 meses e deve ser refeito. */
 public record InvestorProfileDTO(RiskProfile profile, LocalDate validUntil, boolean expired, InvestorAnswersDTO answers,
                                  Instant createdAt) {
 

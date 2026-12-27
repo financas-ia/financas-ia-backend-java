@@ -1,6 +1,6 @@
 package com.example.financas.investment.domain.enums;
 
-/** Em ordem crescente de risco: a comparacao por {@code ordinal} decide se um ativo e compativel com o perfil. */
+/** Resultado do questionario, em ordem crescente de risco. Informativo: nao gera indicacao de investimento. */
 public enum RiskProfile {
     CONSERVATIVE("Conservador"),
     MODERATE("Moderado"),

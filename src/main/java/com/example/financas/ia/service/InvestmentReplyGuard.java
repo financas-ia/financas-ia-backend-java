@@ -16,14 +16,14 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * No chat livre o agente nao recomenda ativo novo. Resposta com codigo que nao esta no contexto nem nas perguntas do usuario
- * e trocada por um texto fixo. Roda por dentro do advisor de memoria (que tem ordem menor), entao a original nao e gravada.
+ * O agente explica, mas nao recomenda. Resposta que mande comprar ou vender, ou com codigo de ativo que nao esta no contexto nem
+ * nas perguntas do usuario, e trocada por um texto fixo. Roda por dentro do advisor de memoria (que tem ordem menor), entao a original nao e gravada.
  */
 class InvestmentReplyGuard implements CallAdvisor {
 
-    static final String REPLACEMENT = "Não indico ativos específicos aqui no chat. Para receber sugestões de acordo com o seu "
-            + "perfil e a sua carteira, use a opção \"Recomendar\". Posso explicar conceitos, comentar a sua carteira ou a sua "
-            + "última recomendação.";
+    static final String REPLACEMENT = "Não indico investimentos nem digo o que comprar ou vender. Posso explicar conceitos e o que "
+            + "os números da sua carteira mostram, como concentração, vencimentos e riscos. Veja também a opção \"Analisar minha "
+            + "carteira\".";
 
     private static final Logger log = LoggerFactory.getLogger(InvestmentReplyGuard.class);
 
@@ -38,11 +38,12 @@ class InvestmentReplyGuard implements CallAdvisor {
         String allowedText = request.prompt().getInstructions().stream()
                 .filter(m -> m.getMessageType() == MessageType.SYSTEM || m.getMessageType() == MessageType.USER)
                 .map(m -> m.getText() == null ? "" : m.getText()).collect(Collectors.joining("\n"));
-        Set<String> mentioned = InvestmentTextRules.tickers(chatResponse.getResult().getOutput().getText());
-        if (InvestmentTextRules.tickers(allowedText).containsAll(mentioned)) {
+        String reply = chatResponse.getResult().getOutput().getText();
+        Set<String> mentioned = InvestmentTextRules.tickers(reply);
+        if (InvestmentTextRules.tickers(allowedText).containsAll(mentioned) && !InvestmentTextRules.givesCommand(reply)) {
             return response;
         }
-        log.info("Resposta do agente de investimentos trocada: citava ativo fora do contexto");
+        log.info("Resposta do agente de investimentos trocada: citava ativo fora do contexto ou dizia o que fazer");
         return response.mutate().chatResponse(ChatResponse.builder().from(chatResponse)
                 .generations(List.of(new Generation(new AssistantMessage(REPLACEMENT)))).build()).build();
     }

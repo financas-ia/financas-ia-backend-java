@@ -1,6 +1,6 @@
 package com.example.financas.investment.domain.enums;
 
-/** Classe usada na comparacao com o perfil. {@code OTHER} conta no total da carteira, mas nunca e recomendada. */
+/** Classe usada na analise da carteira. {@code OTHER}: fundos multimercado, previdencia, COE e o que nao foi reconhecido. */
 public enum AssetClass {
     FIXED_INCOME("Renda fixa"),
     EQUITIES("Ações e ETFs"),
