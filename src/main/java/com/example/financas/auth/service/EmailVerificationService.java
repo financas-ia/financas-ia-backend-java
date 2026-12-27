@@ -38,7 +38,7 @@ public class EmailVerificationService {
 
     public static final String NOT_VERIFIED_MESSAGE = "Email not verified";
     static final String INVALID_TOKEN_MESSAGE = "Invalid or expired email verification token";
-    static final Duration TOKEN_TTL = Duration.ofHours(24);
+    static final Duration TOKEN_TTL = MailService.LINK_TTL;
 
     private static final Logger log = LoggerFactory.getLogger(EmailVerificationService.class);
 
