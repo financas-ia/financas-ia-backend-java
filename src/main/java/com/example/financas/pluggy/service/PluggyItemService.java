@@ -6,6 +6,7 @@ import ai.pluggy.client.request.Options;
 import ai.pluggy.client.response.ConnectTokenResponse;
 import com.example.financas.investment.service.InvestmentSyncService;
 import com.example.financas.pluggy.domain.dto.ItemResponseDTO;
+import com.example.financas.pluggy.domain.dto.ReconnectItemResponseDTO;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.domain.entity.Item;
 import com.example.financas.pluggy.repository.AccountRepository;
@@ -165,8 +166,8 @@ public class PluggyItemService {
         });
     }
 
-    /** Connect token de atualizacao do item (o widget reabre a conexao existente). */
-    public ConnectTokenResponse reconnectToken(UUID itemId, User user) {
+    /** Connect token e id do item na Pluggy, para o widget reabrir a conexao existente (updateItem). */
+    public ReconnectItemResponseDTO reconnectToken(UUID itemId, User user) {
         Item item = findOwned(itemId, user.getId());
         if (item.getDisconnectedAt() != null) {
             // O item ja foi apagado na Pluggy: reconectar exige uma conexao nova (connect-token + save-item).
@@ -179,7 +180,9 @@ public class PluggyItemService {
                 .itemId(item.getPluggyItemId())
                 .options(Options.builder().webhookUrl(webhook).clientUserId(user.getId().toString()).build())
                 .build();
-        return PluggyCalls.execute(pluggyClient.service().createConnectToken(request), "createConnectToken");
+        ConnectTokenResponse token =
+                PluggyCalls.execute(pluggyClient.service().createConnectToken(request), "createConnectToken");
+        return new ReconnectItemResponseDTO(token.getAccessToken(), item.getPluggyItemId());
     }
 
     /** Sincronizacao manual, no maximo uma por intervalo por item (429 com Retry-After). */

@@ -22,6 +22,17 @@ import java.util.Set;
 import java.util.UUID;
 
 public interface TransactionsRepository extends JpaRepository<Transactions, UUID>, JpaSpecificationExecutor<Transactions> {
+    /**
+     * Linhas que compoem a despesa (ADR-013): valores negativos e estornos de cartao, que abatem. O pagamento de
+     * fatura fica fora quando o dono do lancamento tem cartao ativo. Os totais sao limitados a zero por grupo.
+     */
+    String COUNTS_AS_EXPENSE = """
+            (t.cardMovement = com.example.financas.pluggy.domain.entity.CardMovement.REFUND
+             OR (t.amount < 0 AND (t.cardMovement IS NULL OR NOT EXISTS (
+                 SELECT card.id FROM AccountEntity card
+                 WHERE card.item.user.id = t.user.id AND card.active = true AND UPPER(card.type) = 'CREDIT'))))
+            """;
+
     boolean existsByCategoryId(UUID categoryId);
 
     @org.springframework.data.jpa.repository.Modifying
@@ -37,10 +48,12 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
     @Query("""
             SELECT new com.example.financas.pluggy.domain.dto.CreateBudgetDTO(
              t.user,
-             COALESCE(-SUM(CASE WHEN t.amount < 0 THEN t.amount ELSE 0 END), 0),
-             COALESCE(SUM(CASE WHEN t.amount > 0 THEN t.amount ELSE 0 END), 0)
+             greatest(COALESCE(-SUM(CASE WHEN """ + COUNTS_AS_EXPENSE + """
+                 THEN t.amount ELSE 0 END), 0), 0),
+             COALESCE(SUM(CASE WHEN t.amount > 0 AND (a.id IS NULL OR UPPER(a.type) <> 'CREDIT') THEN t.amount ELSE 0 END), 0)
             )
             FROM Transactions t
+            LEFT JOIN t.account a
             WHERE t.date >= :start
             AND t.date < :end
             AND t.user IN :users
@@ -53,12 +66,12 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
     @Query("""
             SELECT new com.example.financas.pluggy.domain.dto.UserExpenseDTO(
              t.user.id,
-             COALESCE(-SUM(t.amount), 0)
+             greatest(COALESCE(-SUM(t.amount), 0), 0)
             )
             FROM Transactions t
             WHERE t.date >= :start
             AND t.date < :end
-            AND t.amount < 0
+            AND """ + COUNTS_AS_EXPENSE + """
             AND t.user.id IN :userIds
             GROUP BY t.user.id
             """)
@@ -69,7 +82,7 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
     @Query("""
             SELECT new com.example.financas.pluggy.domain.dto.TransactionalCategoryAmountDTO(
              c.name,
-                SUM(t.amount)
+             least(SUM(t.amount), 0)
             )
             FROM Transactions t
             JOIN t.categoryRef c
@@ -77,7 +90,7 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
             AND t.date >= :startDate
             AND t.date <= :endDate
             AND t.user.id = :userId
-            AND t.amount < 0
+            AND """ + COUNTS_AS_EXPENSE + """
             GROUP BY c.id, c.name
             """)
     List<TransactionalCategoryAmountDTO> calculateAVGAndSUM(@Param("categoryIds") Collection<UUID> categoryIds,
@@ -103,13 +116,12 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
                                       @Param("startDate") OffsetDateTime date);
 
     @Query("""
-            SELECT COALESCE(-SUM(t.amount), 0)
+            SELECT greatest(COALESCE(-SUM(t.amount), 0), 0)
             FROM Transactions t
             WHERE t.user.id = :userId
             AND t.date >= :start
             AND t.date < :end
-            AND t.amount < 0
-            """)
+            AND """ + COUNTS_AS_EXPENSE)
     BigDecimal sumExpensesByUserAndPeriod(@Param("userId") UUID userId,
                                           @Param("start") OffsetDateTime start,
                                           @Param("end") OffsetDateTime end);
@@ -117,10 +129,12 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
     @Query("""
             SELECT COALESCE(SUM(t.amount), 0)
             FROM Transactions t
+            LEFT JOIN t.account a
             WHERE t.user.id = :userId
             AND t.date >= :start
             AND t.date < :end
             AND t.amount > 0
+            AND (a.id IS NULL OR UPPER(a.type) <> 'CREDIT')
             """)
     BigDecimal sumIncomeByUserAndPeriod(@Param("userId") UUID userId,
                                         @Param("start") OffsetDateTime start,
@@ -149,8 +163,9 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
             WHERE t.user.id = :userId
             AND t.date >= :start
             AND t.date < :end
-            AND t.amount < 0
+            AND """ + COUNTS_AS_EXPENSE + """
             GROUP BY c.id, c.name
+            HAVING SUM(t.amount) < 0
             ORDER BY SUM(t.amount) ASC
             """)
     List<TransactionalCategoryAmountDTO> topExpenseCategories(@Param("userId") UUID userId,
@@ -158,7 +173,10 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
                                                               @Param("end") OffsetDateTime end,
                                                               Pageable pageable);
 
-    /** Despesas (amount < 0, mesmo criterio do budget) do usuario por mes ("MM/yyyy") e categoria em [start, end). */
+    /**
+     * Despesas (mesmo criterio do budget) do usuario por mes ("MM/yyyy") e categoria em [start, end). Sem limite em
+     * zero: o estorno pode cair em outra categoria, entao quem soma as categorias limita o total depois.
+     */
     @Query("""
             SELECT new com.example.financas.pluggy.domain.dto.MonthlyExpenseDTO(
              t.monthYear,
@@ -169,7 +187,7 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
             WHERE t.user.id = :userId
             AND t.date >= :start
             AND t.date < :end
-            AND t.amount < 0
+            AND """ + COUNTS_AS_EXPENSE + """
             GROUP BY t.monthYear, t.categoryId
             """)
     List<MonthlyExpenseDTO> sumMonthlyExpensesByCategory(@Param("userId") UUID userId,

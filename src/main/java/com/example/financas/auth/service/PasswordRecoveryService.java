@@ -30,7 +30,7 @@ public class PasswordRecoveryService {
     private static final Logger log = LoggerFactory.getLogger(PasswordRecoveryService.class);
 
     static final int MAX_ATTEMPTS = 5;
-    private static final Duration CODE_TTL = Duration.ofMinutes(10);
+    private static final Duration CODE_TTL = MailService.CODE_TTL;
 
     private final SecureRandom random = new SecureRandom();
     private final PasswordRecoveryRepository passwordRecoveryRepository;

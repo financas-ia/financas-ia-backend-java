@@ -3,6 +3,7 @@ package com.example.financas.pluggy.service;
 import ai.pluggy.client.response.Transaction;
 import ai.pluggy.client.response.TransactionType;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
+import com.example.financas.pluggy.domain.entity.CardMovement;
 import com.example.financas.pluggy.domain.entity.Transactions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -54,13 +55,13 @@ class PluggyTransactionMapperTest {
     }
 
     @Test
-    @DisplayName("toEntity - Categoria ausente ou em branco vira Others e tipo ausente fica nulo")
+    @DisplayName("toEntity - Categoria ausente ou em branco vira Others e tipo ausente vem do sinal")
     void toEntity_noCategoryNoType_usesDefaults() {
         Transactions a = mapper.toEntity(tx("a", 1.0, "2026-03-10T10:00:00.000Z", null, null), new AccountEntity()).orElseThrow();
         Transactions b = mapper.toEntity(tx("b", 1.0, "2026-03-10T10:00:00.000Z", "  ", null), new AccountEntity()).orElseThrow();
 
         assertEquals(com.example.financas.category.domain.entity.Category.OTHERS_ID, a.getCategoryId());
-        assertNull(a.getType());
+        assertEquals("CREDIT", a.getType());
     }
 
     @Test
@@ -101,5 +102,96 @@ class PluggyTransactionMapperTest {
     @DisplayName("monthYear - Formato MM/yyyy no fuso America/Sao_Paulo")
     void monthYear_utcInstant_formatsInSaoPaulo() {
         assertEquals("12/2025", PluggyTransactionMapper.monthYear(OffsetDateTime.parse("2026-01-01T01:00:00Z")));
+    }
+
+    private static AccountEntity accountOfType(String type) {
+        AccountEntity account = new AccountEntity();
+        account.setType(type);
+        return account;
+    }
+
+    private BigDecimal amountOf(String accountType, double amount, TransactionType type) {
+        return mapper.toEntity(tx("c", amount, "2026-03-10T10:00:00.000Z", "Food", type), accountOfType(accountType))
+                .orElseThrow().getAmount();
+    }
+
+    @Test
+    void toEntity_creditAccountDebit_storesNegative() {
+        assertEquals(new BigDecimal("-100.00"), amountOf("CREDIT", 100.0, TransactionType.DEBIT));
+        assertEquals(new BigDecimal("-100.00"), amountOf("credit", -100.0, TransactionType.DEBIT));
+    }
+
+    @Test
+    void toEntity_creditAccountCredit_storesPositive() {
+        assertEquals(new BigDecimal("100.00"), amountOf("CREDIT", -100.0, TransactionType.CREDIT));
+        assertEquals(new BigDecimal("100.00"), amountOf("CREDIT", 100.0, TransactionType.CREDIT));
+    }
+
+    @Test
+    void toEntity_creditAccountWithoutType_invertsSignAndDerivesType() {
+        Transactions t = mapper.toEntity(
+                tx("c", 100.0, "2026-03-10T10:00:00.000Z", "Food", null), accountOfType("CREDIT")).orElseThrow();
+
+        assertEquals(new BigDecimal("-100.00"), t.getAmount());
+        assertEquals("DEBIT", t.getType());
+        Transactions credit = mapper.toEntity(
+                tx("c", -100.0, "2026-03-10T10:00:00.000Z", "Food", null), accountOfType("CREDIT")).orElseThrow();
+        assertEquals(new BigDecimal("100.00"), credit.getAmount());
+        assertEquals("CREDIT", credit.getType());
+    }
+
+    @Test
+    void toEntity_bankAccountWithoutType_derivesTypeFromSign() {
+        assertEquals("DEBIT", map("BANK", -50.0, null, null, null).getType());
+        assertEquals("CREDIT", map("BANK", 50.0, null, null, null).getType());
+        assertEquals("CREDIT", map("BANK", 0.0, null, null, null).getType());
+    }
+
+    @Test
+    void toEntity_missingOrBlankDescription_usesDefault() {
+        Transaction missing = tx("a", -1.0, "2026-03-10T10:00:00.000Z", "Food", TransactionType.DEBIT);
+        missing.setDescription(null);
+        Transaction blank = tx("b", -1.0, "2026-03-10T10:00:00.000Z", "Food", TransactionType.DEBIT);
+        blank.setDescription("   ");
+
+        assertEquals("Sem descrição", mapper.toEntity(missing, new AccountEntity()).orElseThrow().getDescription());
+        assertEquals("Sem descrição", mapper.toEntity(blank, new AccountEntity()).orElseThrow().getDescription());
+    }
+
+    private Transactions map(String accountType, double amount, String category, TransactionType type, String operationType) {
+        Transaction dto = tx("m", amount, "2026-03-10T10:00:00.000Z", category, type);
+        dto.setOperationType(operationType);
+        return mapper.toEntity(dto, accountOfType(accountType)).orElseThrow();
+    }
+
+    @Test
+    void toEntity_bankBillPaymentCategory_classifiesBillPayment() {
+        assertEquals(CardMovement.BILL_PAYMENT,
+                map("BANK", -100.0, "Credit card payment", TransactionType.DEBIT, null).getCardMovement());
+        assertEquals(CardMovement.BILL_PAYMENT,
+                map("BANK", -100.0, "  CREDIT CARD PAYMENT ", null, null).getCardMovement());
+        assertNull(map("BANK", 100.0, "Credit card payment", TransactionType.CREDIT, null).getCardMovement());
+        assertNull(map("BANK", -100.0, "Food", TransactionType.DEBIT, "ESTORNO").getCardMovement());
+        assertNull(map("BANK", -100.0, null, TransactionType.DEBIT, null).getCardMovement());
+        assertNull(map("CREDIT", 100.0, "Credit card payment", TransactionType.DEBIT, null).getCardMovement());
+    }
+
+    @Test
+    void toEntity_creditAccountRefund_classifiesOnlyPositiveEstorno() {
+        assertEquals(CardMovement.REFUND,
+                map("CREDIT", -30.0, "Food", TransactionType.CREDIT, "ESTORNO").getCardMovement());
+        assertEquals(CardMovement.REFUND, map("CREDIT", -30.0, null, null, "ESTORNO").getCardMovement());
+        assertNull(map("CREDIT", 30.0, "Food", TransactionType.DEBIT, "ESTORNO").getCardMovement());
+        assertNull(map("CREDIT", -30.0, "Food", TransactionType.CREDIT, "PAGAMENTO_FATURA").getCardMovement());
+        assertNull(map("CREDIT", -30.0, "Food", TransactionType.CREDIT, null).getCardMovement());
+        assertNull(map("BANK", 30.0, "Food", TransactionType.CREDIT, "ESTORNO").getCardMovement());
+    }
+
+    @Test
+    void toEntity_bankOrUnknownAccount_keepsPayloadSign() {
+        assertEquals(new BigDecimal("-50.00"), amountOf("BANK", -50.0, TransactionType.DEBIT));
+        assertEquals(new BigDecimal("50.00"), amountOf("BANK", 50.0, TransactionType.CREDIT));
+        assertEquals(new BigDecimal("50.00"), amountOf("BANK", 50.0, TransactionType.DEBIT));
+        assertEquals(new BigDecimal("50.00"), amountOf(null, 50.0, TransactionType.DEBIT));
     }
 }

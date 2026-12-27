@@ -84,6 +84,8 @@ class AccountControllerTest {
         Item item = new Item();
         item.setInstitutionName("Banco Exemplo");
         item.setInstitutionImageUrl("http://img/banco.png");
+        item.setId(UUID.randomUUID());
+        item.setPluggyItemId("pluggy-item-123");
         accountEntity.setItem(item);
 
         when(accountService.findMyAccounts(any(User.class), any()))
@@ -96,7 +98,33 @@ class AccountControllerTest {
                 .andExpect(jsonPath("$.content[0].type").value("Corrente"))
                 .andExpect(jsonPath("$.content[0].balance").value(1000.0))
                 .andExpect(jsonPath("$.content[0].institutionName").value("Banco Exemplo"))
-                .andExpect(jsonPath("$.content[0].institutionImageUrl").value("http://img/banco.png"));
+                .andExpect(jsonPath("$.content[0].institutionImageUrl").value("http://img/banco.png"))
+                .andExpect(jsonPath("$.content[0].id").value(accountEntity.getId().toString()))
+                .andExpect(jsonPath("$.content[0].subtype").value("Pessoal"))
+                .andExpect(jsonPath("$.content[0].currencyCode").value("BRL"))
+                .andExpect(jsonPath("$.content[0].name").value("Conta Principal"))
+                .andExpect(jsonPath("$.content[0].itemId").value(item.getId().toString()))
+                .andExpect(jsonPath("$.content[0].active").value(true));
+    }
+
+    @Test
+    void findMyAccounts_inactiveAccount_isListedAsInactive() throws Exception {
+        Item item = new Item();
+        item.setId(UUID.randomUUID());
+        AccountEntity accountEntity = new AccountEntity();
+        accountEntity.setId(UUID.randomUUID());
+        accountEntity.setItem(item);
+        accountEntity.setActive(false);
+
+        when(accountService.findMyAccounts(any(User.class), any()))
+                .thenReturn(new PageImpl<>(List.of(new AccountResponseDTO(accountEntity)),
+                        org.springframework.data.domain.PageRequest.of(0, 10), 1));
+
+        mockMvc.perform(get("/account"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].id").value(accountEntity.getId().toString()))
+                .andExpect(jsonPath("$.content[0].itemId").value(item.getId().toString()))
+                .andExpect(jsonPath("$.content[0].active").value(false));
     }
 
     @Test

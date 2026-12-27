@@ -36,7 +36,11 @@ class SwaggerProfileWebTest {
             mvc.perform(get("/v3/api-docs"))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.paths['/auth/login']").exists())
-                    .andExpect(jsonPath("$.paths['/users']").exists());
+                    .andExpect(jsonPath("$.paths['/users']").exists())
+                    .andExpect(jsonPath("$.components.schemas.AccountResponseDTO.properties.itemId.description")
+                            .isNotEmpty())
+                    .andExpect(jsonPath("$.components.schemas.AccountResponseDTO.properties.active.description")
+                            .isNotEmpty());
         }
     }
 
