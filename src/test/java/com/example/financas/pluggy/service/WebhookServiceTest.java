@@ -624,6 +624,24 @@ class WebhookServiceTest {
     }
 
     @Test
+    @DisplayName("saveTransactions - Lancamento sem type ou descricao nao impede o lote")
+    void saveTransactions_missingTypeOrDescription_upsertsAll() {
+        AccountEntity account = accountWithPluggyId();
+        Transaction noDescription = pluggyTransaction("nodesc", 10.0, "2026-03-11T10:00:00.000Z", null, TransactionType.CREDIT);
+        noDescription.setDescription(null);
+        Map<String, List<Transaction>> fetched = Map.of(account.getPluggyAccountId(), List.of(
+                pluggyTransaction("notype", -1.0, "2026-03-10T10:00:00.000Z", "Food", null),
+                noDescription));
+
+        webhookService.saveTransactions(fetched, List.of(account));
+
+        List<Transactions> saved = capturedUpsert();
+        assertEquals(2, saved.size());
+        assertEquals("DEBIT", saved.get(0).getType());
+        assertEquals("Sem descrição", saved.get(1).getDescription());
+    }
+
+    @Test
     @DisplayName("saveTransactions - Sem contas nao grava")
     void saveTransactions_noAccounts_doesNothing() {
         webhookService.saveTransactions(Map.of(), List.of());

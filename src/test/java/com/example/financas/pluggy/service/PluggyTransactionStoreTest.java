@@ -1,6 +1,7 @@
 package com.example.financas.pluggy.service;
 
 import com.example.financas.pluggy.domain.entity.AccountEntity;
+import com.example.financas.pluggy.domain.entity.CardMovement;
 import com.example.financas.pluggy.domain.entity.Transactions;
 import com.example.financas.pluggy.repository.TransactionsRepository;
 import org.junit.jupiter.api.Test;
@@ -93,6 +94,24 @@ class PluggyTransactionStoreTest {
         ArgumentCaptor<List<Transactions>> saved = ArgumentCaptor.forClass(List.class);
         verify(repository).saveAll(saved.capture());
         assertThat(saved.getValue()).containsExactly(last);
+    }
+
+    @Test
+    void upsert_existente_atualizaClassificacaoDoPayload() {
+        AccountEntity acc = account();
+        Transactions classified = tx(acc, "p1", "-1.00", "A", UUID.randomUUID());
+        Transactions unclassified = tx(acc, "p2", "5.00", "A", UUID.randomUUID());
+        unclassified.setCardMovement(CardMovement.REFUND);
+        Transactions incomingClassified = tx(acc, "p1", "-1.00", "A", UUID.randomUUID());
+        incomingClassified.setCardMovement(CardMovement.BILL_PAYMENT);
+        Transactions incomingPlain = tx(acc, "p2", "5.00", "A", UUID.randomUUID());
+        when(repository.findByAccountInAndPluggyTransactionsIdIn(any(), any()))
+                .thenReturn(List.of(classified, unclassified));
+
+        store.upsert(List.of(incomingClassified, incomingPlain));
+
+        assertThat(classified.getCardMovement()).isEqualTo(CardMovement.BILL_PAYMENT);
+        assertThat(unclassified.getCardMovement()).isNull();
     }
 
     @Test

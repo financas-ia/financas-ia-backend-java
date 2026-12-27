@@ -3,6 +3,7 @@ package com.example.financas.pluggy.service;
 import ai.pluggy.client.response.Transaction;
 import com.example.financas.category.service.PluggyCategoryResolver;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
+import com.example.financas.pluggy.domain.entity.CardMovement;
 import com.example.financas.pluggy.domain.entity.Transactions;
 import com.example.financas.shared.money.MoneyUtil;
 import org.slf4j.Logger;
@@ -23,6 +24,9 @@ public class PluggyTransactionMapper {
     private static final ZoneId SAO_PAULO = ZoneId.of("America/Sao_Paulo");
     private static final DateTimeFormatter MONTH_YEAR = DateTimeFormatter.ofPattern("MM/yyyy");
 
+    private static final String DEFAULT_DESCRIPTION = "Sem descrição";
+    private static final String BILL_PAYMENT_CATEGORY = "Credit card payment";
+
     private final PluggyCategoryResolver categoryResolver;
 
     public PluggyTransactionMapper(PluggyCategoryResolver categoryResolver) {
@@ -39,11 +43,15 @@ public class PluggyTransactionMapper {
 
         Transactions entity = new Transactions();
         entity.setPluggyTransactionsId(dto.getId());
-        entity.setDescription(dto.getDescription());
+        String description = dto.getDescription();
+        entity.setDescription(description == null || description.isBlank() ? DEFAULT_DESCRIPTION : description);
         entity.setDate(date);
         entity.setCategoryId(categoryResolver.resolve(dto.getCategory()).getId());
-        entity.setType(dto.getType() != null ? dto.getType().getValue() : null);
-        entity.setAmount(normalizeSign(MoneyUtil.fromDouble(dto.getAmount()), entity.getType(), account));
+        String type = dto.getType() != null ? dto.getType().getValue() : null;
+        BigDecimal amount = normalizeSign(MoneyUtil.fromDouble(dto.getAmount()), type, account);
+        entity.setType(type != null ? type : amount.signum() < 0 ? "DEBIT" : "CREDIT");
+        entity.setAmount(amount);
+        entity.setCardMovement(cardMovement(dto, amount, account));
         entity.setAccount(account);
         entity.setMonthYear(monthYear(date));
         return Optional.of(entity);
@@ -54,13 +62,27 @@ public class PluggyTransactionMapper {
      * (despesa negativa). O sinal vem do {@code type}; sem {@code type}, inverte o do payload.
      */
     private static BigDecimal normalizeSign(BigDecimal amount, String type, AccountEntity account) {
-        if (!"CREDIT".equalsIgnoreCase(account.getType())) {
+        if (!isCreditCard(account)) {
             return amount;
         }
         if ("DEBIT".equals(type)) {
             return amount.abs().negate();
         }
         return "CREDIT".equals(type) ? amount.abs() : amount.negate();
+    }
+
+    /** Classificado sobre o valor ja normalizado; nulo quando nao e pagamento de fatura nem estorno. */
+    private static CardMovement cardMovement(Transaction dto, BigDecimal amount, AccountEntity account) {
+        if (isCreditCard(account)) {
+            return amount.signum() > 0 && "ESTORNO".equals(dto.getOperationType()) ? CardMovement.REFUND : null;
+        }
+        String category = dto.getCategory();
+        return amount.signum() < 0 && category != null && BILL_PAYMENT_CATEGORY.equalsIgnoreCase(category.trim())
+                ? CardMovement.BILL_PAYMENT : null;
+    }
+
+    private static boolean isCreditCard(AccountEntity account) {
+        return "CREDIT".equalsIgnoreCase(account.getType());
     }
 
     /** Mes de referencia no fuso America/Sao_Paulo, formato MM/yyyy. */
