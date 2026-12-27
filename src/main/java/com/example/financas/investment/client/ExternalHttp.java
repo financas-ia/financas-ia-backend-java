@@ -5,7 +5,7 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import java.net.http.HttpClient;
 import java.time.Duration;
 
-/** Timeouts curtos das fontes de mercado: a recomendacao funciona sem elas. */
+/** Timeouts curtos das fontes de mercado: a analise funciona sem elas. */
 final class ExternalHttp {
 
     private ExternalHttp() {

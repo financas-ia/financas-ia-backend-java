@@ -12,7 +12,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 
-/** Ultima cotacao conhecida. O valor usado numa recomendacao e copiado para o registro dela. */
+/** Ultima cotacao conhecida de um ativo que esta em alguma carteira. Sem dado de usuario. */
 @Entity
 @Table(name = "asset_quote")
 @Getter
