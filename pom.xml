@@ -126,6 +126,13 @@
             <artifactId>minio</artifactId>
             <version>8.6.0</version>
         </dependency>
+        <!-- O minio 8.6 usa OkHttp 5, em que as classes da JVM ficam neste artefato: no Maven, "okhttp" vem vazio.
+             O SDK da Pluggy tambem precisa delas. Manter igual a versao pedida pelo minio. -->
+        <dependency>
+            <groupId>com.squareup.okhttp3</groupId>
+            <artifactId>okhttp-jvm</artifactId>
+            <version>5.1.0</version>
+        </dependency>
         <dependency>
             <groupId>com.h2database</groupId>
             <artifactId>h2</artifactId>
