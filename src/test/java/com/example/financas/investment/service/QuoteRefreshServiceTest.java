@@ -4,11 +4,9 @@ import com.example.financas.investment.client.MarketQuoteProvider;
 import com.example.financas.investment.client.MarketQuoteProvider.Quote;
 import com.example.financas.investment.client.MarketQuoteProvider.QuoteSourceBlockedException;
 import com.example.financas.investment.domain.entity.AssetQuote;
-import com.example.financas.investment.domain.entity.InvestmentAsset;
-import com.example.financas.investment.domain.enums.AssetClass;
-import com.example.financas.investment.domain.enums.RiskProfile;
 import com.example.financas.investment.repository.AssetQuoteRepository;
-import com.example.financas.investment.repository.InvestmentAssetRepository;
+import com.example.financas.investment.repository.InvestmentPositionRepository;
+import com.example.financas.investment.repository.InvestmentPositionRepository.HeldAsset;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -41,7 +39,7 @@ class QuoteRefreshServiceTest {
     private static final Quote QUOTE = new Quote(new BigDecimal("10.50"), LocalDate.of(2026, 3, 9));
 
     private final MarketQuoteProvider provider = mock(MarketQuoteProvider.class);
-    private final InvestmentAssetRepository assets = mock(InvestmentAssetRepository.class);
+    private final InvestmentPositionRepository assets = mock(InvestmentPositionRepository.class);
     private final AssetQuoteRepository quotes = mock(AssetQuoteRepository.class);
     private final List<Runnable> submitted = new ArrayList<>();
     private final QuoteRefreshService service = new QuoteRefreshService(provider, assets, quotes,
@@ -52,12 +50,17 @@ class QuoteRefreshServiceTest {
         when(provider.isEnabled()).thenReturn(true);
         when(provider.source()).thenReturn("brapi.dev");
         when(provider.quote(anyString())).thenReturn(QUOTE);
-        when(assets.findByActiveTrueOrderByCodeAsc()).thenReturn(List.of(asset("AAAA3"), asset("BBBB3"), asset("CCCC3")));
+        List<HeldAsset> held = List.of(asset("STOCK", "CCCC3"), asset("STOCK", "AAAA3"), asset("ETF", "BBBB3"),
+                asset("BDR", "AAAA3"), asset("CDB", "DDDD3"), asset("STOCK", "nao-e-codigo"));
+        when(assets.findHeldAssets()).thenReturn(held);
         when(quotes.reserve(anyString(), anyString(), anyInt())).thenReturn(1);
     }
 
-    private static InvestmentAsset asset(String code) {
-        return new InvestmentAsset(code, code, AssetClass.EQUITIES, RiskProfile.MODERATE, true);
+    private static HeldAsset asset(String subtype, String code) {
+        HeldAsset asset = mock(HeldAsset.class);
+        when(asset.getSubtype()).thenReturn(subtype);
+        when(asset.getCode()).thenReturn(code);
+        return asset;
     }
 
     @Test
@@ -126,8 +129,8 @@ class QuoteRefreshServiceTest {
     }
 
     @Test
-    void requestRefresh_secondTimeInTheDay_isIgnored() {
-        when(quotes.reserve("on-demand", "2026-03-10", 1)).thenReturn(1, 0);
+    void requestRefresh_overTheDailyLimit_isIgnored() {
+        when(quotes.reserve("on-demand", "2026-03-10", 5)).thenReturn(1, 0);
 
         service.requestRefresh();
         service.requestRefresh();

@@ -1,7 +1,28 @@
 # Agente de Investimentos
 
-**Status:** Aprovado. Fases 1 a 4 implementadas. Pendentes: verificação manual do sandbox (tarefa 2.1), roteiro com o Gemini real e cotações reais da brapi
+**Status:** Aprovado. Fases 1 a 4 implementadas; a recomendação das fases 3 e 4 foi retirada e substituída pela fase 5 (27/12/2026). Pendentes: verificação manual do sandbox (tarefa 2.1), roteiro com o Gemini real e cotações reais da brapi
 **Issue:** a criar
+
+## Mudança de direção (27/12/2026)
+
+O agente deixou de recomendar investimentos e passou a ajudar a pessoa a **entender o que ela já tem**. Onde o texto abaixo falar em recomendação, perfil comparado com faixas ou lista de 20 ativos, vale esta seção; o restante fica como histórico.
+
+| Rota | O que faz |
+|---|---|
+| `GET /investments/analysis` | Concentração por classe, emissor e posição, vencimentos, tipo de rendimento e observações com uma pergunta para reflexão. Só cálculo em Java |
+| `POST /ia/investments/analysis` | A mesma análise com uma explicação do Gemini por observação. 409 com carteira vazia, 429 acima de 10 por dia, 503 sem texto válido |
+| `POST /investments/simulation` | Compara a carteira com percentuais que a pessoa informou. Não grava, não usa IA e não sugere percentual |
+| `GET /investments/quotes` | Última cotação dos ativos da B3 que estão na carteira da pessoa, com data e fonte |
+
+Regras:
+1. O Java calcula os números; o Gemini só explica. Texto do modelo que diga o que fazer, ou que traga número ou código fora do contexto, é descartado. O filtro usa padrões de texto, então reduz o risco, mas não o elimina.
+2. Nome de ativo, emissor e instituição não vai ao Gemini na explicação da análise.
+3. O perfil continua disponível, mas só o nível de experiência é usado, para adaptar a linguagem.
+4. São cotados só os códigos das carteiras ativas, uma vez por dia cada. A consulta com cotação faltando ou com mais de 5 dias pede atualização em segundo plano, no máximo 5 vezes por dia no sistema todo. O teto de 900 consultas por mês continua.
+5. `POST` e `GET /ia/investments/recommendations` e a variável `INVESTMENT_RECOMMENDATION_ENABLED` deixaram de existir.
+6. V32: as recomendações gravadas ficam anônimas, com `deleted_at`, e a aplicação perde o acesso a elas; nada é apagado. V33: `investment_asset`, que só tinha a lista fixa, é removida.
+
+A mudança reduz a exposição descrita em "Condições para abrir a usuários reais", mas não substitui a validação com um profissional.
 
 ## Objetivo
 
@@ -151,7 +172,7 @@ O agente de contas continua vendo o total da categoria "Investimentos", porque �
 - **Exclusão da conta (após a carência de 30 dias):** o eraser preenche `deleted_at` e zera o vínculo com a pessoa: `user_id`, `item_id` e o id da Pluggy ficam nulos. Essas colunas são anuláveis, e um CHECK só permite `user_id` nulo com `deleted_at` preenchido. Só zerar `user_id` não garante anonimato se houver texto livre: por isso o registro não guarda mensagem do usuário nem as respostas do questionário depois da purga, só o perfil calculado.
 - **Exceções:** a memória do chat no Redis continua sendo apagada de verdade, porque contém texto livre. As tabelas que já existem (transações, contas, itens) mantêm a exclusão física atual.
 
-### Recomendação (fases 3 e 4)
+### Recomendação (fases 3 e 4) — retirada na fase 5
 1. **O Java decide e o modelo justifica.** O backend calcula as classes e filtra os ativos. O modelo recebe uma lista numerada e devolve índices e textos, como já faz `GeminiCategorizationProvider`. Índice fora da lista é descartado, então não há como recomendar ativo inexistente.
 2. **O modelo não fornece números.** Cotação, taxa, percentual e data saem do banco e vão em campos próprios. Se o texto do modelo tiver valor em R$, percentual ou código de ativo que não estava no contexto, o item é descartado.
 3. **Classes:** renda fixa, ações, FIIs e ETFs. O backend compara a carteira com a faixa do perfil e indica a classe abaixo da faixa. Fundos multimercado, previdência, COE e derivativos contam no total como "Outros" e não são recomendados.
@@ -291,7 +312,7 @@ Uma tarefa por PR, em sequência. Migrations: a última em `main` é a V25. Use 
   - Dado carteira vazia, Então o agente informa isso e continua explicando conceitos.
   - Dado o chat de contas, Então seu prompt não contém nome nem saldo de posição (estende `AgentIsolationTest`).
 
-### Fase 3: recomendação por classe
+### Fase 3: recomendação por classe (retirada; perfil e indicadores continuam)
 
 #### Tarefa 3.1 — Perfil de risco
 - Arquivos/camadas prováveis: migration `investor_profile`, `InvestorProfileService`, `GET` e `PUT /investments/profile`, eraser.
@@ -338,7 +359,7 @@ Uma tarefa por PR, em sequência. Migrations: a última em `main` é a V25. Use 
   - Dado pergunta sobre a última recomendação, Então o contexto a contém.
 - O filtro reconhece códigos como `PETR4`. Nome por extenso pode escapar; cubra no roteiro manual.
 
-### Fase 4: ativos específicos
+### Fase 4: ativos específicos (retirada; cotações continuam, só dos ativos da carteira)
 
 #### Tarefa 4.1 — Lista elegível e cotações
 - Arquivos/camadas prováveis: migrations `investment_asset` (lista inicial) e `asset_quote`, com as mesmas permissões de `market_indicator`; interface `MarketQuoteProvider` e cliente da brapi (`Authorization: Bearer`); `BRAPI_TOKEN` em `.env.example`, `application.properties` e `docker-compose.yml`.

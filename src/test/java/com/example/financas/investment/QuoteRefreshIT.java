@@ -2,11 +2,8 @@ package com.example.financas.investment;
 
 import com.example.financas.config.db.UserContext;
 import com.example.financas.investment.client.MarketQuoteProvider;
-import com.example.financas.investment.domain.enums.AssetClass;
-import com.example.financas.investment.domain.enums.AssetsStatus;
-import com.example.financas.investment.domain.enums.RiskProfile;
 import com.example.financas.investment.repository.AssetQuoteRepository;
-import com.example.financas.investment.service.AssetCandidateSelector;
+import com.example.financas.investment.service.PortfolioQuoteService;
 import com.example.financas.investment.service.QuoteRefreshService;
 import com.example.financas.pluggy.PluggyPostgresBase;
 import org.junit.jupiter.api.AfterEach;
@@ -19,14 +16,13 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 
-/** Lista de ativos, cotacoes e contador em PostgreSQL real: a aplicacao le, so o sistema grava. */
+/** Ativos das carteiras, cotacoes e contador em PostgreSQL real: a aplicacao le, so o sistema grava. */
 class QuoteRefreshIT extends PluggyPostgresBase {
 
     @MockitoBean
@@ -34,20 +30,32 @@ class QuoteRefreshIT extends PluggyPostgresBase {
     @Autowired
     private QuoteRefreshService refreshService;
     @Autowired
-    private AssetCandidateSelector selector;
+    private PortfolioQuoteService quoteService;
     @Autowired
     private AssetQuoteRepository quoteRepository;
     @Autowired
     private JdbcTemplate jdbc;
 
     private Person person;
+    private Person other;
 
     @BeforeEach
     void seed() {
         person = seedPerson();
+        other = seedPerson();
+        hold(person, "PETR4", false);
+        hold(other, "PETR4", false);
+        hold(other, "HGLG11", false);
+        hold(other, "VALE3", true);
         when(provider.isEnabled()).thenReturn(true);
         when(provider.source()).thenReturn("brapi.dev");
         when(provider.quote(anyString())).thenReturn(new MarketQuoteProvider.Quote(new BigDecimal("10.5"), LocalDate.now()));
+    }
+
+    private void hold(Person p, String code, boolean deleted) {
+        owner().update("INSERT INTO investment_position (id, user_id, type, subtype, code, name, balance, quantity, synced_at, deleted_at, created_at, updated_at) "
+                + "VALUES (?, ?, 'EQUITY', 'STOCK', ?, 'Ativo', 21, 2, now(), CASE WHEN ? THEN now() END, now(), now())",
+                java.util.UUID.randomUUID(), p.userId(), code, deleted);
     }
 
     @AfterEach
@@ -58,15 +66,18 @@ class QuoteRefreshIT extends PluggyPostgresBase {
     }
 
     @Test
-    void refresh_updatesTheTwentyAssetsOnceADayAndTheUserCanReadThem() {
+    void refresh_updatesEachHeldAssetOnceADayAndTheUserSeesOnlyOwn() {
         refreshService.refresh();
         refreshService.refresh();
 
-        assertThat(owner().queryForObject("SELECT used FROM market_data_usage WHERE counter = 'requests'", Integer.class)).isEqualTo(20);
+        assertThat(owner().queryForObject("SELECT used FROM market_data_usage WHERE counter = 'requests'", Integer.class)).isEqualTo(2);
         UserContext.runAs(person.userId(), () -> {
-            var selection = selector.select(RiskProfile.MODERATE, List.of(AssetClass.REAL_ESTATE_FUNDS));
-            assertThat(selection.status()).isEqualTo(AssetsStatus.AVAILABLE);
-            assertThat(selection.candidates()).hasSize(6);
+            var result = quoteService.quotes(person.userId());
+            assertThat(result.incomplete()).isFalse();
+            assertThat(result.quotes()).singleElement().satisfies(q -> {
+                assertThat(q.code()).isEqualTo("PETR4");
+                assertThat(q.marketValue()).isEqualTo("21.00");
+            });
             assertThatThrownBy(() -> inTx(() -> jdbc.update("UPDATE asset_quote SET price = 1")))
                     .isInstanceOf(DataAccessException.class);
         });
