@@ -290,4 +290,37 @@ class TransactionsRepositoryIT extends PluggyPostgresBase {
         assertThat(dtoB.amountMedia()).isEqualByComparingTo("0.00");
         assertThat(dtoB.expectedReturn()).isEqualByComparingTo("0.00");
     }
+
+    @Test
+    void sumIncomeByCategory_asUser_groupsOwnIncomeAndHidesOtherUserByRls() {
+        seedCardScenario();                                                          // 200 na conta e 50 manual
+        seedTransaction(a.account1(), "1000.00", "Food", "2026-03-05T12:00:00Z");
+        owner().update("UPDATE tb_transactions SET own_transfer = true WHERE user_id = ? AND amount = 1000", a.userId());
+        seedTransaction(b.account1(), "999.00", "Salary", "2026-03-05T12:00:00Z");
+        OffsetDateTime start = at("2026-03-01T00:00:00Z");
+        OffsetDateTime end = at("2026-04-01T00:00:00Z");
+
+        UserContext.runAs(a.userId(), () -> inTx(() -> {
+            assertThat(transactionsRepository.sumIncomeByCategory(a.userId(), start, end))
+                    .singleElement().satisfies(d -> {
+                        assertThat(d.categoryId()).isEqualTo(defaultCategoryId("Salary"));
+                        assertThat(d.total()).isEqualByComparingTo("250.00");
+                    });
+            assertThat(transactionsRepository.sumIncomeByCategory(b.userId(), start, end)).isEmpty();
+            return null;
+        }));
+    }
+
+    @Test
+    void sumIncomeByCategory_saoPauloMonthBoundary_endIsExclusive() {
+        seedTransaction(a.account1(), "10.00", "Salary", "2026-12-01T02:59:59Z");
+        seedTransaction(a.account1(), "20.00", "Salary", "2026-12-01T03:00:00Z");
+
+        UserContext.runAs(a.userId(), () -> inTx(() -> {
+            assertThat(transactionsRepository.sumIncomeByCategory(a.userId(),
+                    at("2026-11-01T00:00:00-03:00"), at("2026-12-01T00:00:00-03:00")))
+                    .singleElement().satisfies(d -> assertThat(d.total()).isEqualByComparingTo("10.00"));
+            return null;
+        }));
+    }
 }
