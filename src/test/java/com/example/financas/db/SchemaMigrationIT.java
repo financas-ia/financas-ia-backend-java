@@ -123,6 +123,15 @@ class SchemaMigrationIT extends PostgresIT {
     }
 
     @Test
+    void transactions_v34_removedAtAnulavelSemDefault() {
+        assertThat(jdbc.queryForObject(
+                "SELECT data_type || ':' || datetime_precision || ':' || is_nullable || ':' || coalesce(column_default, '') "
+                        + "FROM information_schema.columns "
+                        + "WHERE table_name = 'tb_transactions' AND column_name = 'removed_at'", String.class))
+                .isEqualTo("timestamp with time zone:6:YES:");
+    }
+
+    @Test
     void expenseReport_v35_constraintsIndexPoliciesEGrants() {
         assertThat(jdbc.queryForList(
                 "SELECT conname FROM pg_constraint WHERE conrelid IN ('public.expense_report'::regclass, "
