@@ -7,7 +7,7 @@ import java.time.Duration;
 
 /** Configuracao do agente de investimentos (prefixo {@code financas.ai.investment}); os padroes valem se a propriedade faltar. */
 @ConfigurationProperties("financas.ai.investment")
-public record InvestmentAiProperties(@DefaultValue Chat chat) {
+public record InvestmentAiProperties(@DefaultValue Chat chat, @DefaultValue Recommendation recommendation) {
 
     public record Chat(
             @DefaultValue("1000") int maxInputChars,
@@ -19,6 +19,13 @@ public record InvestmentAiProperties(@DefaultValue Chat chat) {
 
         public AiProperties.Chat limits() {
             return new AiProperties.Chat(maxInputChars, maxOutputTokens, rateLimit);
+        }
+    }
+
+    /** Desligada por padrao: ligar exige as condicoes de abertura da spec (CVM, Gemini pago, planos da Pluggy e da brapi). */
+    public record Recommendation(@DefaultValue("false") boolean enabled, AiProperties.RateLimit rateLimit) {
+        public Recommendation {
+            rateLimit = rateLimit == null ? new AiProperties.RateLimit(3, Duration.ofDays(1)) : rateLimit;
         }
     }
 }

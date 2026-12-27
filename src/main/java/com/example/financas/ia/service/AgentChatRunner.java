@@ -5,6 +5,7 @@ import com.example.financas.ia.ratelimit.AiRateLimiter;
 import com.example.financas.shared.exception.dto.BadRequestException;
 import com.example.financas.user.domain.entity.User;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.client.advisor.api.Advisor;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
@@ -42,8 +43,10 @@ public class AgentChatRunner {
 
     /**
      * @param systemPrompt avaliado so depois do limite de uso e da validacao, na thread do chamador
+     * @param advisors     filtros proprios do agente; com ordem maior que a da memoria, agem antes de a resposta ser gravada
      */
-    public String chat(AiAgent agent, AiProperties.Chat limits, String message, User user, Supplier<String> systemPrompt) {
+    public String chat(AiAgent agent, AiProperties.Chat limits, String message, User user, Supplier<String> systemPrompt,
+                       Advisor... advisors) {
         this.rateLimiter.check(user.getId(), agent.operation(), limits.rateLimit().max(), limits.rateLimit().window());
 
         if (message == null || message.isBlank()) {
@@ -61,7 +64,10 @@ public class AgentChatRunner {
         // roda em outra thread, sem transacao/SecurityContext: so o ChatClient aqui dentro
         return this.callExecutor.call(agent.operation(), () -> {
             String reply = this.chatClient.prompt(prompt)
-                    .advisors(a -> a.param(ChatMemory.CONVERSATION_ID, conversationId))
+                    .advisors(a -> {
+                        a.param(ChatMemory.CONVERSATION_ID, conversationId);
+                        a.advisors(advisors);
+                    })
                     .call()
                     .content();
             return reply == null || reply.isBlank() ? null : reply;

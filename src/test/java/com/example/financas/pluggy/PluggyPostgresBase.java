@@ -75,6 +75,7 @@ public abstract class PluggyPostgresBase extends PostgresIT {
             owner().update("DELETE FROM tb_transactions WHERE user_id = ?", u);
             owner().update("DELETE FROM category WHERE owner_id = ?", u);
             owner().update("DELETE FROM account WHERE item_id IN (SELECT id FROM tb_items WHERE users_id = ?)", u);
+            owner().update("DELETE FROM investment_position WHERE user_id = ?", u);
             owner().update("DELETE FROM tb_items WHERE users_id = ?", u);
             owner().update("DELETE FROM forecast WHERE user_id = ?", u);
             owner().update("DELETE FROM budget WHERE users_id = ?", u);

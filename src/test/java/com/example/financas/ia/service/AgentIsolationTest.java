@@ -43,11 +43,14 @@ class AgentIsolationTest {
 
     private static final int MAX = 2;
     private static final String ACCOUNTS_DATA = "Despesas do mês: R$ 1234.56";
+    private static final String PORTFOLIO_DATA = "CDB Banco Fictício: 40,00%";
 
     private final Map<String, Long> counters = new HashMap<>();
     private String lastPrompt;
+    private String modelReply = "resposta";
     private ChatMemory memory;
     private FinancialContextBuilder financialContext;
+    private InvestmentContextBuilder investmentContext;
     private ChatService accounts;
     private InvestmentChatService investments;
     private User user;
@@ -62,7 +65,7 @@ class AgentIsolationTest {
 
         ChatModel model = prompt -> {
             lastPrompt = prompt.getInstructions().stream().map(Message::getText).collect(Collectors.joining("\n"));
-            return new ChatResponse(List.of(new Generation(new AssistantMessage("resposta"))));
+            return new ChatResponse(List.of(new Generation(new AssistantMessage(modelReply))));
         };
         memory = MessageWindowChatMemory.builder().chatMemoryRepository(new InMemoryChatMemoryRepository())
                 .maxMessages(28).build();
@@ -77,8 +80,11 @@ class AgentIsolationTest {
         financialContext = mock(FinancialContextBuilder.class);
         when(financialContext.build(any(UUID.class))).thenReturn(ACCOUNTS_DATA);
         accounts = new ChatService(runner, props, financialContext, new ChatPromptFactory());
+        investmentContext = mock(InvestmentContextBuilder.class);
+        when(investmentContext.build(any(UUID.class))).thenReturn(PORTFOLIO_DATA);
         investments = new InvestmentChatService(runner,
-                new InvestmentAiProperties(new InvestmentAiProperties.Chat(1000, 800, limit)), new InvestmentPromptFactory());
+                new InvestmentAiProperties(new InvestmentAiProperties.Chat(1000, 800, limit), null), investmentContext,
+                new InvestmentPromptFactory());
     }
 
     @SuppressWarnings("unchecked")
@@ -97,7 +103,7 @@ class AgentIsolationTest {
 
         investments.chat("o que é CDB?", user);
 
-        assertThat(lastPrompt).contains("o que é CDB?")
+        assertThat(lastPrompt).contains("o que é CDB?").contains(PORTFOLIO_DATA)
                 .doesNotContain("gastei demais no mercado").doesNotContain(ACCOUNTS_DATA);
     }
 
@@ -107,7 +113,8 @@ class AgentIsolationTest {
 
         accounts.chat("quanto gastei?", user);
 
-        assertThat(lastPrompt).contains("quanto gastei?").contains(ACCOUNTS_DATA).doesNotContain("o que é CDB?");
+        assertThat(lastPrompt).contains("quanto gastei?").contains(ACCOUNTS_DATA)
+                .doesNotContain("o que é CDB?").doesNotContain(PORTFOLIO_DATA);
     }
 
     @Test
@@ -116,6 +123,31 @@ class AgentIsolationTest {
         investments.chat("e LCI?", user);
 
         assertThat(lastPrompt).contains("o que é CDB?").contains("e LCI?");
+    }
+
+    @Test
+    void chat_replyWithUnknownTicker_isReplacedAndOriginalIsNotStored() {
+        modelReply = "Compre PETR4 agora";
+
+        assertThat(investments.chat("o que comprar?", user)).isEqualTo(InvestmentReplyGuard.REPLACEMENT);
+
+        assertThat(memory.get(AiAgent.INVESTMENTS.conversationId(user.getId())))
+                .extracting(Message::getText).containsExactly("o que comprar?", InvestmentReplyGuard.REPLACEMENT);
+    }
+
+    @Test
+    void chat_replyWithTickerFromQuestionOrContext_isKept() {
+        modelReply = "PETR4 e HGLG11 são negociados na B3";
+        when(investmentContext.build(any(UUID.class))).thenReturn("Posições: HGLG11 10,00%");
+
+        assertThat(investments.chat("o que é petr4?", user)).isEqualTo(modelReply);
+    }
+
+    @Test
+    void chat_accountsReplyWithTicker_isNotFiltered() {
+        modelReply = "Compra PETR4 na fatura";
+
+        assertThat(accounts.chat("e essa compra?", user)).isEqualTo(modelReply);
     }
 
     @Test
@@ -173,6 +205,6 @@ class AgentIsolationTest {
         accounts.chat("quanto gastei?", user);
 
         verify(financialContext).build(user.getId());
-        assertThat(lastPrompt).doesNotContain(new InvestmentPromptFactory().systemPrompt());
+        verifyNoInteractions(investmentContext);
     }
 }

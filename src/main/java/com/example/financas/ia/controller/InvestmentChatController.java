@@ -29,8 +29,8 @@ public class InvestmentChatController {
 
     @PostMapping("/chat")
     @Operation(summary = "Conversa com o agente de investimentos",
-            description = "Explica conceitos de investimento. Não acessa contas, transações, orçamento nem carteira, e não "
-                    + "recomenda ativos. A conversa é sempre a do usuário autenticado e é separada da conversa de "
+            description = "Explica conceitos e analisa a carteira importada. Não acessa contas, transações nem orçamento, e "
+                    + "não recomenda ativos. A conversa é sempre a do usuário autenticado e é separada da conversa de "
                     + "/ia/chat; um identificador de conversa enviado pelo cliente é ignorado")
     @ApiResponse(responseCode = "200", description = "Resposta do agente")
     @ApiResponse(responseCode = "400", description = "Mensagem vazia ou maior que o limite")

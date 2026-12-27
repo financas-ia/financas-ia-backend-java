@@ -42,6 +42,8 @@ class PluggyItemServiceTest {
     private AccountRepository accountRepository;
     private PluggyApiService api;
     private PluggyService pluggyService;
+    private final com.example.financas.investment.service.InvestmentSyncService investmentSyncService =
+            mock(com.example.financas.investment.service.InvestmentSyncService.class);
     private PluggyItemService service;
     private final UUID userId = UUID.randomUUID();
     private final UUID itemId = UUID.randomUUID();
@@ -57,7 +59,7 @@ class PluggyItemServiceTest {
         pluggyService = mock(PluggyService.class);
         PlatformTransactionManager tm = mock(PlatformTransactionManager.class);
         when(tm.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
-        service = new PluggyItemService(itemRepository, accountRepository, client, pluggyService,
+        service = new PluggyItemService(itemRepository, accountRepository, client, pluggyService, investmentSyncService,
                 Clock.fixed(NOW, ZoneOffset.UTC), tm, "", "", Duration.ofMinutes(5));
         item = new Item();
         item.setId(itemId);

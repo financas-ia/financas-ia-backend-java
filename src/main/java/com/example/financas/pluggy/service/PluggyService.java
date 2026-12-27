@@ -5,6 +5,7 @@ import ai.pluggy.client.response.ItemResponse;
 import ai.pluggy.client.response.Transaction;
 import com.example.financas.config.db.SystemContext;
 import com.example.financas.config.db.UserContext;
+import com.example.financas.investment.service.InvestmentSyncService;
 import com.example.financas.shared.exception.NotFoundException;
 import com.example.financas.pluggy.domain.dto.SaveItemDTO;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
@@ -33,6 +34,7 @@ public class PluggyService {
     private final ItemRepository itemRepository;
     private final AccountRepository accountRepository;
     private final WebhookService webhookService;
+    private final InvestmentSyncService investmentSyncService;
     private final Clock clock;
     private final TransactionTemplate transactionTemplate;
 
@@ -41,10 +43,11 @@ public class PluggyService {
     private static final ZoneId SAO_PAULO = ZoneId.of("America/Sao_Paulo");
 
     public PluggyService(ItemRepository itemRepository, AccountRepository accountRepository, WebhookService webhookService,
-                         Clock clock, PlatformTransactionManager transactionManager) {
+                         InvestmentSyncService investmentSyncService, Clock clock, PlatformTransactionManager transactionManager) {
         this.itemRepository = itemRepository;
         this.accountRepository = accountRepository;
         this.webhookService = webhookService;
+        this.investmentSyncService = investmentSyncService;
         this.clock = clock;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
@@ -70,6 +73,8 @@ public class PluggyService {
             webhookService.resolveItemAfterConflict(itemResponse.getId());
             persistStartAccount(itemResponse, user, accounts, transactions);
         }
+        // Depois do commit e sem lancar: falha nos investimentos nao desfaz contas e transacoes.
+        investmentSyncService.sync(data.itemId());
     }
 
     static final String ITEM_UNIQUE_CONSTRAINT = "uk_tb_items_pluggy_item_id";
@@ -166,10 +171,11 @@ public class PluggyService {
             List<AccountEntity> accounts = accountRepository.findByItem(item);
             accounts.forEach(a -> a.setActive(false));
             accountRepository.saveAll(accounts);
+            investmentSyncService.deactivateItem(item.getId());
         });
     }
 
-    /** HTTP primeiro (fora de transacao); depois contas, transacoes e status do item numa transacao so. */
+    /** HTTP primeiro (fora de transacao); depois contas, transacoes e status do item numa transacao so; por fim, os investimentos. */
     public void syncItem(String pluggyItemId) {
         LocalDate from = incrementalFrom(findItem(pluggyItemId));
         List<Account> accounts = webhookService.fetchAccounts(pluggyItemId);
@@ -184,6 +190,7 @@ public class PluggyService {
             item.setLastSyncedAt(Instant.now(clock));
             itemRepository.save(item);
         });
+        investmentSyncService.sync(pluggyItemId);
     }
 
     /** Data inicial da sincronizacao incremental; nula (carga completa) se o item nunca sincronizou. */
