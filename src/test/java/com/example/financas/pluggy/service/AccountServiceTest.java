@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -75,6 +76,8 @@ class AccountServiceTest {
         Item item = new Item();
         item.setInstitutionName("Banco Exemplo");
         item.setInstitutionImageUrl("http://img/banco.png");
+        item.setId(UUID.randomUUID());
+        item.setPluggyItemId("pluggy-item-123");
         accountEntity.setItem(item);
 
         when(accountRepository.findByUser(userId, safePageable))
@@ -87,6 +90,30 @@ class AccountServiceTest {
         assertEquals("12345-6", result.getContent().get(0).number());
         assertEquals("Banco Exemplo", result.getContent().get(0).institutionName());
         assertEquals("http://img/banco.png", result.getContent().get(0).institutionImageUrl());
+        assertEquals(item.getId(), result.getContent().get(0).itemId());
+        assertTrue(result.getContent().get(0).active());
+    }
+
+    @Test
+    void findMyAccounts_inactiveAccount_isListedAsInactive() {
+        UUID userId = UUID.randomUUID();
+        User user = userWithId(userId, RoleUser.USER);
+        Item item = new Item();
+        item.setId(UUID.randomUUID());
+        AccountEntity accountEntity = new AccountEntity();
+        accountEntity.setId(UUID.randomUUID());
+        accountEntity.setItem(item);
+        accountEntity.setActive(false);
+
+        when(accountRepository.findByUser(userId, safePageable))
+                .thenReturn(new PageImpl<>(List.of(accountEntity), pageable, 1));
+
+        Page<AccountResponseDTO> result = accountService.findMyAccounts(user, pageable);
+
+        assertEquals(1, result.getTotalElements());
+        assertEquals(accountEntity.getId(), result.getContent().get(0).id());
+        assertEquals(item.getId(), result.getContent().get(0).itemId());
+        assertFalse(result.getContent().get(0).active());
     }
 
     @Test
