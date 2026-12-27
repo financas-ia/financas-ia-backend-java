@@ -38,9 +38,10 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
             SELECT new com.example.financas.pluggy.domain.dto.CreateBudgetDTO(
              t.user,
              COALESCE(-SUM(CASE WHEN t.amount < 0 THEN t.amount ELSE 0 END), 0),
-             COALESCE(SUM(CASE WHEN t.amount > 0 THEN t.amount ELSE 0 END), 0)
+             COALESCE(SUM(CASE WHEN t.amount > 0 AND (a.id IS NULL OR UPPER(a.type) <> 'CREDIT') THEN t.amount ELSE 0 END), 0)
             )
             FROM Transactions t
+            LEFT JOIN t.account a
             WHERE t.date >= :start
             AND t.date < :end
             AND t.user IN :users
@@ -117,10 +118,12 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
     @Query("""
             SELECT COALESCE(SUM(t.amount), 0)
             FROM Transactions t
+            LEFT JOIN t.account a
             WHERE t.user.id = :userId
             AND t.date >= :start
             AND t.date < :end
             AND t.amount > 0
+            AND (a.id IS NULL OR UPPER(a.type) <> 'CREDIT')
             """)
     BigDecimal sumIncomeByUserAndPeriod(@Param("userId") UUID userId,
                                         @Param("start") OffsetDateTime start,

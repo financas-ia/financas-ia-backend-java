@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -39,13 +40,27 @@ public class PluggyTransactionMapper {
         Transactions entity = new Transactions();
         entity.setPluggyTransactionsId(dto.getId());
         entity.setDescription(dto.getDescription());
-        entity.setAmount(MoneyUtil.fromDouble(dto.getAmount()));
         entity.setDate(date);
         entity.setCategoryId(categoryResolver.resolve(dto.getCategory()).getId());
         entity.setType(dto.getType() != null ? dto.getType().getValue() : null);
+        entity.setAmount(normalizeSign(MoneyUtil.fromDouble(dto.getAmount()), entity.getType(), account));
         entity.setAccount(account);
         entity.setMonthYear(monthYear(date));
         return Optional.of(entity);
+    }
+
+    /**
+     * Conta CREDIT: a Pluggy envia compra positiva e pagamento negativo, o contrario da convencao do sistema
+     * (despesa negativa). O sinal vem do {@code type}; sem {@code type}, inverte o do payload.
+     */
+    private static BigDecimal normalizeSign(BigDecimal amount, String type, AccountEntity account) {
+        if (!"CREDIT".equalsIgnoreCase(account.getType())) {
+            return amount;
+        }
+        if ("DEBIT".equals(type)) {
+            return amount.abs().negate();
+        }
+        return "CREDIT".equals(type) ? amount.abs() : amount.negate();
     }
 
     /** Mes de referencia no fuso America/Sao_Paulo, formato MM/yyyy. */

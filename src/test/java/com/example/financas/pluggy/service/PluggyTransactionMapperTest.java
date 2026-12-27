@@ -102,4 +102,45 @@ class PluggyTransactionMapperTest {
     void monthYear_utcInstant_formatsInSaoPaulo() {
         assertEquals("12/2025", PluggyTransactionMapper.monthYear(OffsetDateTime.parse("2026-01-01T01:00:00Z")));
     }
+
+    private static AccountEntity accountOfType(String type) {
+        AccountEntity account = new AccountEntity();
+        account.setType(type);
+        return account;
+    }
+
+    private BigDecimal amountOf(String accountType, double amount, TransactionType type) {
+        return mapper.toEntity(tx("c", amount, "2026-03-10T10:00:00.000Z", "Food", type), accountOfType(accountType))
+                .orElseThrow().getAmount();
+    }
+
+    @Test
+    void toEntity_creditAccountDebit_storesNegative() {
+        assertEquals(new BigDecimal("-100.00"), amountOf("CREDIT", 100.0, TransactionType.DEBIT));
+        assertEquals(new BigDecimal("-100.00"), amountOf("credit", -100.0, TransactionType.DEBIT));
+    }
+
+    @Test
+    void toEntity_creditAccountCredit_storesPositive() {
+        assertEquals(new BigDecimal("100.00"), amountOf("CREDIT", -100.0, TransactionType.CREDIT));
+        assertEquals(new BigDecimal("100.00"), amountOf("CREDIT", 100.0, TransactionType.CREDIT));
+    }
+
+    @Test
+    void toEntity_creditAccountWithoutType_invertsSignAndKeepsTypeNull() {
+        Transactions t = mapper.toEntity(
+                tx("c", 100.0, "2026-03-10T10:00:00.000Z", "Food", null), accountOfType("CREDIT")).orElseThrow();
+
+        assertEquals(new BigDecimal("-100.00"), t.getAmount());
+        assertNull(t.getType());
+        assertEquals(new BigDecimal("100.00"), amountOf("CREDIT", -100.0, null));
+    }
+
+    @Test
+    void toEntity_bankOrUnknownAccount_keepsPayloadSign() {
+        assertEquals(new BigDecimal("-50.00"), amountOf("BANK", -50.0, TransactionType.DEBIT));
+        assertEquals(new BigDecimal("50.00"), amountOf("BANK", 50.0, TransactionType.CREDIT));
+        assertEquals(new BigDecimal("50.00"), amountOf("BANK", 50.0, TransactionType.DEBIT));
+        assertEquals(new BigDecimal("50.00"), amountOf(null, 50.0, TransactionType.DEBIT));
+    }
 }
