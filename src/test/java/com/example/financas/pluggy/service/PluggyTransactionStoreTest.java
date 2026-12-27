@@ -119,6 +119,21 @@ class PluggyTransactionStoreTest {
     }
 
     @Test
+    void upsert_removidoQueVoltaAserEnviado_limpaAMarca() {
+        AccountEntity acc = account();
+        Transactions existing = tx(acc, "p1", "-1.00", "A", UUID.randomUUID());
+        existing.setRemovedAt(java.time.Instant.parse("2026-03-10T00:00:00Z"));
+        when(repository.findByAccountInAndPluggyTransactionsIdIn(any(), any())).thenReturn(List.of(existing));
+
+        PluggyTransactionStore.UpsertResult result =
+                store.upsert(List.of(tx(acc, "p1", "-1.00", "A", UUID.randomUUID())));
+
+        assertThat(existing.getRemovedAt()).isNull();
+        assertThat(result.inserted()).isZero();
+        assertThat(result.updated()).isEqualTo(1);
+    }
+
+    @Test
     void upsert_listaVazia_naoAcessaORepositorio() {
         assertThat(store.upsert(List.of()).inserted()).isZero();
         verify(repository, never()).saveAll(any());

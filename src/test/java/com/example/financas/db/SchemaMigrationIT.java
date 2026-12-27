@@ -123,6 +123,15 @@ class SchemaMigrationIT extends PostgresIT {
     }
 
     @Test
+    void transactions_v34_removedAtAnulavelSemDefault() {
+        assertThat(jdbc.queryForObject(
+                "SELECT data_type || ':' || datetime_precision || ':' || is_nullable || ':' || coalesce(column_default, '') "
+                        + "FROM information_schema.columns "
+                        + "WHERE table_name = 'tb_transactions' AND column_name = 'removed_at'", String.class))
+                .isEqualTo("timestamp with time zone:6:YES:");
+    }
+
+    @Test
     void papelDaAplicacao_naoEhSuperusuarioNemBypassRlsNemDono() {
         Boolean superuser = jdbc.queryForObject(
                 "SELECT rolsuper FROM pg_roles WHERE rolname = 'financas_app'", Boolean.class);

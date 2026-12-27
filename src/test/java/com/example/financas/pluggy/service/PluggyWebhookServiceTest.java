@@ -181,6 +181,34 @@ class PluggyWebhookServiceTest {
         assertEquals("origem-1", seen.get());
     }
 
+    private static PluggyWebhookRequest deletion(String eventId) {
+        return new PluggyWebhookRequest(eventId, "transactions/deleted", "i-1", "acc-1", java.util.List.of("t-1"));
+    }
+
+    @Test
+    void receive_transactionsDeletedRepetido_repassaOsIdsUmaVez() {
+        when(eventRepository.register(any(), eq("e-1"), any(), any(), any())).thenReturn(1, 0);
+
+        service.receive(deletion("e-1"));
+        service.receive(deletion("e-1"));
+
+        verify(pluggyService, times(1)).process(PluggyWebhookEvent.TRANSACTIONS_DELETED, "i-1",
+                java.util.List.of("t-1"));
+        verify(eventRepository).updateStatus(eq("e-1"), eq(WebhookEvent.DONE), any());
+    }
+
+    @Test
+    void receive_transactionsDeletedComFalha_marcaEventoFailedSemMarcarItem() {
+        when(eventRepository.register(any(), eq("e-1"), any(), any(), any())).thenReturn(1);
+        doThrow(new IllegalStateException("fora")).when(pluggyService)
+                .process(PluggyWebhookEvent.TRANSACTIONS_DELETED, "i-1", java.util.List.of("t-1"));
+
+        service.receive(deletion("e-1"));
+
+        verify(eventRepository).updateStatus(eq("e-1"), eq(WebhookEvent.FAILED), any());
+        verify(pluggyService, never()).markItemError(any());
+    }
+
     @Test
     void parse_aceitaFormatoDaPluggyEEnum() {
         assertEquals(Optional.of(PluggyWebhookEvent.TRANSACTIONS_DELETED), PluggyWebhookEvent.parse("transactions/deleted"));

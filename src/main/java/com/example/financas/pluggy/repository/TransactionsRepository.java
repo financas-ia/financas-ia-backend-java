@@ -15,6 +15,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
@@ -25,19 +26,27 @@ import java.util.UUID;
 public interface TransactionsRepository extends JpaRepository<Transactions, UUID>, JpaSpecificationExecutor<Transactions> {
     /**
      * Linhas que compoem a despesa (ADR-013): valores negativos e estornos de cartao, que abatem. O pagamento de
-     * fatura fica fora quando o dono do lancamento tem cartao ativo, e a transferencia entre contas proprias fica
-     * sempre fora. Os totais sao limitados a zero por grupo.
+     * fatura fica fora quando o mesmo usuario tem ao menos uma compra em conta {@code CREDIT} (ativa ou nao) nos 40
+     * dias ate a data do pagamento. Transferencia entre contas proprias e lancamento removido ficam sempre fora. Os
+     * totais sao limitados a zero por grupo.
      */
     String COUNTS_AS_EXPENSE = """
-            (t.ownTransfer = false AND (t.cardMovement = com.example.financas.pluggy.domain.entity.CardMovement.REFUND
+            (t.removedAt IS NULL AND t.ownTransfer = false
+             AND (t.cardMovement = com.example.financas.pluggy.domain.entity.CardMovement.REFUND
              OR (t.amount < 0 AND (t.cardMovement IS NULL OR NOT EXISTS (
-                 SELECT card.id FROM AccountEntity card
-                 WHERE card.item.user.id = t.user.id AND card.active = true AND UPPER(card.type) = 'CREDIT')))))
+                 SELECT purchase.id FROM Transactions purchase JOIN purchase.account card
+                 WHERE purchase.user.id = t.user.id AND UPPER(card.type) = 'CREDIT' AND purchase.amount < 0
+                 AND purchase.removedAt IS NULL
+                 AND purchase.date >= t.date - 40 day AND purchase.date <= t.date)))))
             """;
 
-    /** Receita: valores positivos fora do cartao e que nao sao transferencia propria. Exige {@code LEFT JOIN t.account a}. */
+    /**
+     * Receita: valores positivos fora do cartao, que nao sao transferencia propria nem foram removidos. Exige
+     * {@code LEFT JOIN t.account a}.
+     */
     String COUNTS_AS_INCOME = """
-            (t.amount > 0 AND t.ownTransfer = false AND (a.id IS NULL OR UPPER(a.type) <> 'CREDIT'))
+            (t.removedAt IS NULL AND t.amount > 0 AND t.ownTransfer = false
+             AND (a.id IS NULL OR UPPER(a.type) <> 'CREDIT'))
             """;
 
     boolean existsByCategoryId(UUID categoryId);
@@ -49,8 +58,25 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
     @Query("SELECT t.pluggyTransactionsId FROM Transactions t WHERE t.account IN :accounts")
     Set<String> findByAccount(@Param("accounts") List<AccountEntity> accounts);
 
+    /** Inclui os removidos: o upsert precisa acha-los para nao duplicar. */
     List<Transactions> findByAccountInAndPluggyTransactionsIdIn(Collection<AccountEntity> accounts,
                                                                 Collection<String> pluggyTransactionsIds);
+
+    /**
+     * Marca como removidos os lancamentos importados das contas do item cujos ids da Pluggy foram informados. Manuais e
+     * lancamentos ja marcados ficam como estao. Devolve quantos foram marcados.
+     */
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("""
+            UPDATE Transactions t SET t.removedAt = :removedAt
+            WHERE t.removedAt IS NULL
+            AND t.source = com.example.financas.pluggy.domain.entity.TransactionSource.PLUGGY
+            AND t.pluggyTransactionsId IN :pluggyTransactionsIds
+            AND t.account.id IN (SELECT a.id FROM AccountEntity a WHERE a.item.pluggyItemId = :pluggyItemId)
+            """)
+    int markRemoved(@Param("pluggyItemId") String pluggyItemId,
+                    @Param("pluggyTransactionsIds") Collection<String> pluggyTransactionsIds,
+                    @Param("removedAt") Instant removedAt);
 
     @Query("""
             SELECT new com.example.financas.pluggy.domain.dto.CreateBudgetDTO(
@@ -65,6 +91,7 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
             WHERE t.date >= :start
             AND t.date < :end
             AND t.user IN :users
+            AND t.removedAt IS NULL
             GROUP BY t.user
             """)
     List<CreateBudgetDTO> calculateMedia(@Param("start") OffsetDateTime start,
@@ -111,6 +138,7 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
             FROM Transactions t
             WHERE t.user.id = :userId
             AND t.id = :transactionsId
+            AND t.removedAt IS NULL
             """)
     Optional<Transactions> findByUserIdAndTransactionId(@Param("userId") UUID userId, @Param("transactionsId") UUID transactionsId);
 
@@ -119,6 +147,7 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
             FROM Transactions t
             WHERE t.user = :user
             AND t.date >= :startDate
+            AND t.removedAt IS NULL
             """)
     List<Transactions> find3MonthsAgo(@Param("user") User user,
                                       @Param("startDate") OffsetDateTime date);
@@ -146,13 +175,14 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
                                         @Param("start") OffsetDateTime start,
                                         @Param("end") OffsetDateTime end);
 
-    /** Existe alguma transacao do usuario no periodo [start, end). */
+    /** Existe alguma transacao nao removida do usuario no periodo [start, end). */
     @Query("""
             SELECT COUNT(t) > 0
             FROM Transactions t
             WHERE t.user.id = :userId
             AND t.date >= :start
             AND t.date < :end
+            AND t.removedAt IS NULL
             """)
     boolean existsByUserAndPeriod(@Param("userId") UUID userId,
                                   @Param("start") OffsetDateTime start,
@@ -218,7 +248,7 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
                                                              @Param("start") OffsetDateTime start,
                                                              @Param("end") OffsetDateTime end);
 
-    /** Data do primeiro lancamento do usuario (qualquer sinal); nulo se nao ha lancamentos. */
-    @Query("SELECT MIN(t.date) FROM Transactions t WHERE t.user.id = :userId")
+    /** Data do primeiro lancamento nao removido do usuario (qualquer sinal); nulo se nao ha lancamentos. */
+    @Query("SELECT MIN(t.date) FROM Transactions t WHERE t.user.id = :userId AND t.removedAt IS NULL")
     OffsetDateTime findFirstDateByUserId(@Param("userId") UUID userId);
 }

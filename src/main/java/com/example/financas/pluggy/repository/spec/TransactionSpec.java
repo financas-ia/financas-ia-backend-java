@@ -16,6 +16,10 @@ public class TransactionSpec {
         };
     }
 
+    public static Specification<Transactions> notRemoved() {
+        return (root, query, builder) -> builder.isNull(root.get("removedAt"));
+    }
+
     public static Specification<Transactions> hasDescription(String description) {
         return ((root, query, builder) -> {
             if (description == null || description.isBlank()) return null;

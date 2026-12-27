@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
@@ -106,21 +107,27 @@ public class PluggyWebhookService {
             log.warn("Webhook Pluggy: evento {} sem eventId, processado sem deduplicacao", event);
         }
         count(event.name(), "accepted");
-        executor.execute(mdcDecorator.decorate(() -> process(event, itemId, eventId)));
+        List<String> transactionIds = request.transactionIds();
+        executor.execute(mdcDecorator.decorate(() -> process(event, itemId, eventId, transactionIds)));
     }
 
-    void process(PluggyWebhookEvent event, String itemId, String eventId) {
+    void process(PluggyWebhookEvent event, String itemId, String eventId, List<String> transactionIds) {
         long start = System.nanoTime();
         try {
-            processInternal(event, itemId, eventId);
+            processInternal(event, itemId, eventId, transactionIds);
         } finally {
             recordProcessing(event, System.nanoTime() - start);
         }
     }
 
-    private void processInternal(PluggyWebhookEvent event, String itemId, String eventId) {
+    private void processInternal(PluggyWebhookEvent event, String itemId, String eventId,
+                                 List<String> transactionIds) {
         try {
-            pluggyService.process(event, itemId);
+            if (event == PluggyWebhookEvent.TRANSACTIONS_DELETED) {
+                pluggyService.process(event, itemId, transactionIds);
+            } else {
+                pluggyService.process(event, itemId);
+            }
             finish(eventId, WebhookEvent.DONE);
         } catch (RuntimeException e) {
             // O erro e registrado sem corpo/PII; o item fica em ERROR e o evento em FAILED (um reenvio reprocessa).
