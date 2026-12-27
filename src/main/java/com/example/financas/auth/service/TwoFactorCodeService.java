@@ -85,6 +85,6 @@ public class TwoFactorCodeService {
     }
 
     public Instant genExpirationTime() {
-        return Instant.now(clock).plus(10, java.time.temporal.ChronoUnit.MINUTES);
+        return Instant.now(clock).plus(MailService.CODE_TTL);
     }
 }
