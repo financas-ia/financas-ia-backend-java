@@ -45,9 +45,13 @@ public class Item {
     @JoinColumn(name = "users_id", nullable = false)
     private User user;
 
-    /** Ultima sincronizacao concluida; base do filtro {@code from} da sincronizacao incremental. */
+    /** Ultima sincronizacao concluida; base do filtro {@code dateFrom} da sincronizacao incremental. */
     @Column(name = "last_synced_at")
     private Instant lastSyncedAt;
+
+    /** A proxima sincronizacao ignora {@link #lastSyncedAt} e busca todo o historico (V36, #201). */
+    @Column(name = "full_sync_required", nullable = false)
+    private boolean fullSyncRequired;
 
     @Column(name = "disconnected_at")
     private Instant disconnectedAt;

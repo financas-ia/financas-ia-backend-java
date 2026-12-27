@@ -1,21 +1,21 @@
 package com.example.financas.pluggy.domain;
-import ai.pluggy.client.response.TransactionsResponse;
+
 import retrofit2.Call;
 import retrofit2.http.GET;
 import retrofit2.http.Query;
+import retrofit2.http.Url;
 
 import java.util.UUID;
 
 public interface PluggyCustomV2Api {
-    /**
-     * Uma pagina de transacoes da conta. {@code from} (yyyy-MM-dd) e opcional e limita a data inicial;
-     * {@code page} comeca em 1.
-     */
-    @GET("/v2/transactions")
-    Call<TransactionsResponse> getTransactionsV2(
-            @Query("accountId") UUID accountId,
-            @Query("page") int page,
-            @Query("pageSize") int pageSize,
-            @Query("from") String from
-    );
+
+    String TRANSACTIONS_PATH = "/v2/transactions";
+
+    /** Primeira pagina de transacoes da conta. {@code dateFrom} (yyyy-MM-dd) e opcional e limita a data inicial. */
+    @GET(TRANSACTIONS_PATH)
+    Call<PluggyTransactionsPage> getTransactions(@Query("accountId") UUID accountId, @Query("dateFrom") String dateFrom);
+
+    /** Pagina seguinte: {@code pathAndQuery} e {@link #TRANSACTIONS_PATH} seguido do {@code next} recebido, sem alteracao. */
+    @GET
+    Call<PluggyTransactionsPage> getNextTransactions(@Url String pathAndQuery);
 }

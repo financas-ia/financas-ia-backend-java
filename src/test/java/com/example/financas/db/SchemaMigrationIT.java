@@ -156,6 +156,14 @@ class SchemaMigrationIT extends PostgresIT {
     }
 
     @Test
+    void items_v36_cargaCompletaObrigatoriaComPadraoFalse() {
+        assertThat(jdbc.queryForObject(
+                "SELECT is_nullable || ':' || column_default FROM information_schema.columns "
+                        + "WHERE table_name = 'tb_items' AND column_name = 'full_sync_required'", String.class))
+                .isEqualTo("NO:false");
+    }
+
+    @Test
     void papelDaAplicacao_naoEhSuperusuarioNemBypassRlsNemDono() {
         Boolean superuser = jdbc.queryForObject(
                 "SELECT rolsuper FROM pg_roles WHERE rolname = 'financas_app'", Boolean.class);
