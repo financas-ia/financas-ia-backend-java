@@ -2,7 +2,9 @@ package com.example.financas.pluggy.service;
 
 import ai.pluggy.client.PluggyApiService;
 import ai.pluggy.client.PluggyClient;
+import ai.pluggy.client.response.ConnectTokenResponse;
 import ai.pluggy.client.response.DeleteItemResponse;
+import com.example.financas.pluggy.domain.dto.ReconnectItemResponseDTO;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.domain.entity.Item;
 import com.example.financas.pluggy.repository.AccountRepository;
@@ -207,6 +209,33 @@ class PluggyItemServiceTest {
     void sync_itemDesconectado_lancaConflict() {
         item.setDisconnectedAt(NOW);
         assertThrows(ConflictException.class, () -> service.sync(itemId, userId));
+    }
+
+    private com.example.financas.user.domain.entity.User owner() {
+        com.example.financas.user.domain.entity.User owner = new com.example.financas.user.domain.entity.User();
+        owner.setId(userId);
+        return owner;
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void reconnectToken_itemAtivo_devolveTokenEIdDaPluggy() throws Exception {
+        ConnectTokenResponse token = mock(ConnectTokenResponse.class);
+        when(token.getAccessToken()).thenReturn("tok-1");
+        Call<ConnectTokenResponse> call = mock(Call.class);
+        when(call.execute()).thenReturn(Response.success(token));
+        when(api.createConnectToken(any())).thenReturn(call);
+
+        ReconnectItemResponseDTO result = service.reconnectToken(itemId, owner());
+
+        assertEquals("tok-1", result.accessToken());
+        assertEquals("pl-1", result.pluggyItemId());
+    }
+
+    @Test
+    void reconnectToken_itemAlheio_lancaNotFoundSemChamarPluggy() {
+        assertThrows(NotFoundException.class, () -> service.reconnectToken(UUID.randomUUID(), owner()));
+        verifyNoInteractions(api);
     }
 
     @Test

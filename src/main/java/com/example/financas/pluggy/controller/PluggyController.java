@@ -8,6 +8,7 @@ import com.example.financas.pluggy.service.PluggyWebhookService;
 import com.example.financas.pluggy.domain.dto.SaveItemDTO;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.domain.dto.ItemResponseDTO;
+import com.example.financas.pluggy.domain.dto.ReconnectItemResponseDTO;
 import com.example.financas.pluggy.service.PluggyCalls;
 import com.example.financas.pluggy.service.PluggyItemService;
 import com.example.financas.pluggy.service.PluggyService;
@@ -110,11 +111,13 @@ public class PluggyController {
     }
 
     @PostMapping("/items/{id}/reconnect")
-    @Operation(summary = "Gera o connect token de atualizacao do item")
-    @ApiResponse(responseCode = "200", description = "Connect token")
+    @Operation(summary = "Gera o connect token de atualizacao do item",
+            description = "Devolve o connect token (accessToken) e o identificador do item na Pluggy (pluggyItemId), "
+                    + "que o widget recebe em updateItem para abrir no modo de atualizacao")
+    @ApiResponse(responseCode = "200", description = "Connect token e identificador do item na Pluggy")
     @ApiResponse(responseCode = "404", description = "Item inexistente ou de outro usuario")
     @ApiResponse(responseCode = "409", description = "Item desconectado; faca uma conexao nova")
-    public ResponseEntity<ConnectTokenResponse> reconnectItem(@PathVariable UUID id, @AuthenticationPrincipal User user) {
+    public ResponseEntity<ReconnectItemResponseDTO> reconnectItem(@PathVariable UUID id, @AuthenticationPrincipal User user) {
         return ResponseEntity.ok(itemService.reconnectToken(id, user));
     }
 

@@ -317,6 +317,25 @@ class PluggyControllerTest {
     }
 
     @Test
+    void reconnectItem_itemAtivo_returnsTokenAndPluggyItemId() throws Exception {
+        java.util.UUID id = java.util.UUID.randomUUID();
+        when(itemService.reconnectToken(id, mockUser))
+                .thenReturn(new com.example.financas.pluggy.domain.dto.ReconnectItemResponseDTO("tok-1", "pl-1"));
+        mockMvc.perform(post("/pluggy/items/" + id + "/reconnect"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").value("tok-1"))
+                .andExpect(jsonPath("$.pluggyItemId").value("pl-1"));
+    }
+
+    @Test
+    void reconnectItem_desconectado_returns409() throws Exception {
+        java.util.UUID id = java.util.UUID.randomUUID();
+        when(itemService.reconnectToken(id, mockUser))
+                .thenThrow(new com.example.financas.shared.exception.ConflictException("Item desconectado"));
+        mockMvc.perform(post("/pluggy/items/" + id + "/reconnect")).andExpect(status().isConflict());
+    }
+
+    @Test
     void reconnectItem_alheio_returns404() throws Exception {
         UUID id = UUID.randomUUID();
         when(itemService.reconnectToken(id, mockUser))
