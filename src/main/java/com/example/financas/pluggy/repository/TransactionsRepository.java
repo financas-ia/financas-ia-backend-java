@@ -51,6 +51,14 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
 
     boolean existsByCategoryId(UUID categoryId);
 
+    /** Dos lancamentos informados, os que entram na despesa. */
+    @Query("SELECT t.id FROM Transactions t WHERE t.id IN :ids AND " + COUNTS_AS_EXPENSE)
+    Set<UUID> findIdsCountedAsExpense(@Param("ids") Collection<UUID> ids);
+
+    /** Dos lancamentos informados, os que entram na receita. */
+    @Query("SELECT t.id FROM Transactions t LEFT JOIN t.account a WHERE t.id IN :ids AND " + COUNTS_AS_INCOME)
+    Set<UUID> findIdsCountedAsIncome(@Param("ids") Collection<UUID> ids);
+
     @org.springframework.data.jpa.repository.Modifying
     @Query("DELETE FROM Transactions t WHERE t.user.id = :userId")
     int deleteAllByUserId(@Param("userId") UUID userId);

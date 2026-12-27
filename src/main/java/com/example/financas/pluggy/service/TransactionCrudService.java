@@ -6,6 +6,7 @@ import com.example.financas.category.domain.entity.CategoryKind;
 import com.example.financas.category.repository.CategoryRepository;
 import com.example.financas.category.service.CategoryRuleService;
 import com.example.financas.pluggy.domain.dto.CreateTransactionDTO;
+import com.example.financas.pluggy.domain.dto.TransactionCountsAs;
 import com.example.financas.pluggy.domain.dto.TransactionDetailDTO;
 import com.example.financas.pluggy.domain.dto.TransactionListFilterDTO;
 import com.example.financas.pluggy.domain.dto.UpdateTransactionDTO;
@@ -28,6 +29,7 @@ import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -100,7 +102,8 @@ public class TransactionCrudService {
         Set<UUID> ids = page.getContent().stream().map(Transactions::getCategoryId).collect(Collectors.toSet());
         Map<UUID, String> names = ids.isEmpty() ? Map.of() : categoryRepository.findAllById(ids).stream()
                 .collect(Collectors.toMap(Category::getId, Category::getName));
-        return page.map(t -> new TransactionDetailDTO(t, names.get(t.getCategoryId())));
+        Map<UUID, TransactionCountsAs> countsAs = countsAs(page.getContent());
+        return page.map(t -> new TransactionDetailDTO(t, names.get(t.getCategoryId()), countsAs.get(t.getId())));
     }
 
     private static final Set<String> SORTABLE = Set.of("date", "amount", "description", "id");
@@ -148,7 +151,7 @@ public class TransactionCrudService {
         Transactions saved = transactionsRepository.saveAndFlush(t);
         // Escolha explicita em lancamento MANUAL ensina a regra (mesma transacao; Pluggy nao ensina).
         categoryRuleService.learn(user.getId(), saved.getDescription(), category.getId());
-        return new TransactionDetailDTO(saved, category.getName());
+        return toDetail(saved, category.getName());
     }
 
     @Transactional
@@ -186,7 +189,7 @@ public class TransactionCrudService {
         if (categoryChanged) {
             categoryRuleService.learn(user.getId(), saved.getDescription(), category.getId());
         }
-        return new TransactionDetailDTO(saved, category.getName());
+        return toDetail(saved, category.getName());
     }
 
     @Transactional
@@ -210,7 +213,7 @@ public class TransactionCrudService {
         validateKind(category, typeOf(t));
         t.setCategoryId(category.getId());
         t.setCategoryOverridden(true);
-        return new TransactionDetailDTO(transactionsRepository.saveAndFlush(t), category.getName());
+        return toDetail(transactionsRepository.saveAndFlush(t), category.getName());
     }
 
     private Transactions findOwned(UUID id, User user) {
@@ -220,7 +223,27 @@ public class TransactionCrudService {
 
     private TransactionDetailDTO toDetail(Transactions t) {
         String name = categoryRepository.findById(t.getCategoryId()).map(Category::getName).orElse(null);
-        return new TransactionDetailDTO(t, name);
+        return toDetail(t, name);
+    }
+
+    private TransactionDetailDTO toDetail(Transactions t, String categoryName) {
+        return new TransactionDetailDTO(t, categoryName, countsAs(List.of(t)).get(t.getId()));
+    }
+
+    /** A regra depende de outros lancamentos (compras do cartao), entao vem do banco, com as mesmas condicoes dos totais. */
+    private Map<UUID, TransactionCountsAs> countsAs(List<Transactions> transactions) {
+        if (transactions.isEmpty()) {
+            return Map.of();
+        }
+        List<UUID> ids = transactions.stream().map(Transactions::getId).toList();
+        Set<UUID> expenses = transactionsRepository.findIdsCountedAsExpense(ids);
+        Set<UUID> incomes = transactionsRepository.findIdsCountedAsIncome(ids);
+        Map<UUID, TransactionCountsAs> result = new HashMap<>();
+        for (UUID id : ids) {
+            result.put(id, expenses.contains(id) ? TransactionCountsAs.EXPENSE
+                    : incomes.contains(id) ? TransactionCountsAs.INCOME : TransactionCountsAs.NONE);
+        }
+        return result;
     }
 
     /** Padrao ou propria e ativa; categoria de outro usuario e tratada como inexistente (404). */
