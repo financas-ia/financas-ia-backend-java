@@ -77,7 +77,7 @@ class MailServiceTest {
 
         Sent sent = sent();
         assertRecipientAndSender(sent.message(), "u@x.com");
-        assertEquals("Código de Verificação - Finanças", sent.message().getSubject());
+        assertEquals("Código de Verificação - PredictIA", sent.message().getSubject());
         assertBothContain(sent, "123456", "10 minutos");
     }
 
@@ -89,7 +89,7 @@ class MailServiceTest {
 
         Sent sent = sent();
         assertRecipientAndSender(sent.message(), "novo@x.com");
-        assertEquals("Confirmação de novo e-mail - Finanças", sent.message().getSubject());
+        assertEquals("Confirmação de novo e-mail - PredictIA", sent.message().getSubject());
         assertBothContain(sent, "654321", "10 minutos");
     }
 
@@ -101,7 +101,7 @@ class MailServiceTest {
 
         Sent sent = sent();
         assertRecipientAndSender(sent.message(), "u@x.com");
-        assertEquals("Redefinição de Senha - Finanças", sent.message().getSubject());
+        assertEquals("Redefinição de Senha - PredictIA", sent.message().getSubject());
         assertBothContain(sent, "012345", "10 minutos");
         assertFalse(sent.text().contains("http"));
         assertFalse(sent.html().contains("http"));
@@ -137,7 +137,7 @@ class MailServiceTest {
 
         Sent sent = sent();
         assertRecipientAndSender(sent.message(), "u@x.com");
-        assertEquals("Confirme seu e-mail - Finanças", sent.message().getSubject());
+        assertEquals("Confirme seu e-mail - PredictIA", sent.message().getSubject());
         assertBothContain(sent, "http://localhost:5173/verify-email?token=abc-123", "24 horas");
         assertTrue(sent.html().contains("href=\"http://localhost:5173/verify-email?token=abc-123\""));
     }

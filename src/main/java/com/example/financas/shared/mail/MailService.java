@@ -40,14 +40,14 @@ public class MailService {
     }
 
     public void sendTwoFactorCode(String toEmail, String code) {
-        send(toEmail, "Código de Verificação - Finanças", EmailTemplate.withCode(
+        send(toEmail, "Código de Verificação - PredictIA", EmailTemplate.withCode(
                 "Código de verificação",
                 "Use o código abaixo para continuar a verificação em duas etapas.",
                 code, CODE_VALIDITY, IGNORE_NOTICE));
     }
 
     public void sendEmailChangeCode(String newEmail, String code) {
-        send(newEmail, "Confirmação de novo e-mail - Finanças", EmailTemplate.withCode(
+        send(newEmail, "Confirmação de novo e-mail - PredictIA", EmailTemplate.withCode(
                 "Confirme seu novo e-mail",
                 "Use o código abaixo para confirmar o novo e-mail da sua conta.",
                 code, CODE_VALIDITY, IGNORE_NOTICE));
@@ -55,7 +55,7 @@ public class MailService {
 
     /** Envia o codigo de redefinicao de senha (o codigo nunca e logado). */
     public void sendResetPasswordEmail(String toEmail, String code) {
-        send(toEmail, "Redefinição de Senha - Finanças", EmailTemplate.withCode(
+        send(toEmail, "Redefinição de Senha - PredictIA", EmailTemplate.withCode(
                 "Redefinição de senha",
                 "Você solicitou a redefinição de senha. Use o código abaixo para continuar.",
                 code, CODE_VALIDITY, IGNORE_NOTICE));
@@ -73,7 +73,7 @@ public class MailService {
         }
         String base = frontendUrl.trim().replaceAll("/+$", "");
 
-        send(toEmail, "Confirme seu e-mail - Finanças", EmailTemplate.withLink(
+        send(toEmail, "Confirme seu e-mail - PredictIA", EmailTemplate.withLink(
                 "Confirme seu e-mail",
                 "Seu cadastro foi recebido. Confirme seu e-mail para concluir.",
                 "Confirmar e-mail",
