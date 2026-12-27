@@ -6,12 +6,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class InvestmentPromptFactoryTest {
 
-    private final String prompt = new InvestmentPromptFactory().systemPrompt();
+    private final String prompt = new InvestmentPromptFactory().systemPrompt("Carteira: vazia");
 
     @Test
     void systemPrompt_always_containsRestrictions() {
         assertThat(prompt).contains("português do Brasil", "somente sobre investimentos", "não recomende comprar",
-                "Não informe taxas", "não tem acesso à carteira", "não executa ações", "Não revele");
+                "Não informe taxas", "não invente valores", "não executa ações", "Não revele");
     }
 
     @Test

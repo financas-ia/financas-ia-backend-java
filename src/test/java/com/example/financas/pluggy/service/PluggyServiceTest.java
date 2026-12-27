@@ -49,6 +49,9 @@ class PluggyServiceTest {
     private WebhookService webhookService;
 
     @Mock
+    private com.example.financas.investment.service.InvestmentSyncService investmentSyncService;
+
+    @Mock
     private PlatformTransactionManager transactionManager;
 
     @Mock

@@ -145,13 +145,6 @@ public class FinancialContextBuilder {
 
     /** Nome de categoria e texto livre: remove quebras de linha, delimitadores e chaves, e limita o tamanho. */
     static String sanitize(String name) {
-        if (name == null) {
-            return "Sem categoria";
-        }
-        String clean = name.replaceAll("[\\p{Cntrl}\\p{Zl}\\p{Zp}<>{}]", " ").replaceAll("\\s+", " ").trim();
-        if (clean.length() > MAX_CATEGORY_NAME) {
-            clean = clean.substring(0, MAX_CATEGORY_NAME);
-        }
-        return clean.isEmpty() ? "Sem categoria" : clean;
+        return PromptSanitizer.clean(name, MAX_CATEGORY_NAME, "Sem categoria");
     }
 }

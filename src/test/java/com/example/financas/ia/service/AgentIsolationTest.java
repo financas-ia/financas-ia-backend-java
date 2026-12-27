@@ -43,11 +43,13 @@ class AgentIsolationTest {
 
     private static final int MAX = 2;
     private static final String ACCOUNTS_DATA = "Despesas do mês: R$ 1234.56";
+    private static final String PORTFOLIO_DATA = "CDB Banco Fictício: 40,00%";
 
     private final Map<String, Long> counters = new HashMap<>();
     private String lastPrompt;
     private ChatMemory memory;
     private FinancialContextBuilder financialContext;
+    private InvestmentContextBuilder investmentContext;
     private ChatService accounts;
     private InvestmentChatService investments;
     private User user;
@@ -77,8 +79,11 @@ class AgentIsolationTest {
         financialContext = mock(FinancialContextBuilder.class);
         when(financialContext.build(any(UUID.class))).thenReturn(ACCOUNTS_DATA);
         accounts = new ChatService(runner, props, financialContext, new ChatPromptFactory());
+        investmentContext = mock(InvestmentContextBuilder.class);
+        when(investmentContext.build(any(UUID.class))).thenReturn(PORTFOLIO_DATA);
         investments = new InvestmentChatService(runner,
-                new InvestmentAiProperties(new InvestmentAiProperties.Chat(1000, 800, limit)), new InvestmentPromptFactory());
+                new InvestmentAiProperties(new InvestmentAiProperties.Chat(1000, 800, limit)), investmentContext,
+                new InvestmentPromptFactory());
     }
 
     @SuppressWarnings("unchecked")
@@ -97,7 +102,7 @@ class AgentIsolationTest {
 
         investments.chat("o que é CDB?", user);
 
-        assertThat(lastPrompt).contains("o que é CDB?")
+        assertThat(lastPrompt).contains("o que é CDB?").contains(PORTFOLIO_DATA)
                 .doesNotContain("gastei demais no mercado").doesNotContain(ACCOUNTS_DATA);
     }
 
@@ -107,7 +112,8 @@ class AgentIsolationTest {
 
         accounts.chat("quanto gastei?", user);
 
-        assertThat(lastPrompt).contains("quanto gastei?").contains(ACCOUNTS_DATA).doesNotContain("o que é CDB?");
+        assertThat(lastPrompt).contains("quanto gastei?").contains(ACCOUNTS_DATA)
+                .doesNotContain("o que é CDB?").doesNotContain(PORTFOLIO_DATA);
     }
 
     @Test
@@ -173,6 +179,6 @@ class AgentIsolationTest {
         accounts.chat("quanto gastei?", user);
 
         verify(financialContext).build(user.getId());
-        assertThat(lastPrompt).doesNotContain(new InvestmentPromptFactory().systemPrompt());
+        verifyNoInteractions(investmentContext);
     }
 }

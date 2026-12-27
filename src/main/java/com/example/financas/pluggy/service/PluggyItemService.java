@@ -4,6 +4,7 @@ import ai.pluggy.client.PluggyClient;
 import ai.pluggy.client.request.CreateConnectTokenRequest;
 import ai.pluggy.client.request.Options;
 import ai.pluggy.client.response.ConnectTokenResponse;
+import com.example.financas.investment.service.InvestmentSyncService;
 import com.example.financas.pluggy.domain.dto.ItemResponseDTO;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.domain.entity.Item;
@@ -43,6 +44,7 @@ public class PluggyItemService {
     private final AccountRepository accountRepository;
     private final PluggyClient pluggyClient;
     private final PluggyService pluggyService;
+    private final InvestmentSyncService investmentSyncService;
     private final Clock clock;
     private final TransactionTemplate transactionTemplate;
     private final String webhookUrl;
@@ -50,7 +52,8 @@ public class PluggyItemService {
     private final Duration syncMinInterval;
 
     public PluggyItemService(ItemRepository itemRepository, AccountRepository accountRepository,
-                             PluggyClient pluggyClient, PluggyService pluggyService, Clock clock,
+                             PluggyClient pluggyClient, PluggyService pluggyService,
+                             InvestmentSyncService investmentSyncService, Clock clock,
                              PlatformTransactionManager transactionManager,
                              @Value("${pluggy.webhook.url:}") String webhookUrl,
                              @Value("${pluggy.webhook.secret:}") String webhookSecret,
@@ -59,6 +62,7 @@ public class PluggyItemService {
         this.accountRepository = accountRepository;
         this.pluggyClient = pluggyClient;
         this.pluggyService = pluggyService;
+        this.investmentSyncService = investmentSyncService;
         this.clock = clock;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.webhookUrl = webhookUrl;
@@ -157,6 +161,7 @@ public class PluggyItemService {
             List<AccountEntity> accounts = accountRepository.findByItem(current);
             accounts.forEach(a -> a.setActive(false));
             accountRepository.saveAll(accounts);
+            investmentSyncService.deactivateItem(current.getId());
         });
     }
 
