@@ -183,7 +183,8 @@ class ExpenseReportClosingIT extends PluggyPostgresBase {
     void job_createsForEachOwnerAndSkipsDeletionRequestedAndEmptyUsers() {
         seedMarch(a);
         seedMarch(b);
-        owner().update("UPDATE users SET deleted_at = now() WHERE id = ?", b.userId());
+        owner().update("UPDATE users SET deleted_at = now(), purge_after = now() + interval '30 days' WHERE id = ?",
+                b.userId());
         Clock clock = Clock.fixed(Instant.parse("2026-04-10T12:00:00Z"), ZoneOffset.UTC);
         ExpenseReportJob job = new ExpenseReportJob(userRepository, service, clock, new SimpleMeterRegistry(), 60, 500);
 
