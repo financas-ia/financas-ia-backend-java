@@ -44,7 +44,7 @@ class SchemaMigrationIT extends PostgresIT {
             "category", "pluggy_category_map", "email_change_requests", "webhook_event", "category_rule",
             "email_verification_tokens", "investment_position",
             "investor_profile", "market_indicator", "investment_recommendation", "investment_recommendation_item",
-            "asset_quote", "market_data_usage");
+            "asset_quote", "market_data_usage", "expense_report", "expense_report_category");
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -120,6 +120,30 @@ class SchemaMigrationIT extends PostgresIT {
                 "SELECT c.name FROM pluggy_category_map m JOIN category c ON c.id = m.category_id "
                         + "WHERE m.pluggy_category IN ('same person transfer - pix', 'same person transfer - ted')",
                 String.class)).containsExactly("Transferências", "Transferências");
+    }
+
+    @Test
+    void expenseReport_v35_constraintsIndexPoliciesEGrants() {
+        assertThat(jdbc.queryForList(
+                "SELECT conname FROM pg_constraint WHERE conrelid IN ('public.expense_report'::regclass, "
+                        + "'public.expense_report_category'::regclass)", String.class))
+                .contains("uk_expense_report_user_month", "uk_expense_report_category",
+                        "fk_expense_report_user_id", "fk_expense_report_category_report_id",
+                        "fk_expense_report_category_user_id", "ck_expense_report_first_day",
+                        "ck_expense_report_totals", "ck_expense_report_category_kind",
+                        "ck_expense_report_category_total");
+        assertThat(jdbc.queryForList("SELECT indexname FROM pg_indexes WHERE schemaname = 'public'", String.class))
+                .contains("idx_expense_report_category_user_id");
+        assertThat(jdbc.queryForList(
+                "SELECT policyname FROM pg_policies WHERE schemaname = 'public' AND tablename LIKE 'expense_report%'",
+                String.class)).containsExactlyInAnyOrder("expense_report_owner", "expense_report_system",
+                "expense_report_category_owner", "expense_report_category_system");
+        for (String table : List.of("expense_report", "expense_report_category")) {
+            for (String role : List.of("financas_app", "financas_system")) {
+                assertThat(jdbc.queryForObject("SELECT has_table_privilege('" + role + "', '" + table
+                        + "', 'SELECT, INSERT, UPDATE, DELETE')", Boolean.class)).isTrue();
+            }
+        }
     }
 
     @Test

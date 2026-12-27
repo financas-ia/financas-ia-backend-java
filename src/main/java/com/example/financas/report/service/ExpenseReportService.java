@@ -56,9 +56,12 @@ public class ExpenseReportService {
 
     @Transactional(readOnly = true)
     public ExpenseReportResponseDTO monthlyReport(String month, User user) {
-        ReportPeriod period = ReportPeriod.parse(month, clock);
-        UUID userId = user.getId();
+        return report(ReportPeriod.parse(month, clock), user.getId());
+    }
 
+    /** Calculo do mes para um dono ja definido; usado tambem pelo fechamento salvo. */
+    @Transactional(readOnly = true)
+    public ExpenseReportResponseDTO report(ReportPeriod period, UUID userId) {
         Map<UUID, BigDecimal> expenses = this.transactionsRepository
                 .sumMonthlyExpensesByCategory(userId, period.start(), period.end()).stream()
                 .collect(Collectors.toMap(MonthlyExpenseDTO::categoryId, MonthlyExpenseDTO::total, BigDecimal::add));
@@ -69,8 +72,8 @@ public class ExpenseReportService {
 
         // O limite de zero vale depois de somar: o estorno pode cair em categoria diferente da compra.
         BigDecimal totalExpenses = MoneyUtil.nonNegative(sum(expenses));
-        BigDecimal totalIncome = MoneyUtil.scale(
-                this.transactionsRepository.sumIncomeByUserAndPeriod(userId, period.start(), period.end()));
+        // Da mesma consulta das categorias, para o total salvo no fechamento nunca divergir da soma delas.
+        BigDecimal totalIncome = MoneyUtil.scale(sum(incomes));
 
         Map<UUID, String> names = categoryNames(expenses.keySet(), incomes.keySet());
         List<ExpenseReportCategoryDTO> expenseCategories = categories(expenses, names);
@@ -115,7 +118,7 @@ public class ExpenseReportService {
     }
 
     /** So categorias com valor liquido positivo, da maior para a menor; o percentual e sobre a soma das listadas. */
-    private static List<ExpenseReportCategoryDTO> categories(Map<UUID, BigDecimal> amounts, Map<UUID, String> names) {
+    static List<ExpenseReportCategoryDTO> categories(Map<UUID, BigDecimal> amounts, Map<UUID, String> names) {
         BigDecimal listed = amounts.values().stream()
                 .filter(v -> v.signum() > 0)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);

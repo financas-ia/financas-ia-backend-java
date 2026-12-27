@@ -86,9 +86,7 @@ class ExpenseReportServiceTest {
                 .thenReturn(List.of(rows));
     }
 
-    private void stubIncome(String total, ExpenseReportCategoryAmountDTO... rows) {
-        when(transactionsRepository.sumIncomeByUserAndPeriod(eq(user.getId()), any(), any()))
-                .thenReturn(new BigDecimal(total));
+    private void stubIncome(ExpenseReportCategoryAmountDTO... rows) {
         when(transactionsRepository.sumIncomeByCategory(eq(user.getId()), any(), any())).thenReturn(List.of(rows));
     }
 
@@ -101,7 +99,7 @@ class ExpenseReportServiceTest {
     @Test
     void monthlyReport_twoCategories_returnsTotalsBudgetAndCategoriesSortedByTotal() {
         stubExpenses(expense(FOOD, "25.00"), expense(SHOPPING, "75.00"));
-        stubIncome("200.00", income(SALARY, "200.00"));
+        stubIncome(income(SALARY, "200.00"));
         stubBudget("500");
         when(categoryRepository.findAllById(any())).thenReturn(List.of(category(FOOD, "Alimentação", true),
                 category(SHOPPING, "Compras", true), category(SALARY, "Salário", true)));
@@ -126,7 +124,7 @@ class ExpenseReportServiceTest {
     @Test
     void monthlyReport_incomeInTwoCategories_listsThemAndSumMatchesTotalIncome() {
         stubExpenses();
-        stubIncome("300.00", income(OTHER_INCOME, "100.00"), income(SALARY, "200.00"));
+        stubIncome(income(OTHER_INCOME, "100.00"), income(SALARY, "200.00"));
         when(categoryRepository.findAllById(any())).thenReturn(List.of(category(SALARY, "Salário", true),
                 category(OTHER_INCOME, "Outras receitas", true)));
 
@@ -144,7 +142,7 @@ class ExpenseReportServiceTest {
     @Test
     void monthlyReport_refundInAnotherCategory_reportsRefundAdjustment() {
         stubExpenses(expense(SHOPPING, "100.00"), expense(Category.OTHERS_ID, "-30.00"));
-        stubIncome("0");
+        stubIncome();
         when(categoryRepository.findAllById(any())).thenReturn(List.of(category(SHOPPING, "Compras", true),
                 category(Category.OTHERS_ID, "Outros", true)));
 
@@ -160,7 +158,7 @@ class ExpenseReportServiceTest {
     @Test
     void monthlyReport_refundsGreaterThanPurchases_totalIsZero() {
         stubExpenses(expense(SHOPPING, "10.00"), expense(Category.OTHERS_ID, "-50.00"));
-        stubIncome("0");
+        stubIncome();
         when(categoryRepository.findAllById(any())).thenReturn(List.of(category(SHOPPING, "Compras", true)));
 
         ExpenseReportResponseDTO report = service.monthlyReport("2026-11", user);
@@ -174,7 +172,7 @@ class ExpenseReportServiceTest {
     void monthlyReport_transfersAndInvestments_returnsSubtotalsKeptInTotal() {
         stubExpenses(expense(ExpenseReportService.TRANSFERS_CATEGORY_ID, "40.00"),
                 expense(ExpenseReportService.INVESTMENTS_CATEGORY_ID, "60.00"));
-        stubIncome("0");
+        stubIncome();
         when(categoryRepository.findAllById(any())).thenReturn(List.of());
 
         ExpenseReportResponseDTO report = service.monthlyReport("2026-11", user);
@@ -187,7 +185,7 @@ class ExpenseReportServiceTest {
     @Test
     void monthlyReport_inactiveCategory_showsCurrentName() {
         stubExpenses(expense(FOOD, "10.00"));
-        stubIncome("0");
+        stubIncome();
         when(categoryRepository.findAllById(any())).thenReturn(List.of(category(FOOD, "Antiga", false)));
 
         assertEquals("Antiga", service.monthlyReport("2026-11", user).expenseCategories().get(0).categoryName());
@@ -196,7 +194,7 @@ class ExpenseReportServiceTest {
     @Test
     void monthlyReport_budgetWithoutTarget_returnsNullBudget() {
         stubExpenses();
-        stubIncome("0");
+        stubIncome();
         stubBudget(null);
 
         assertNull(service.monthlyReport("2026-11", user).monthBudget());
@@ -205,7 +203,7 @@ class ExpenseReportServiceTest {
     @Test
     void monthlyReport_monthWithoutTransactions_returnsZerosAndHasDataFalse() {
         stubExpenses();
-        stubIncome("0");
+        stubIncome();
 
         ExpenseReportResponseDTO report = service.monthlyReport("2026-11", user);
 
@@ -224,7 +222,7 @@ class ExpenseReportServiceTest {
     @Test
     void monthlyReport_withoutMonth_returnsCurrentMonthAsPartial() {
         stubExpenses();
-        stubIncome("0");
+        stubIncome();
 
         ExpenseReportResponseDTO report = service.monthlyReport(null, user);
 
@@ -236,7 +234,7 @@ class ExpenseReportServiceTest {
     void monthlyReport_admin_queriesOnlyOwnIdInSaoPauloRange() {
         user.setRole(RoleUser.ADMIN);
         stubExpenses();
-        stubIncome("0");
+        stubIncome();
 
         service.monthlyReport("2026-11", user);
 
@@ -244,7 +242,6 @@ class ExpenseReportServiceTest {
         OffsetDateTime end = OffsetDateTime.parse("2026-12-01T00:00:00-03:00");
         verify(transactionsRepository).sumMonthlyExpensesByCategory(user.getId(), start, end);
         verify(transactionsRepository).sumIncomeByCategory(user.getId(), start, end);
-        verify(transactionsRepository).sumIncomeByUserAndPeriod(user.getId(), start, end);
         verify(transactionsRepository).existsByUserAndPeriod(user.getId(), start, end);
     }
 
