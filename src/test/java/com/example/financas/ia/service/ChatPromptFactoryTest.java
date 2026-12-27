@@ -18,6 +18,11 @@ class ChatPromptFactoryTest {
     }
 
     @Test
+    void systemPrompt_investmentQuestions_pointsToInvestmentAgent() {
+        assertTrue(prompt.contains("Agente de Investimentos"));
+    }
+
+    @Test
     void systemPrompt_always_wrapsContextInDelimitersAsData() {
         int start = prompt.lastIndexOf(ChatPromptFactory.CONTEXT_START);
         int end = prompt.lastIndexOf(ChatPromptFactory.CONTEXT_END);

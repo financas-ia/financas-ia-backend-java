@@ -5,6 +5,7 @@ import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.memory.MessageWindowChatMemory;
+import org.springframework.ai.chat.memory.repository.redis.RedisChatMemoryConfig;
 import org.springframework.ai.chat.memory.repository.redis.RedisChatMemoryRepository;
 import org.springframework.ai.model.chat.memory.redis.autoconfigure.RedisChatMemoryProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -60,9 +61,12 @@ public class ChatMemoryConfig {
     }
 
     @Bean
-    public ChatMemory chatMemory(RedisChatMemoryRepository redisChatMemoryRepository) {
+    public ChatMemory chatMemory(RedisChatMemoryRepository redisChatMemoryRepository, RedisClient redisClient,
+                                 RedisChatMemoryProperties properties) {
+        String keyPrefix = StringUtils.hasText(properties.getKeyPrefix())
+                ? properties.getKeyPrefix() : RedisChatMemoryConfig.DEFAULT_KEY_PREFIX;
         return MessageWindowChatMemory.builder()
-                .chatMemoryRepository(redisChatMemoryRepository)
+                .chatMemoryRepository(new FullClearChatMemoryRepository(redisChatMemoryRepository, redisClient, keyPrefix))
                 .maxMessages(28)
                 .build();
     }

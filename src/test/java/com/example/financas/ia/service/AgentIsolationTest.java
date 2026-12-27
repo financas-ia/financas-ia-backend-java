@@ -1,0 +1,178 @@
+package com.example.financas.ia.service;
+
+import com.example.financas.ia.config.AiProperties;
+import com.example.financas.ia.config.InvestmentAiProperties;
+import com.example.financas.ia.ratelimit.AiRateLimiter;
+import com.example.financas.shared.exception.TooManyRequestsException;
+import com.example.financas.user.domain.entity.User;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
+import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.chat.memory.InMemoryChatMemoryRepository;
+import org.springframework.ai.chat.memory.MessageWindowChatMemory;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
+
+import java.time.Duration;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+/** Os dois agentes montados como em producao (mesmo ChatClient e mesma memoria), so com o modelo e o Redis falsos. */
+class AgentIsolationTest {
+
+    private static final int MAX = 2;
+    private static final String ACCOUNTS_DATA = "Despesas do mês: R$ 1234.56";
+
+    private final Map<String, Long> counters = new HashMap<>();
+    private String lastPrompt;
+    private ChatMemory memory;
+    private FinancialContextBuilder financialContext;
+    private ChatService accounts;
+    private InvestmentChatService investments;
+    private User user;
+
+    @BeforeEach
+    void setup() {
+        user = new User();
+        user.setId(UUID.randomUUID());
+        user.setName("Maria Silva");
+        user.setEmail("maria@example.com");
+        user.setCpf("12345678909");
+
+        ChatModel model = prompt -> {
+            lastPrompt = prompt.getInstructions().stream().map(Message::getText).collect(Collectors.joining("\n"));
+            return new ChatResponse(List.of(new Generation(new AssistantMessage("resposta"))));
+        };
+        memory = MessageWindowChatMemory.builder().chatMemoryRepository(new InMemoryChatMemoryRepository())
+                .maxMessages(28).build();
+        ChatClient client = ChatClient.builder(model)
+                .defaultAdvisors(MessageChatMemoryAdvisor.builder(memory).build()).build();
+
+        AiProperties.RateLimit limit = new AiProperties.RateLimit(MAX, Duration.ofHours(1));
+        AiProperties props = new AiProperties(Duration.ofSeconds(5), new AiProperties.Chat(1000, 800, limit), null, null);
+        AgentChatRunner runner = new AgentChatRunner(client, new AiRateLimiter(fakeRedis()),
+                new AiCallExecutor(props, new SimpleMeterRegistry()), memory);
+
+        financialContext = mock(FinancialContextBuilder.class);
+        when(financialContext.build(any(UUID.class))).thenReturn(ACCOUNTS_DATA);
+        accounts = new ChatService(runner, props, financialContext, new ChatPromptFactory());
+        investments = new InvestmentChatService(runner,
+                new InvestmentAiProperties(new InvestmentAiProperties.Chat(1000, 800, limit)), new InvestmentPromptFactory());
+    }
+
+    @SuppressWarnings("unchecked")
+    private StringRedisTemplate fakeRedis() {
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        ValueOperations<String, String> values = mock(ValueOperations.class);
+        when(redis.opsForValue()).thenReturn(values);
+        when(values.increment(anyString())).thenAnswer(i -> counters.merge(i.getArgument(0), 1L, Long::sum));
+        when(redis.getExpire(anyString(), any(TimeUnit.class))).thenReturn(60L);
+        return redis;
+    }
+
+    @Test
+    void chat_investmentsAfterAccounts_promptHasNoAccountsHistoryNorData() {
+        accounts.chat("gastei demais no mercado", user);
+
+        investments.chat("o que é CDB?", user);
+
+        assertThat(lastPrompt).contains("o que é CDB?")
+                .doesNotContain("gastei demais no mercado").doesNotContain(ACCOUNTS_DATA);
+    }
+
+    @Test
+    void chat_accountsAfterInvestments_promptHasNoInvestmentsHistory() {
+        investments.chat("o que é CDB?", user);
+
+        accounts.chat("quanto gastei?", user);
+
+        assertThat(lastPrompt).contains("quanto gastei?").contains(ACCOUNTS_DATA).doesNotContain("o que é CDB?");
+    }
+
+    @Test
+    void chat_secondMessageToSameAgent_remembersOwnHistory() {
+        investments.chat("o que é CDB?", user);
+        investments.chat("e LCI?", user);
+
+        assertThat(lastPrompt).contains("o que é CDB?").contains("e LCI?");
+    }
+
+    @Test
+    void clearHistory_accounts_keepsInvestmentsHistory() {
+        accounts.chat("quanto gastei?", user);
+        investments.chat("o que é CDB?", user);
+
+        accounts.clearHistory(user);
+
+        assertThat(memory.get("user:" + user.getId())).isEmpty();
+        assertThat(memory.get("invest:" + user.getId())).hasSize(2);
+    }
+
+    @Test
+    void clearHistory_investments_keepsAccountsHistory() {
+        accounts.chat("quanto gastei?", user);
+        investments.chat("o que é CDB?", user);
+
+        investments.clearHistory(user);
+
+        assertThat(memory.get("invest:" + user.getId())).isEmpty();
+        assertThat(memory.get("user:" + user.getId())).hasSize(2);
+    }
+
+    @Test
+    void chat_accountsLimitExhausted_investmentsStillAnswers() {
+        for (int i = 0; i < MAX; i++) {
+            accounts.chat("oi", user);
+        }
+
+        assertThatThrownBy(() -> accounts.chat("oi", user)).isInstanceOf(TooManyRequestsException.class);
+        assertThat(investments.chat("o que é CDB?", user)).isEqualTo("resposta");
+    }
+
+    @Test
+    void chat_investmentsLimitExhausted_accountsStillAnswers() {
+        for (int i = 0; i < MAX; i++) {
+            investments.chat("o que é CDB?", user);
+        }
+
+        assertThatThrownBy(() -> investments.chat("e LCI?", user)).isInstanceOf(TooManyRequestsException.class);
+        assertThat(accounts.chat("oi", user)).isEqualTo("resposta");
+    }
+
+    @Test
+    void chat_investments_doesNotReadAccountsNorSendPersonalData() {
+        investments.chat("o que é CDB?", user);
+
+        verifyNoInteractions(financialContext);
+        assertThat(lastPrompt).doesNotContain(user.getName(), user.getEmail(), user.getCpf(), user.getId().toString());
+    }
+
+    @Test
+    void chat_accounts_readsOnlyAccountsContext() {
+        accounts.chat("quanto gastei?", user);
+
+        verify(financialContext).build(user.getId());
+        assertThat(lastPrompt).doesNotContain(new InvestmentPromptFactory().systemPrompt());
+    }
+}

@@ -32,7 +32,8 @@ public class ChatController {
             description = "Responde sobre as finanças pessoais do usuário autenticado usando um resumo anonimizado "
                     + "(valores agregados e nomes de categoria; nunca dados pessoais). A conversa é sempre a do "
                     + "usuário autenticado; um identificador de conversa enviado pelo cliente é ignorado. "
-                    + "O assistente não executa ações nem recomenda investimentos específicos")
+                    + "O assistente não executa ações nem responde sobre investimentos, que ficam em "
+                    + "/ia/investments/chat")
     @ApiResponse(responseCode = "200", description = "Resposta do assistente")
     @ApiResponse(responseCode = "400", description = "Mensagem vazia ou maior que o limite")
     @ApiResponse(responseCode = "401", description = "Usuário não autenticado")
