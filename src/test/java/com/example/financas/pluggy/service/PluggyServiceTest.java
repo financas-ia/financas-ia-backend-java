@@ -146,6 +146,7 @@ class PluggyServiceTest {
         when(itemRepository.findByPluggyItemId("item-123")).thenReturn(Optional.of(item));
         Account acc = account("acc-1");
         when(webhookService.fetchAccounts("item-123")).thenReturn(List.of(acc));
+        when(clock.instant()).thenReturn(java.time.Instant.parse("2026-12-20T12:00:00Z"));
 
         pluggyService.syncItem("item-123");
 
@@ -154,7 +155,7 @@ class PluggyServiceTest {
 
         pluggyService.syncItem("item-123");
 
-        verify(webhookService).fetchTransactions(eq(List.of("acc-1")), notNull());
+        verify(webhookService).fetchTransactions(List.of("acc-1"), java.time.LocalDate.of(2026, 11, 20));
     }
 
     @Test
