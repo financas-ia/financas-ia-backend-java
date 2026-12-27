@@ -229,6 +229,27 @@ class TransactionsRepositoryIT extends PluggyPostgresBase {
     }
 
     @Test
+    void totals_ownTransfer_isNeitherExpenseNorIncome() {
+        seedTransaction(a.account1(), "-20.00", "Food", "2026-03-01T12:00:00Z");
+        seedTransaction(a.account1(), "200.00", "Salary", "2026-03-02T12:00:00Z");
+        seedTransaction(a.account1(), "-1000.00", "Food", "2026-03-03T12:00:00Z");
+        seedTransaction(a.account2(), "1000.00", "Food", "2026-03-03T12:00:00Z");
+        owner().update("UPDATE tb_transactions SET own_transfer = true WHERE user_id = ? AND abs(amount) = 1000", a.userId());
+        OffsetDateTime start = at("2026-03-01T00:00:00Z");
+        OffsetDateTime end = at("2026-04-01T00:00:00Z");
+
+        UserContext.runAs(a.userId(), () -> inTx(() -> {
+            assertThat(transactionsRepository.sumExpensesByUserAndPeriod(a.userId(), start, end))
+                    .isEqualByComparingTo("20.00");
+            assertThat(transactionsRepository.sumIncomeByUserAndPeriod(a.userId(), start, end))
+                    .isEqualByComparingTo("200.00");
+            assertThat(transactionsRepository.sumMonthlyExpensesByCategory(a.userId(), start, end))
+                    .singleElement().satisfies(d -> assertThat(d.total()).isEqualByComparingTo("20.00"));
+            return null;
+        }));
+    }
+
+    @Test
     void expenseQueries_refundGreaterThanPurchases_areZero() {
         owner().update("UPDATE account SET type = 'CREDIT' WHERE id = ?", a.account2());
         seedTransaction(a.account2(), "-10.00", "Food", "2026-03-01T12:00:00Z");
