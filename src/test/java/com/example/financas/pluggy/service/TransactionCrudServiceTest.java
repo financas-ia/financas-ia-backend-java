@@ -5,6 +5,7 @@ import com.example.financas.category.domain.entity.CategoryKind;
 import com.example.financas.category.repository.CategoryRepository;
 import com.example.financas.category.service.CategoryRuleService;
 import com.example.financas.pluggy.domain.dto.CreateTransactionDTO;
+import com.example.financas.pluggy.domain.dto.TransactionCountsAs;
 import com.example.financas.pluggy.domain.dto.TransactionDetailDTO;
 import com.example.financas.pluggy.domain.dto.TransactionListFilterDTO;
 import com.example.financas.pluggy.domain.dto.UpdateTransactionDTO;
@@ -334,6 +335,22 @@ class TransactionCrudServiceTest {
 
         assertThat(page.getContent()).hasSize(1);
         assertThat(page.getContent().get(0).categoryName()).isEqualTo("Cat");
+    }
+
+    @Test
+    void list_countsAs_comesFromTheTotalsRules() {
+        Transactions expense = existing(TransactionSource.PLUGGY, "-10.00", food.getId());
+        Transactions income = existing(TransactionSource.PLUGGY, "10.00", food.getId());
+        Transactions ownTransfer = existing(TransactionSource.PLUGGY, "-10.00", food.getId());
+        when(transactionsRepository.findAll(any(org.springframework.data.jpa.domain.Specification.class), any(org.springframework.data.domain.Pageable.class)))
+                .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(expense, income, ownTransfer)));
+        when(transactionsRepository.findIdsCountedAsExpense(any())).thenReturn(java.util.Set.of(expense.getId()));
+        when(transactionsRepository.findIdsCountedAsIncome(any())).thenReturn(java.util.Set.of(income.getId()));
+
+        var page = service.list(filter(null, null, null, null, null), org.springframework.data.domain.PageRequest.of(0, 10), user);
+
+        assertThat(page.getContent()).extracting(TransactionDetailDTO::countsAs)
+                .containsExactly(TransactionCountsAs.EXPENSE, TransactionCountsAs.INCOME, TransactionCountsAs.NONE);
     }
 
     @Test

@@ -229,6 +229,21 @@ class TransactionsRepositoryIT extends PluggyPostgresBase {
     }
 
     @Test
+    void findIdsCounted_asUser_applyCardRulesAndHideOtherUserByRls() {
+        seedCardMovements();
+        seedTransaction(a.account1(), "200.00", "Salary", "2026-03-04T12:00:00Z");
+        List<java.util.UUID> ids = owner().queryForList("SELECT id FROM tb_transactions", java.util.UUID.class);
+
+        UserContext.runAs(a.userId(), () -> inTx(() -> {
+            assertThat(transactionsRepository.findAllById(transactionsRepository.findIdsCountedAsExpense(ids)))
+                    .extracting(t -> t.getAmount().toPlainString()).containsExactlyInAnyOrder("-100.00", "30.00");
+            assertThat(transactionsRepository.findAllById(transactionsRepository.findIdsCountedAsIncome(ids)))
+                    .extracting(t -> t.getAmount().toPlainString()).containsExactly("200.00");
+            return null;
+        }));
+    }
+
+    @Test
     void totals_ownTransfer_isNeitherExpenseNorIncome() {
         seedTransaction(a.account1(), "-20.00", "Food", "2026-03-01T12:00:00Z");
         seedTransaction(a.account1(), "200.00", "Salary", "2026-03-02T12:00:00Z");

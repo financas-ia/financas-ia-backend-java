@@ -7,7 +7,7 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
-/** Transacao do modelo unificado; {@code amount} com sinal (debito negativo). */
+/** Transacao do modelo unificado; {@code amount} com sinal (debito negativo). Para somar, usar {@code countsAs}, e nao {@code type}. */
 public record TransactionDetailDTO(
         UUID id,
         String description,
@@ -19,12 +19,13 @@ public record TransactionDetailDTO(
         UUID categoryId,
         String categoryName,
         boolean categoryOverridden,
-        UUID accountId
+        UUID accountId,
+        TransactionCountsAs countsAs
 ) {
 
-    public TransactionDetailDTO(Transactions t, String categoryName) {
+    public TransactionDetailDTO(Transactions t, String categoryName, TransactionCountsAs countsAs) {
         this(t.getId(), t.getDescription(), t.getAmount(), t.getType(), t.getDate(), t.getMonthYear(), t.getSource(),
                 t.getCategoryId(), categoryName, t.isCategoryOverridden(),
-                t.getAccount() != null ? t.getAccount().getId() : null);
+                t.getAccount() != null ? t.getAccount().getId() : null, countsAs);
     }
 }

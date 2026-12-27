@@ -37,6 +37,7 @@ public class TransactionsController {
             description = "Filtros opcionais: startDate/endDate (yyyy-MM-dd, inclusivos, fuso America/Sao_Paulo), categoryId (repetivel), "
                     + "type, source, accountId, minAmount/maxAmount (sobre o valor absoluto, inclusivos) e search (trecho da descricao). "
                     + "Ordem padrao: data decrescente. Sempre filtra pelo usuario autenticado (inclusive ADMIN); um userId enviado e ignorado. "
+                    + "countsAs diz em qual total o lancamento entra (EXPENSE, INCOME ou NONE); para somar, usar esse campo e nao type. "
                     + "Pagina limitada a 100 itens. Lista vazia retorna content vazio")
     @ApiResponse(responseCode = "200", description = "Pagina de lancamentos")
     @ApiResponse(responseCode = "400", description = "Filtro invalido (startDate > endDate, minAmount > maxAmount, valor negativo, enum ou data malformados)")

@@ -70,7 +70,8 @@ class TransactionsControllerTest {
 
     private TransactionDetailDTO detail() {
         return new TransactionDetailDTO(UUID.randomUUID(), "Mercado", new BigDecimal("-10.00"), "DEBIT",
-                OffsetDateTime.parse("2026-12-01T00:00:00Z"), "12/2026", TransactionSource.MANUAL, cat, "Cat", false, null);
+                OffsetDateTime.parse("2026-12-01T00:00:00Z"), "12/2026", TransactionSource.MANUAL, cat, "Cat", false, null,
+                com.example.financas.pluggy.domain.dto.TransactionCountsAs.EXPENSE);
     }
 
     private String body(String amount) {
@@ -82,7 +83,8 @@ class TransactionsControllerTest {
         when(service.create(any(), any())).thenReturn(detail());
 
         mockMvc.perform(post("/transactions").contentType(MediaType.APPLICATION_JSON).content(body("10.50")))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.source").value("MANUAL"));
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.source").value("MANUAL"))
+                .andExpect(jsonPath("$.countsAs").value("EXPENSE"));
     }
 
     @Test
