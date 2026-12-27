@@ -33,6 +33,8 @@ public class AccountController {
             description = "Retorna de forma paginada somente as contas em banco do usuario autenticado. " +
                     "Contas de outros usuarios (inclusive para ADMIN) nunca sao retornadas. " +
                     "Cada conta traz o nome e a imagem da instituicao (institutionName e institutionImageUrl). " +
+                    "Contas inativas (removidas, desconectadas ou nao mais suportadas) tambem sao incluidas, " +
+                    "com active igual a false. itemId e o id interno da conexao, usado em /pluggy/items/{id}. " +
                     "Ordenacao (sort) aceita id, name, type, subtype, number, balance, currencyCode, createdAt " +
                     "(ou created_at) e updatedAt (ou updated_at); o padrao e createdAt decrescente. " +
                     "Se nao houver contas, uma pagina vazia e retornada")
