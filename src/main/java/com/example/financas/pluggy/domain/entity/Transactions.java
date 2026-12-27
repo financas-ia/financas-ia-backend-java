@@ -84,6 +84,10 @@ public class Transactions {
     @Column(length = 20)
     private CardMovement cardMovement;
 
+    /** Transferencia entre contas da mesma pessoa: nao e despesa nem receita. Definido so pela importacao. */
+    @Column(nullable = false)
+    private boolean ownTransfer;
+
     @PrePersist
     void fillDefaults() {
         if (source == null) {

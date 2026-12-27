@@ -176,6 +176,56 @@ class PluggyTransactionMapperTest {
         assertNull(map("CREDIT", 100.0, "Credit card payment", TransactionType.DEBIT, null).getCardMovement());
     }
 
+    private static ai.pluggy.client.response.TransactionPaymentParticipant participant(String document) {
+        var p = new ai.pluggy.client.response.TransactionPaymentParticipant();
+        if (document != null) {
+            p.setDocumentNumber(ai.pluggy.client.response.DocumentNumber.builder().type("CPF").value(document).build());
+        }
+        return p;
+    }
+
+    private boolean ownTransfer(String accountType, double amount, String category, String payer, String receiver) {
+        Transaction dto = tx("m", amount, "2026-03-10T10:00:00.000Z", category, null);
+        var payment = new ai.pluggy.client.response.PaymentData();
+        payment.setPayer(participant(payer));
+        payment.setReceiver(participant(receiver));
+        dto.setPaymentData(payment);
+        return mapper.toEntity(dto, accountOfType(accountType)).orElseThrow().isOwnTransfer();
+    }
+
+    @Test
+    void toEntity_sameDocument_isOwnTransferOnBothSides() {
+        assertTrue(ownTransfer("BANK", -10.0, "Transfer - PIX", "111.444.777-35", "11144477735"));
+        assertTrue(ownTransfer("BANK", 10.0, null, "111.444.777-35", "111.444.777-35"));
+    }
+
+    @Test
+    void toEntity_differentDocuments_prevailOverCategory() {
+        assertFalse(ownTransfer("BANK", -10.0, "Same person transfer - PIX", "111.444.777-35", "529.982.247-25"));
+    }
+
+    @Test
+    void toEntity_missingOrMaskedDocument_usesCategory() {
+        assertTrue(ownTransfer("BANK", -10.0, " SAME PERSON TRANSFER - PIX ", "111.444.777-35", null));
+        assertTrue(ownTransfer("BANK", -10.0, "Same person transfer", "***.444.777-**", "***.444.777-**"));
+        assertFalse(ownTransfer("BANK", -10.0, "Transfer - PIX", "***.444.777-**", "***.444.777-**"));
+    }
+
+    @Test
+    void toEntity_withoutPaymentData_usesCategory() {
+        assertTrue(map("BANK", -10.0, "Same person transfer - TED", TransactionType.DEBIT, null).isOwnTransfer());
+        assertTrue(map("BANK", 10.0, "Same person transfer - Bank", TransactionType.CREDIT, null).isOwnTransfer());
+        assertFalse(map("BANK", -10.0, "Same person transfer - Cash", TransactionType.DEBIT, null).isOwnTransfer());
+        assertFalse(map("BANK", -10.0, "Transfer - PIX", TransactionType.DEBIT, null).isOwnTransfer());
+        assertFalse(map("BANK", -10.0, null, TransactionType.DEBIT, null).isOwnTransfer());
+    }
+
+    @Test
+    void toEntity_cardOrBillPayment_isNeverOwnTransfer() {
+        assertFalse(ownTransfer("CREDIT", -10.0, "Same person transfer", "11144477735", "11144477735"));
+        assertFalse(ownTransfer("BANK", -10.0, "Credit card payment", "11144477735", "11144477735"));
+    }
+
     @Test
     void toEntity_creditAccountRefund_classifiesOnlyPositiveEstorno() {
         assertEquals(CardMovement.REFUND,
