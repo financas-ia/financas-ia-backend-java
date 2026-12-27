@@ -24,13 +24,19 @@ import java.util.UUID;
 public interface TransactionsRepository extends JpaRepository<Transactions, UUID>, JpaSpecificationExecutor<Transactions> {
     /**
      * Linhas que compoem a despesa (ADR-013): valores negativos e estornos de cartao, que abatem. O pagamento de
-     * fatura fica fora quando o dono do lancamento tem cartao ativo. Os totais sao limitados a zero por grupo.
+     * fatura fica fora quando o dono do lancamento tem cartao ativo, e a transferencia entre contas proprias fica
+     * sempre fora. Os totais sao limitados a zero por grupo.
      */
     String COUNTS_AS_EXPENSE = """
-            (t.cardMovement = com.example.financas.pluggy.domain.entity.CardMovement.REFUND
+            (t.ownTransfer = false AND (t.cardMovement = com.example.financas.pluggy.domain.entity.CardMovement.REFUND
              OR (t.amount < 0 AND (t.cardMovement IS NULL OR NOT EXISTS (
                  SELECT card.id FROM AccountEntity card
-                 WHERE card.item.user.id = t.user.id AND card.active = true AND UPPER(card.type) = 'CREDIT'))))
+                 WHERE card.item.user.id = t.user.id AND card.active = true AND UPPER(card.type) = 'CREDIT')))))
+            """;
+
+    /** Receita: valores positivos fora do cartao e que nao sao transferencia propria. Exige {@code LEFT JOIN t.account a}. */
+    String COUNTS_AS_INCOME = """
+            (t.amount > 0 AND t.ownTransfer = false AND (a.id IS NULL OR UPPER(a.type) <> 'CREDIT'))
             """;
 
     boolean existsByCategoryId(UUID categoryId);
@@ -50,7 +56,8 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
              t.user,
              greatest(COALESCE(-SUM(CASE WHEN """ + COUNTS_AS_EXPENSE + """
                  THEN t.amount ELSE 0 END), 0), 0),
-             COALESCE(SUM(CASE WHEN t.amount > 0 AND (a.id IS NULL OR UPPER(a.type) <> 'CREDIT') THEN t.amount ELSE 0 END), 0)
+             COALESCE(SUM(CASE WHEN """ + COUNTS_AS_INCOME + """
+                 THEN t.amount ELSE 0 END), 0)
             )
             FROM Transactions t
             LEFT JOIN t.account a
@@ -133,9 +140,7 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
             WHERE t.user.id = :userId
             AND t.date >= :start
             AND t.date < :end
-            AND t.amount > 0
-            AND (a.id IS NULL OR UPPER(a.type) <> 'CREDIT')
-            """)
+            AND """ + COUNTS_AS_INCOME)
     BigDecimal sumIncomeByUserAndPeriod(@Param("userId") UUID userId,
                                         @Param("start") OffsetDateTime start,
                                         @Param("end") OffsetDateTime end);

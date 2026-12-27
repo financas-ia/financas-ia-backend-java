@@ -111,6 +111,18 @@ class SchemaMigrationIT extends PostgresIT {
     }
 
     @Test
+    void transactions_v31_ownTransferObrigatorioEMapaCompleto() {
+        assertThat(jdbc.queryForObject(
+                "SELECT is_nullable || ':' || column_default FROM information_schema.columns "
+                        + "WHERE table_name = 'tb_transactions' AND column_name = 'own_transfer'", String.class))
+                .isEqualTo("NO:false");
+        assertThat(jdbc.queryForList(
+                "SELECT c.name FROM pluggy_category_map m JOIN category c ON c.id = m.category_id "
+                        + "WHERE m.pluggy_category IN ('same person transfer - pix', 'same person transfer - ted')",
+                String.class)).containsExactly("Transferências", "Transferências");
+    }
+
+    @Test
     void papelDaAplicacao_naoEhSuperusuarioNemBypassRlsNemDono() {
         Boolean superuser = jdbc.queryForObject(
                 "SELECT rolsuper FROM pg_roles WHERE rolname = 'financas_app'", Boolean.class);
