@@ -41,7 +41,7 @@ O Flyway marca a V1 como aplicada sem executá-la e roda da V2 em diante. Depois
 ## 4. Criar uma migration
 
 1. Nome `V<N>__descricao_em_snake_case.sql`, `N` inteiro sequencial.
-2. **Numeração pela ordem de merge:** `N` é o próximo número livre em `main` no momento do merge. Se duas PRs disputam o mesmo número, a que mergear depois **renumera** (rebase e renomeie o arquivo antes de mergear). Migration já em `main` nunca é editada, renomeada nem apagada (o CI reprova); correção é migration nova.
+2. **Numeração pela ordem de merge:** `N` é o próximo número livre em `dev` no momento do merge. Se duas PRs disputam o mesmo número, a que mergear depois **renumera** (rebase e renomeie o arquivo antes de mergear). Migration já em `dev` ou `main` nunca é editada, renomeada nem apagada (o CI reprova); correção é migration nova.
 3. Tabela nova: na mesma migration, `ENABLE ROW LEVEL SECURITY`, policies (usando `app.current_user_id()` e `app.is_admin()` da V3; policies do sistema são `TO financas_system`; `WITH CHECK` igual a `USING`) e grants para `financas_app`/`financas_system`. Tabela filha verifica o dono pela cadeia de FKs com `EXISTS`. O `RlsSchemaGuardIT` reprova tabela sem RLS.
 4. ADMIN acessa só `users`; dados financeiros são do dono (outro usuário recebe 404).
 

@@ -1,3 +1,5 @@
+<!-- Abra o PR para `dev`. A `main` só recebe PR de `dev`, com autorização do responsável pelo projeto. -->
+
 ## Resumo
 
 <!-- O que muda e por quê. Referencie a issue: Closes #N -->
