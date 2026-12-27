@@ -29,8 +29,8 @@ public class CorsConfig {
         configuration.setAllowedOrigins(origins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept"));
-        // Retry-After do 429 precisa ser legivel pelo front em outra origem.
-        configuration.setExposedHeaders(List.of("Retry-After"));
+        // Retry-After do 429 e o nome do arquivo exportado precisam ser legiveis pelo front em outra origem.
+        configuration.setExposedHeaders(List.of("Retry-After", "Content-Disposition"));
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);
 

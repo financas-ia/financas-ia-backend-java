@@ -11,6 +11,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
@@ -158,8 +159,9 @@ public class RestExceptionHandle extends ResponseEntityExceptionHandler {
         return ResponseEntity.status(statusCode).headers(headers).body(new RestErrorMessage(status, message));
     }
 
+    /** O tipo fixo mantem o erro em JSON mesmo quando o cliente so aceita outro formato (exportacao em text/csv). */
     private static ResponseEntity<RestErrorMessage> error(HttpStatus status, String message) {
-        return ResponseEntity.status(status).body(new RestErrorMessage(status, message));
+        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON).body(new RestErrorMessage(status, message));
     }
 
     private static ResponseEntity<RestValidationErrorMessage> validationError(List<FieldErrorDTO> errors) {

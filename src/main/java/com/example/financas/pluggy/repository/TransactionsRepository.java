@@ -6,6 +6,7 @@ import com.example.financas.pluggy.domain.dto.TransactionalCategoryAmountDTO;
 import com.example.financas.pluggy.domain.dto.UserExpenseDTO;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.domain.entity.Transactions;
+import com.example.financas.report.domain.dto.ExpenseReportCategoryAmountDTO;
 import com.example.financas.user.domain.entity.User;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -198,6 +199,24 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
     List<MonthlyExpenseDTO> sumMonthlyExpensesByCategory(@Param("userId") UUID userId,
                                                          @Param("start") OffsetDateTime start,
                                                          @Param("end") OffsetDateTime end);
+
+    /** Receitas (mesmo criterio de {@link #sumIncomeByUserAndPeriod}) do usuario por categoria em [start, end). */
+    @Query("""
+            SELECT new com.example.financas.report.domain.dto.ExpenseReportCategoryAmountDTO(
+             t.categoryId,
+             SUM(t.amount)
+            )
+            FROM Transactions t
+            LEFT JOIN t.account a
+            WHERE t.user.id = :userId
+            AND t.date >= :start
+            AND t.date < :end
+            AND """ + COUNTS_AS_INCOME + """
+            GROUP BY t.categoryId
+            """)
+    List<ExpenseReportCategoryAmountDTO> sumIncomeByCategory(@Param("userId") UUID userId,
+                                                             @Param("start") OffsetDateTime start,
+                                                             @Param("end") OffsetDateTime end);
 
     /** Data do primeiro lancamento do usuario (qualquer sinal); nulo se nao ha lancamentos. */
     @Query("SELECT MIN(t.date) FROM Transactions t WHERE t.user.id = :userId")
