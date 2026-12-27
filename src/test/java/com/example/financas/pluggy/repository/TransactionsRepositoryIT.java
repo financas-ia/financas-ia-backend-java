@@ -11,6 +11,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -167,6 +168,84 @@ class TransactionsRepositoryIT extends PluggyPostgresBase {
 
         assertThat(income).isEqualByComparingTo("250.00");
         assertThat(expense).isEqualByComparingTo("100.00");
+    }
+
+    private void classify(UUID account, String amount, String movement) {
+        owner().update("UPDATE tb_transactions SET card_movement = ? WHERE account_id = ? AND amount = ?::numeric",
+                movement, account, amount);
+    }
+
+    /** A: cartao (account2) com compra de 100 e estorno de 30, fatura de 100 na conta. B: so conta, com fatura de 80. */
+    private void seedCardMovements() {
+        owner().update("UPDATE account SET type = 'CREDIT' WHERE id = ?", a.account2());
+        seedTransaction(a.account2(), "-100.00", "Food", "2026-03-01T12:00:00Z");
+        seedTransaction(a.account2(), "30.00", "Food", "2026-03-02T12:00:00Z");
+        seedTransaction(a.account1(), "-100.00", "Food", "2026-03-03T12:00:00Z");
+        seedTransaction(b.account1(), "-80.00", "Food", "2026-03-03T12:00:00Z");
+        classify(a.account2(), "30.00", "REFUND");
+        classify(a.account1(), "-100.00", "BILL_PAYMENT");
+        classify(b.account1(), "-80.00", "BILL_PAYMENT");
+    }
+
+    @Test
+    void expenseQueries_asSystem_applyCardRulesPerUser() {
+        seedCardMovements();
+
+        List<CreateBudgetDTO> media = asSystem(() -> transactionsRepository.calculateMedia(
+                at("2026-03-01T00:00:00Z"), at("2026-04-01T00:00:00Z"),
+                List.of(userRepository.findById(a.userId()).orElseThrow(),
+                        userRepository.findById(b.userId()).orElseThrow())));
+        List<UserExpenseDTO> byUser = asSystem(() -> transactionsRepository.sumExpensesByUser(
+                List.of(a.userId(), b.userId()), at("2026-03-01T00:00:00Z"), at("2026-04-01T00:00:00Z")));
+
+        assertThat(media).hasSize(2);
+        assertThat(media).filteredOn(d -> d.user().getId().equals(a.userId()))
+                .singleElement().satisfies(d -> assertThat(d.amountMedia()).isEqualByComparingTo("70.00"));
+        assertThat(media).filteredOn(d -> d.user().getId().equals(b.userId()))
+                .singleElement().satisfies(d -> assertThat(d.amountMedia()).isEqualByComparingTo("80.00"));
+        assertThat(byUser).filteredOn(d -> d.userId().equals(a.userId()))
+                .singleElement().satisfies(d -> assertThat(d.total()).isEqualByComparingTo("70.00"));
+        assertThat(byUser).filteredOn(d -> d.userId().equals(b.userId()))
+                .singleElement().satisfies(d -> assertThat(d.total()).isEqualByComparingTo("80.00"));
+    }
+
+    @Test
+    void expenseQueries_asUser_applyCardRules() {
+        seedCardMovements();
+        OffsetDateTime start = at("2026-03-01T00:00:00Z");
+        OffsetDateTime end = at("2026-04-01T00:00:00Z");
+
+        UserContext.runAs(a.userId(), () -> inTx(() -> {
+            assertThat(transactionsRepository.sumExpensesByUserAndPeriod(a.userId(), start, end))
+                    .isEqualByComparingTo("70.00");
+            assertThat(transactionsRepository.calculateAVGAndSUM(List.of(defaultCategoryId("Food")), start, end, a.userId()))
+                    .singleElement().satisfies(d -> assertThat(d.SUM()).isEqualByComparingTo("-70.00"));
+            assertThat(transactionsRepository.topExpenseCategories(a.userId(), start, end, PageRequest.of(0, 5)))
+                    .singleElement().satisfies(d -> assertThat(d.SUM()).isEqualByComparingTo("70.00"));
+            assertThat(transactionsRepository.sumMonthlyExpensesByCategory(a.userId(), start, end))
+                    .singleElement().satisfies(d -> assertThat(d.total()).isEqualByComparingTo("70.00"));
+            return null;
+        }));
+    }
+
+    @Test
+    void expenseQueries_refundGreaterThanPurchases_areZero() {
+        owner().update("UPDATE account SET type = 'CREDIT' WHERE id = ?", a.account2());
+        seedTransaction(a.account2(), "-10.00", "Food", "2026-03-01T12:00:00Z");
+        seedTransaction(a.account2(), "50.00", "Food", "2026-03-02T12:00:00Z");
+        classify(a.account2(), "50.00", "REFUND");
+        OffsetDateTime start = at("2026-03-01T00:00:00Z");
+        OffsetDateTime end = at("2026-04-01T00:00:00Z");
+
+        UserContext.runAs(a.userId(), () -> inTx(() -> {
+            assertThat(transactionsRepository.sumExpensesByUserAndPeriod(a.userId(), start, end))
+                    .isEqualByComparingTo("0.00");
+            assertThat(transactionsRepository.calculateAVGAndSUM(List.of(defaultCategoryId("Food")), start, end, a.userId()))
+                    .singleElement().satisfies(d -> assertThat(d.SUM()).isEqualByComparingTo("0.00"));
+            assertThat(transactionsRepository.topExpenseCategories(a.userId(), start, end, PageRequest.of(0, 5)))
+                    .isEmpty();
+            return null;
+        }));
     }
 
     @Test

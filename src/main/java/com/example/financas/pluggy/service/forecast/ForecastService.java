@@ -86,6 +86,9 @@ public class ForecastService {
             total.merge(m, row.total(), BigDecimal::add);
             byCategory.computeIfAbsent(row.categoryId(), k -> new HashMap<>()).merge(m, row.total(), BigDecimal::add);
         }
+        // Estornos podem superar as compras do grupo: limita a zero so depois de somar as categorias do mes.
+        total.replaceAll((m, value) -> value.max(BigDecimal.ZERO));
+        byCategory.values().forEach(months -> months.replaceAll((m, value) -> value.max(BigDecimal.ZERO)));
         ExpenseHistory history = new ExpenseHistory(firstMonth, currentMonth.minusMonths(1), total, byCategory);
 
         String monthYear = month.format(MONTH_YEAR_FORMAT);

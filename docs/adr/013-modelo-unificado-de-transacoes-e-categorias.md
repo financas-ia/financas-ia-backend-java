@@ -14,6 +14,7 @@ As transações só existiam como importação da Pluggy (conta obrigatória, id
 5. Backfill na V11: `user_id` pela cadeia conta -> item; `category_id` pelo mapa a partir do texto antigo, "Outros" como fallback; a migration aborta se sobrar linha sem dono. A coluna texto `category` permanece (anulável) até uma migration posterior, permitindo rollback da aplicação; o contrato legado de `/transactional` continua devolvendo o nome da categoria.
 6. Convenção de sinal inalterada: despesa negativa, receita positiva.
 7. Cartão (conta `CREDIT`): a importação normaliza o sinal pelo `type` (compra `DEBIT` negativa, pagamento ou estorno `CREDIT` positivo) e os créditos do cartão não entram na receita (#175, V26).
+8. `card_movement` (anulável, V27) classifica na importação: `BILL_PAYMENT` (conta diferente de `CREDIT`, valor negativo, categoria Pluggy `Credit card payment`) e `REFUND` (conta `CREDIT`, valor positivo, `operationType = ESTORNO`). A despesa soma os valores negativos menos os `REFUND`; `BILL_PAYMENT` fica fora quando o usuário tem conta `CREDIT` ativa. O total de cada agrupamento é limitado a zero (#181, #182).
 
 ## Consequências
 - Consultas de budget e filtros usam `t.user` (sem join por conta), com índices `(user_id, date)` e `(user_id, category_id)`.

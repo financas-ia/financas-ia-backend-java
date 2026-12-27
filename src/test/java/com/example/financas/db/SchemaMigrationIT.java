@@ -98,6 +98,17 @@ class SchemaMigrationIT extends PostgresIT {
     }
 
     @Test
+    void transactions_v27_cardMovementAnulavelSemDefaultComCheck() {
+        assertThat(jdbc.queryForObject(
+                "SELECT is_nullable || ':' || coalesce(column_default, '') FROM information_schema.columns "
+                        + "WHERE table_name = 'tb_transactions' AND column_name = 'card_movement'", String.class))
+                .isEqualTo("YES:");
+        assertThat(jdbc.queryForObject(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'ck_tb_transactions_card_movement'",
+                String.class)).contains("BILL_PAYMENT", "REFUND");
+    }
+
+    @Test
     void papelDaAplicacao_naoEhSuperusuarioNemBypassRlsNemDono() {
         Boolean superuser = jdbc.queryForObject(
                 "SELECT rolsuper FROM pg_roles WHERE rolname = 'financas_app'", Boolean.class);

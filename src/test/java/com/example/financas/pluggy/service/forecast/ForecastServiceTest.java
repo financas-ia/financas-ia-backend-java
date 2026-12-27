@@ -102,6 +102,25 @@ class ForecastServiceTest {
     }
 
     @Test
+    void generateForUser_refundInAnotherCategory_reducesTotalAndNeverPredictsNegative() {
+        List<MonthlyExpenseDTO> rows = new java.util.ArrayList<>(sixMonths(UUID.randomUUID(), "100.00"));
+        rows.addAll(sixMonths(UUID.randomUUID(), "-30.00"));
+        when(transactionsRepository.findFirstDateByUserId(userId))
+                .thenReturn(OffsetDateTime.parse("2026-01-05T12:00:00Z"));
+        when(transactionsRepository.sumMonthlyExpensesByCategory(any(), any(), any())).thenReturn(rows);
+        when(userRepository.getReferenceById(userId)).thenReturn(new User());
+        when(forecastRepository.findByUserIdAndMonthYear(userId, "07/2026")).thenReturn(List.of());
+        when(categoryRepository.getReferenceById(any())).thenAnswer(i -> new Category());
+        when(forecastRepository.saveAll(anyList())).thenAnswer(i -> i.getArgument(0));
+
+        List<Forecast> saved = service.generateForUser(userId, TARGET);
+
+        Forecast total = saved.stream().filter(f -> f.getCategory() == null).findFirst().orElseThrow();
+        assertThat(total.getPredictedAmount()).isEqualByComparingTo("70.00");
+        assertThat(saved).allSatisfy(f -> assertThat(f.getPredictedAmount()).isNotNegative());
+    }
+
+    @Test
     void generateForUser_existingForecast_updatesSameRowWithoutDuplicating() {
         Forecast existing = new Forecast();
         existing.setPredictedAmount(new BigDecimal("1.00"));

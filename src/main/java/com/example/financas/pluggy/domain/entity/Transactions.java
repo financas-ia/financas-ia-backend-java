@@ -79,6 +79,11 @@ public class Transactions {
     @Column(nullable = false)
     private boolean categoryOverridden;
 
+    /** Nulo quando o lancamento nao tem classificacao; definido so pela importacao. */
+    @Enumerated(EnumType.STRING)
+    @Column(length = 20)
+    private CardMovement cardMovement;
+
     @PrePersist
     void fillDefaults() {
         if (source == null) {
