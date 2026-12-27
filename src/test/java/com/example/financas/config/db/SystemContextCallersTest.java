@@ -50,7 +50,9 @@ class SystemContextCallersTest {
             "PluggyWebhookService",     // pluggy:webhook-receive
             "PluggyDisconnectRetryJob", // job:pluggy-disconnect-retry
             // fase 3, I2: insights mensais
-            "InsightJob"                // job:insights-monthly
+            "InsightJob",               // job:insights-monthly
+            // agente de investimentos, fase 3: indicadores sem dado de usuario
+            "EconomicIndicatorService"  // market:indicators-read, market:indicators-save
     );
 
     /** Classes de J-a que precisam usar o contexto (garante que a adocao nao foi desfeita sem querer). */

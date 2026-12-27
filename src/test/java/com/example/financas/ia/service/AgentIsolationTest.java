@@ -47,6 +47,7 @@ class AgentIsolationTest {
 
     private final Map<String, Long> counters = new HashMap<>();
     private String lastPrompt;
+    private String modelReply = "resposta";
     private ChatMemory memory;
     private FinancialContextBuilder financialContext;
     private InvestmentContextBuilder investmentContext;
@@ -64,7 +65,7 @@ class AgentIsolationTest {
 
         ChatModel model = prompt -> {
             lastPrompt = prompt.getInstructions().stream().map(Message::getText).collect(Collectors.joining("\n"));
-            return new ChatResponse(List.of(new Generation(new AssistantMessage("resposta"))));
+            return new ChatResponse(List.of(new Generation(new AssistantMessage(modelReply))));
         };
         memory = MessageWindowChatMemory.builder().chatMemoryRepository(new InMemoryChatMemoryRepository())
                 .maxMessages(28).build();
@@ -82,7 +83,7 @@ class AgentIsolationTest {
         investmentContext = mock(InvestmentContextBuilder.class);
         when(investmentContext.build(any(UUID.class))).thenReturn(PORTFOLIO_DATA);
         investments = new InvestmentChatService(runner,
-                new InvestmentAiProperties(new InvestmentAiProperties.Chat(1000, 800, limit)), investmentContext,
+                new InvestmentAiProperties(new InvestmentAiProperties.Chat(1000, 800, limit), null), investmentContext,
                 new InvestmentPromptFactory());
     }
 
@@ -122,6 +123,31 @@ class AgentIsolationTest {
         investments.chat("e LCI?", user);
 
         assertThat(lastPrompt).contains("o que é CDB?").contains("e LCI?");
+    }
+
+    @Test
+    void chat_replyWithUnknownTicker_isReplacedAndOriginalIsNotStored() {
+        modelReply = "Compre PETR4 agora";
+
+        assertThat(investments.chat("o que comprar?", user)).isEqualTo(InvestmentReplyGuard.REPLACEMENT);
+
+        assertThat(memory.get(AiAgent.INVESTMENTS.conversationId(user.getId())))
+                .extracting(Message::getText).containsExactly("o que comprar?", InvestmentReplyGuard.REPLACEMENT);
+    }
+
+    @Test
+    void chat_replyWithTickerFromQuestionOrContext_isKept() {
+        modelReply = "PETR4 e HGLG11 são negociados na B3";
+        when(investmentContext.build(any(UUID.class))).thenReturn("Posições: HGLG11 10,00%");
+
+        assertThat(investments.chat("o que é petr4?", user)).isEqualTo(modelReply);
+    }
+
+    @Test
+    void chat_accountsReplyWithTicker_isNotFiltered() {
+        modelReply = "Compra PETR4 na fatura";
+
+        assertThat(accounts.chat("e essa compra?", user)).isEqualTo(modelReply);
     }
 
     @Test

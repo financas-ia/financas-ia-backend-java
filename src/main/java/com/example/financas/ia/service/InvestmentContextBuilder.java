@@ -1,7 +1,12 @@
 package com.example.financas.ia.service;
 
 import com.example.financas.investment.domain.entity.InvestmentPosition;
+import com.example.financas.investment.domain.entity.InvestmentRecommendationItem;
+import com.example.financas.investment.domain.enums.RecommendationItemKind;
 import com.example.financas.investment.repository.InvestmentPositionRepository;
+import com.example.financas.investment.repository.InvestmentRecommendationItemRepository;
+import com.example.financas.investment.repository.InvestmentRecommendationRepository;
+import com.example.financas.investment.repository.InvestorProfileRepository;
 import com.example.financas.investment.service.InvestmentService;
 import com.example.financas.shared.money.MoneyUtil;
 import org.springframework.stereotype.Service;
@@ -20,8 +25,8 @@ import java.util.Locale;
 import java.util.UUID;
 
 /**
- * Contexto do agente de investimentos: total, percentuais, nome tratado, tipo, taxa e vencimento das posicoes. Nunca
- * titular, instituicao, numero, codigo interno nem dado de conta ou transacao.
+ * Contexto do agente de investimentos: total, percentuais, nome tratado, tipo, taxa e vencimento das posicoes, o perfil
+ * e a ultima recomendacao registrada. Nunca titular, instituicao, numero, codigo interno nem dado de conta ou transacao.
  */
 @Service
 public class InvestmentContextBuilder {
@@ -32,17 +37,41 @@ public class InvestmentContextBuilder {
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
     private final InvestmentPositionRepository positionRepository;
+    private final InvestorProfileRepository profileRepository;
+    private final InvestmentRecommendationRepository recommendationRepository;
+    private final InvestmentRecommendationItemRepository itemRepository;
 
-    public InvestmentContextBuilder(InvestmentPositionRepository positionRepository) {
+    public InvestmentContextBuilder(InvestmentPositionRepository positionRepository,
+                                    InvestorProfileRepository profileRepository,
+                                    InvestmentRecommendationRepository recommendationRepository,
+                                    InvestmentRecommendationItemRepository itemRepository) {
         this.positionRepository = positionRepository;
+        this.profileRepository = profileRepository;
+        this.recommendationRepository = recommendationRepository;
+        this.itemRepository = itemRepository;
     }
 
     /** Transacao somente leitura, fechada ao retornar (antes de qualquer chamada ao modelo). */
     @Transactional(readOnly = true)
     public String build(UUID userId) {
         StringBuilder sb = new StringBuilder();
+        sb.append("Perfil de investidor: ").append(profileRepository.findByUserIdAndDeletedAtIsNull(userId)
+                .map(p -> p.getProfile().label()).orElse("não respondido")).append('\n');
         appendPortfolio(sb, positionRepository.findByUserIdAndDeletedAtIsNullOrderByBalanceDescIdAsc(userId));
+        recommendationRepository.findFirstByUserIdAndDeletedAtIsNullOrderByCreatedAtDescIdDesc(userId).ifPresent(r -> {
+            sb.append("Última recomendação registrada, em ").append(date(r.getCreatedAt().atZone(SAO_PAULO).toLocalDate())).append(":\n");
+            if (r.isBalanced()) {
+                sb.append("- Carteira dentro das faixas do perfil; nenhuma classe indicada\n");
+            }
+            itemRepository.findByRecommendationIdInAndDeletedAtIsNullOrderByPositionAsc(List.of(r.getId())).stream()
+                    .filter(InvestmentRecommendationItem::isRecommended).forEach(i -> appendRecommended(sb, i));
+        });
         return sb.toString();
+    }
+
+    private static void appendRecommended(StringBuilder sb, InvestmentRecommendationItem i) {
+        sb.append("- ").append(i.getKind() == RecommendationItemKind.ASSET ? i.getCode() + ", " + i.getLabel() : i.getLabel())
+                .append(". Motivo: ").append(i.getRationale()).append(" Riscos: ").append(i.getRisks()).append('\n');
     }
 
     static void appendPortfolio(StringBuilder sb, List<InvestmentPosition> positions) {
