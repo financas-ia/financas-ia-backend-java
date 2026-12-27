@@ -393,17 +393,21 @@ class TransactionsRepositoryTest {
     }
 
     @Test
-    void expenseQueries_inactiveCard_countBillPayment() {
-        makeCard(accountA2, false);
+    void expenseQueries_disconnectedCard_keepsBillPaymentOut() {
+        makeCard(accountA2, true);
         seedCardMovements();
+        assertExpense(userA, "95.00");
 
-        assertExpense(userA, "195.00");
+        makeCard(accountA2, false);
+
+        assertExpense(userA, "95.00");
     }
 
     @Test
     void expenseQueries_onlyOtherUserHasCard_countBillPayment() {
         makeCard(accountB, true);
         saveOthersCategory();
+        saveTransaction(accountB, "buyB", "-40.00", "Food", day(3, 1));
         saveClassified(accountA1, "bill", "-100.00", CardMovement.BILL_PAYMENT);
 
         assertExpense(userA, "100.00");
@@ -422,6 +426,7 @@ class TransactionsRepositoryTest {
     @Test
     void calculateMedia_onlyIgnoredBillPayment_keepsUserWithZero() {
         makeCard(accountA2, true);
+        saveTransaction(accountA2, "buy", "-100.00", "Food", day(2, 20));    // antes do periodo, dentro dos 40 dias
         saveClassified(accountA1, "bill", "-100.00", CardMovement.BILL_PAYMENT);
 
         var media = transactionsRepository.calculateMedia(day(3, 1), day(4, 1), List.of(userA));
@@ -454,6 +459,138 @@ class TransactionsRepositoryTest {
         var b = media.stream().filter(d -> d.user().getId().equals(userB.getId())).findFirst().orElseThrow();
         assertEquals(0, BigDecimal.ZERO.compareTo(b.amountMedia()));
         assertEquals(0, BigDecimal.ZERO.compareTo(b.expectedReturn()));
+    }
+
+    private BigDecimal marchExpense() {
+        return transactionsRepository.sumExpensesByUserAndPeriod(userA.getId(), day(3, 1), day(4, 1));
+    }
+
+    private Transactions saveBill(OffsetDateTime date) {
+        Transactions bill = saveClassified(accountA1, "bill-" + UUID.randomUUID(), "-100.00", CardMovement.BILL_PAYMENT);
+        bill.setDate(date);
+        return transactionsRepository.saveAndFlush(bill);
+    }
+
+    private void remove(Transactions t) {
+        t.setRemovedAt(java.time.Instant.parse("2026-03-10T00:00:00Z"));
+        transactionsRepository.saveAndFlush(t);
+    }
+
+    @Test
+    void billPayment_onlyBankAccounts_countsAsExpense() {
+        saveBill(day(3, 1));
+        saveTransaction(accountA1, "debit", "-20.00", "Food", day(3, 1));
+
+        assertEquals(0, new BigDecimal("120.00").compareTo(marchExpense()));
+    }
+
+    @Test
+    void billPayment_beforeFirstCardPurchase_countsAsExpense() {
+        makeCard(accountA2, true);
+        saveBill(day(3, 1));
+        saveTransaction(accountA2, "buy", "-50.00", "Food", day(3, 2));
+
+        assertEquals(0, new BigDecimal("150.00").compareTo(marchExpense()));
+    }
+
+    @Test
+    void billPayment_purchaseExactly40DaysBefore_isLeftOut() {
+        makeCard(accountA2, true);
+        saveTransaction(accountA2, "buy", "-50.00", "Food", day(1, 30));
+        saveBill(day(3, 11));
+
+        assertEquals(0, BigDecimal.ZERO.compareTo(marchExpense()));
+    }
+
+    @Test
+    void billPayment_purchase41DaysBefore_countsAsExpense() {
+        makeCard(accountA2, true);
+        saveTransaction(accountA2, "buy", "-50.00", "Food", day(1, 29));
+        saveBill(day(3, 11));
+
+        assertEquals(0, new BigDecimal("100.00").compareTo(marchExpense()));
+    }
+
+    @Test
+    void billPayment_removedPurchase_countsAsExpense() {
+        makeCard(accountA2, true);
+        remove(saveTransaction(accountA2, "buy", "-50.00", "Food", day(3, 1)));
+        saveBill(day(3, 2));
+
+        assertEquals(0, new BigDecimal("100.00").compareTo(marchExpense()));
+    }
+
+    @Autowired
+    private com.example.financas.report.repository.ExpenseReportExportRepository exportRepository;
+
+    @Test
+    void removedTransactions_areInvisibleToEveryQuery() {
+        saveOthersCategory();
+        UUID others = com.example.financas.category.domain.entity.Category.OTHERS_ID;
+        Transactions expense = saveTransaction(accountA1, "out", "-10.00", "Food", day(3, 1));
+        remove(expense);
+        remove(saveTransaction(accountA1, "in", "90.00", "Food", day(3, 2)));
+        OffsetDateTime start = day(3, 1);
+        OffsetDateTime end = day(4, 1);
+        UUID id = userA.getId();
+
+        assertEquals(0, BigDecimal.ZERO.compareTo(marchExpense()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(transactionsRepository.sumIncomeByUserAndPeriod(id, start, end)));
+        assertTrue(transactionsRepository.calculateMedia(start, end, List.of(userA)).isEmpty());
+        assertTrue(transactionsRepository.sumExpensesByUser(List.of(id), start, end).isEmpty());
+        assertTrue(transactionsRepository.calculateAVGAndSUM(List.of(others), start, end, id).isEmpty());
+        assertTrue(transactionsRepository.topExpenseCategories(id, start, end, PageRequest.of(0, 5)).isEmpty());
+        assertTrue(transactionsRepository.sumMonthlyExpensesByCategory(id, start, end).isEmpty());
+        assertTrue(transactionsRepository.sumIncomeByCategory(id, start, end).isEmpty());
+        assertFalse(transactionsRepository.existsByUserAndPeriod(id, start, end));
+        assertNull(transactionsRepository.findFirstDateByUserId(id));
+        assertTrue(transactionsRepository.find3MonthsAgo(userA, day(1, 1)).isEmpty());
+        assertTrue(transactionsRepository.findByUserIdAndTransactionId(id, expense.getId()).isEmpty());
+        assertTrue(exportRepository.findExportRows(id, start, end, PageRequest.of(0, 10)).isEmpty());
+        TransactionsFilterDTO legacy = new TransactionsFilterDTO(null, null, null, null, null, null, null, null, null, null);
+        assertTrue(transactionsService.findAllTransactions(PageRequest.of(0, 10), legacy, userA).isEmpty());
+        var crud = new com.example.financas.pluggy.service.TransactionCrudService(transactionsRepository,
+                categoryRepository, null, java.time.Clock.systemUTC());
+        var filter = new com.example.financas.pluggy.domain.dto.TransactionListFilterDTO(
+                null, null, null, null, null, null, null, null, null);
+        assertTrue(crud.list(filter, PageRequest.of(0, 10), userA).isEmpty());
+        // Seguem visiveis para a importacao (sem duplicar) e para a categoria em uso (FK).
+        assertEquals(Set.of("out", "in"), transactionsRepository.findByAccount(List.of(accountA1)));
+        assertEquals(2, transactionsRepository
+                .findByAccountInAndPluggyTransactionsIdIn(List.of(accountA1), List.of("out", "in")).size());
+        assertTrue(transactionsRepository.existsByCategoryId(others));
+    }
+
+    private java.time.Instant removedAtOf(Transactions t) {
+        return transactionsRepository.findById(t.getId()).orElseThrow().getRemovedAt();
+    }
+
+    @Test
+    void markRemoved_onlyPluggyRowsOfTheItem_isIdempotent() {
+        Item otherItem = saveItem(userA);
+        AccountEntity otherItemAccount = saveAccount(otherItem);
+        Transactions target = saveTransaction(accountA1, "p1", "-10.00", "Food", day(3, 1));
+        Transactions second = saveTransaction(accountA2, "p2", "-10.00", "Food", day(3, 1));
+        Transactions untouched = saveTransaction(accountA1, "p3", "-10.00", "Food", day(3, 1));
+        Transactions sameUserOtherItem = saveTransaction(otherItemAccount, "p4", "-10.00", "Food", day(3, 1));
+        Transactions otherUser = saveTransaction(accountB, "p5", "-10.00", "Food", day(3, 1));
+        saveExpense(userA, "-5.00", "03/2026", day(3, 1));    // manual
+        String itemId = accountA1.getItem().getPluggyItemId();
+        List<String> ids = List.of("p1", "p2", "p4", "p5", "desconhecido");
+        java.time.Instant first = java.time.Instant.parse("2026-03-10T00:00:00Z");
+
+        assertEquals(2, transactionsRepository.markRemoved(itemId, ids, first));
+        assertEquals(0, transactionsRepository.markRemoved(itemId, ids, first.plusSeconds(60)));
+        entityManager.clear();
+
+        assertEquals(first, removedAtOf(target));
+        assertEquals(first, removedAtOf(second));
+        assertNull(removedAtOf(untouched));
+        assertNull(removedAtOf(sameUserOtherItem));
+        assertNull(removedAtOf(otherUser));
+        assertEquals(1, transactionsRepository.findAll().stream()
+                .filter(t -> t.getSource() == com.example.financas.pluggy.domain.entity.TransactionSource.MANUAL
+                        && t.getRemovedAt() == null).count());
     }
 
     @Autowired

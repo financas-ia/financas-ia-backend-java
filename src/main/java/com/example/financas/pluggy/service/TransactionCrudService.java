@@ -85,6 +85,7 @@ public class TransactionCrudService {
 
         Specification<Transactions> spec = Specification
                 .where(TransactionSpec.hasUserId(user.getId()))
+                .and(TransactionSpec.notRemoved())
                 .and(TransactionSpec.dateFrom(from))
                 .and(TransactionSpec.dateBefore(before))
                 .and(TransactionSpec.hasCategoryIdIn(categoryIds))

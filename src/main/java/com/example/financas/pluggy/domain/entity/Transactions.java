@@ -11,6 +11,7 @@ import lombok.Setter;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
@@ -87,6 +88,10 @@ public class Transactions {
     /** Transferencia entre contas da mesma pessoa: nao e despesa nem receita. Definido so pela importacao. */
     @Column(nullable = false)
     private boolean ownTransfer;
+
+    /** Quando a Pluggy avisou a remocao; preenchido, o lancamento some das consultas. Volta a nulo se for reenviado. */
+    @Column
+    private Instant removedAt;
 
     @PrePersist
     void fillDefaults() {

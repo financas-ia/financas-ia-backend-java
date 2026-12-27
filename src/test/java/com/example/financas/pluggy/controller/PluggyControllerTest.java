@@ -257,6 +257,19 @@ class PluggyControllerTest {
     }
 
     @Test
+    void update_transactionsDeleted_leContaEIds() throws Exception {
+        mockMvc.perform(post("/pluggy/webhook")
+                        .param("token", "segredo-de-teste")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"event\":\"transactions/deleted\",\"eventId\":\"e-1\",\"itemId\":\"i-1\","
+                                + "\"accountId\":\"a-1\",\"transactionIds\":[\"t-1\",\"t-2\"]}"))
+                .andExpect(status().isOk());
+
+        verify(webhookService).receive(new com.example.financas.pluggy.domain.dto.PluggyWebhookRequest(
+                "e-1", "transactions/deleted", "i-1", "a-1", java.util.List.of("t-1", "t-2")));
+    }
+
+    @Test
     void update_semEvent_400() throws Exception {
         mockMvc.perform(post("/pluggy/webhook")
                         .param("token", "segredo-de-teste")

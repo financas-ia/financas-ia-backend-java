@@ -59,6 +59,7 @@ public class TransactionsService {
 
         Specification<Transactions> spec = Specification
                 .where(TransactionSpec.hasUserId(userId))
+                .and(TransactionSpec.notRemoved())
                 .and(TransactionSpec.hasAccountId(filter.accountId()))
                 .and(TransactionSpec.hasCategory(filter.category()))
                 .and(TransactionSpec.hasDescription(filter.description()))
