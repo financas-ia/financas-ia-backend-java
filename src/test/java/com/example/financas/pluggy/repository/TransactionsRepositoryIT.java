@@ -15,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -142,5 +143,51 @@ class TransactionsRepositoryIT extends PluggyPostgresBase {
 
         assertThat(result).extracting(UserExpenseDTO::userId).containsExactly(a.userId());
         assertThat(result.get(0).total()).isEqualByComparingTo(new BigDecimal("10.00"));
+    }
+
+    /** Cartao (account2): compra de 100 e pagamento de 100; conta BANK com 200 e receita MANUAL de 50. */
+    private void seedCardScenario() {
+        owner().update("UPDATE account SET type = 'CREDIT' WHERE id = ?", a.account2());
+        seedTransaction(a.account2(), "-100.00", "Food", "2026-03-01T12:00:00Z");
+        seedTransaction(a.account2(), "100.00", "Food", "2026-03-02T12:00:00Z");
+        seedTransaction(a.account1(), "200.00", "Salary", "2026-03-03T12:00:00Z");
+        owner().update("INSERT INTO tb_transactions (id, description, amount, date, month_year, category_id, type, source, user_id) "
+                + "VALUES (?, 'manual', 50.00, '2026-03-04T12:00:00Z', '03/2026', ?, 'CREDIT', 'MANUAL', ?)",
+                UUID.randomUUID(), defaultCategoryId("Salary"), a.userId());
+    }
+
+    @Test
+    void incomeAndExpenseByUserAndPeriod_withCardCredit_excludesItFromIncome() {
+        seedCardScenario();
+
+        BigDecimal income = UserContext.runAs(a.userId(), () -> inTx(() -> transactionsRepository
+                .sumIncomeByUserAndPeriod(a.userId(), at("2026-03-01T00:00:00Z"), at("2026-04-01T00:00:00Z"))));
+        BigDecimal expense = UserContext.runAs(a.userId(), () -> inTx(() -> transactionsRepository
+                .sumExpensesByUserAndPeriod(a.userId(), at("2026-03-01T00:00:00Z"), at("2026-04-01T00:00:00Z"))));
+
+        assertThat(income).isEqualByComparingTo("250.00");
+        assertThat(expense).isEqualByComparingTo("100.00");
+    }
+
+    @Test
+    void calculateMedia_withCardCredit_excludesItFromIncomeAndKeepsExpense() {
+        seedCardScenario();
+        owner().update("UPDATE account SET type = 'CREDIT' WHERE id = ?", b.account1());
+        seedTransaction(b.account1(), "100.00", "Food", "2026-03-02T12:00:00Z");   // so pagamento de cartao
+
+        List<CreateBudgetDTO> result = asSystem(() -> {
+            List<User> users = List.of(userRepository.findById(a.userId()).orElseThrow(),
+                    userRepository.findById(b.userId()).orElseThrow());
+            return transactionsRepository.calculateMedia(
+                    at("2026-03-01T00:00:00Z"), at("2026-04-01T00:00:00Z"), users);
+        });
+
+        assertThat(result).hasSize(2);
+        CreateBudgetDTO dtoA = result.stream().filter(d -> d.user().getId().equals(a.userId())).findFirst().orElseThrow();
+        assertThat(dtoA.amountMedia()).isEqualByComparingTo("100.00");
+        assertThat(dtoA.expectedReturn()).isEqualByComparingTo("250.00");
+        CreateBudgetDTO dtoB = result.stream().filter(d -> d.user().getId().equals(b.userId())).findFirst().orElseThrow();
+        assertThat(dtoB.amountMedia()).isEqualByComparingTo("0.00");
+        assertThat(dtoB.expectedReturn()).isEqualByComparingTo("0.00");
     }
 }

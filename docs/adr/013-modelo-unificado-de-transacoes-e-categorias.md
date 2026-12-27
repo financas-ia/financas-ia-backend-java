@@ -13,6 +13,7 @@ As transações só existiam como importação da Pluggy (conta obrigatória, id
 4. RLS (ADR-010): `tb_transactions` por `user_id = app.current_user_id()`; o WITH CHECK ainda exige categoria visível ao usuário e, se houver conta, conta do próprio usuário. `category`: SELECT do padrão ou do dono, escrita só do dono. O mapa é só leitura para a aplicação. Nenhuma policy usa `app.is_admin()`.
 5. Backfill na V11: `user_id` pela cadeia conta -> item; `category_id` pelo mapa a partir do texto antigo, "Outros" como fallback; a migration aborta se sobrar linha sem dono. A coluna texto `category` permanece (anulável) até uma migration posterior, permitindo rollback da aplicação; o contrato legado de `/transactional` continua devolvendo o nome da categoria.
 6. Convenção de sinal inalterada: despesa negativa, receita positiva.
+7. Cartão (conta `CREDIT`): a importação normaliza o sinal pelo `type` (compra `DEBIT` negativa, pagamento ou estorno `CREDIT` positivo) e os créditos do cartão não entram na receita (#175, V26).
 
 ## Consequências
 - Consultas de budget e filtros usam `t.user` (sem join por conta), com índices `(user_id, date)` e `(user_id, category_id)`.

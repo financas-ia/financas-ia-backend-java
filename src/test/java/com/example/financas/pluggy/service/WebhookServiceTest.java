@@ -606,6 +606,24 @@ class WebhookServiceTest {
     }
 
     @Test
+    @DisplayName("saveTransactions - Conta CREDIT grava compra negativa e pagamento positivo")
+    void saveTransactions_creditAccount_normalizesSign() {
+        AccountEntity account = accountWithPluggyId();
+        account.setType("CREDIT");
+        Map<String, List<Transaction>> fetched = Map.of(account.getPluggyAccountId(), List.of(
+                pluggyTransaction("buy", 100.0, "2026-03-10T10:00:00.000Z", "Food", TransactionType.DEBIT),
+                pluggyTransaction("pay", -100.0, "2026-03-11T10:00:00.000Z", null, TransactionType.CREDIT)));
+
+        webhookService.saveTransactions(fetched, List.of(account));
+
+        List<Transactions> saved = capturedUpsert();
+        assertEquals(new BigDecimal("-100.00"), saved.get(0).getAmount());
+        assertEquals("DEBIT", saved.get(0).getType());
+        assertEquals(new BigDecimal("100.00"), saved.get(1).getAmount());
+        assertEquals("CREDIT", saved.get(1).getType());
+    }
+
+    @Test
     @DisplayName("saveTransactions - Sem contas nao grava")
     void saveTransactions_noAccounts_doesNothing() {
         webhookService.saveTransactions(Map.of(), List.of());

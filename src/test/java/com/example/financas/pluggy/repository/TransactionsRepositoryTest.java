@@ -289,4 +289,30 @@ class TransactionsRepositoryTest {
         assertEquals(day(1, 5).toInstant(), transactionsRepository.findFirstDateByUserId(userA.getId()).toInstant());
         assertNull(transactionsRepository.findFirstDateByUserId(userB.getId()));
     }
+
+    @Test
+    void incomeQueries_creditCardCredits_areExcludedAndManualAndBankRemain() {
+        accountA2.setType("CREDIT");
+        accountRepository.saveAndFlush(accountA2);
+        accountB.setType("CREDIT");
+        accountRepository.saveAndFlush(accountB);
+        saveTransaction(accountA2, "buy", "-100.00", "Food", day(3, 1));
+        saveTransaction(accountA2, "pay", "100.00", "Food", day(3, 2));
+        saveTransaction(accountA1, "salary", "200.00", "Food", day(3, 3));
+        saveExpense(userA, "50.00", "03/2026", day(3, 4));              // receita MANUAL, sem conta
+        saveTransaction(accountB, "payB", "100.00", "Food", day(3, 2));
+
+        assertEquals(0, new BigDecimal("250.00").compareTo(
+                transactionsRepository.sumIncomeByUserAndPeriod(userA.getId(), day(3, 1), day(4, 1))));
+
+        var media = transactionsRepository.calculateMedia(day(3, 1), day(4, 1), List.of(userA, userB));
+
+        assertEquals(2, media.size());
+        var a = media.stream().filter(d -> d.user().getId().equals(userA.getId())).findFirst().orElseThrow();
+        assertEquals(0, new BigDecimal("100.00").compareTo(a.amountMedia()));
+        assertEquals(0, new BigDecimal("250.00").compareTo(a.expectedReturn()));
+        var b = media.stream().filter(d -> d.user().getId().equals(userB.getId())).findFirst().orElseThrow();
+        assertEquals(0, BigDecimal.ZERO.compareTo(b.amountMedia()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(b.expectedReturn()));
+    }
 }

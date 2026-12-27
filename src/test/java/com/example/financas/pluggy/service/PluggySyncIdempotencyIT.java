@@ -4,6 +4,8 @@ import ai.pluggy.client.response.Account;
 import ai.pluggy.client.response.Connector;
 import ai.pluggy.client.response.ItemResponse;
 import ai.pluggy.client.response.ItemStatus;
+import ai.pluggy.client.response.Transaction;
+import ai.pluggy.client.response.TransactionType;
 import com.example.financas.config.db.UserContext;
 import com.example.financas.pluggy.PluggyPostgresBase;
 import com.example.financas.shared.exception.ConflictException;
@@ -13,7 +15,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 
+import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -98,5 +102,33 @@ class PluggySyncIdempotencyIT extends PluggyPostgresBase {
             webhookService.resolveItemAfterConflict(pluggyId);
             return null;
         });
+    }
+
+    @Test
+    void saveTransactions_creditCardImportedTwice_keepsSingleNegativeRow() {
+        UUID userId = seedPerson().userId();
+        ItemResponse response = itemResponse("pl-" + UUID.randomUUID());
+        String accountId = "acc-" + UUID.randomUUID();
+        Account card = account(accountId, 10.0);
+        when(card.getType()).thenReturn("CREDIT");
+        String transactionId = "tx-" + UUID.randomUUID();
+        Transaction purchase = new Transaction();
+        purchase.setId(transactionId);
+        purchase.setDescription("Compra");
+        purchase.setAmount(100.0);
+        purchase.setDate("2026-03-10T10:00:00.000Z");
+        purchase.setType(TransactionType.DEBIT);
+
+        for (int i = 0; i < 2; i++) {
+            UserContext.runAs(userId, () -> inTx(() -> {
+                var item = webhookService.saveItem(response, userOf(userId));
+                var accounts = webhookService.saveAccounts(List.of(card), item);
+                webhookService.saveTransactions(Map.of(accountId, List.of(purchase)), accounts);
+                return null;
+            }));
+        }
+
+        assertThat(owner().queryForList("SELECT amount FROM tb_transactions WHERE pluggy_transactions_id = ?",
+                BigDecimal.class, transactionId)).containsExactly(new BigDecimal("-100.00"));
     }
 }
