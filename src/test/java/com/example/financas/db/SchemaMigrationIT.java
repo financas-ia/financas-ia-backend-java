@@ -43,7 +43,8 @@ class SchemaMigrationIT extends PostgresIT {
             "tb_items", "account", "tb_transactions", "budget", "forecast", "tb_ia", "auth_attempts",
             "category", "pluggy_category_map", "email_change_requests", "webhook_event", "category_rule",
             "email_verification_tokens", "investment_position",
-            "investor_profile", "market_indicator", "investment_recommendation", "investment_recommendation_item");
+            "investor_profile", "market_indicator", "investment_recommendation", "investment_recommendation_item",
+            "investment_asset", "asset_quote", "market_data_usage");
 
     @Autowired
     private JdbcTemplate jdbc;

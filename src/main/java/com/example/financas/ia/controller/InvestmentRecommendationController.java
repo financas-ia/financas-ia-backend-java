@@ -30,8 +30,9 @@ public class InvestmentRecommendationController {
 
     @PostMapping
     @Operation(summary = "Gera uma recomendação",
-            description = "O backend compara a carteira com a faixa do perfil e indica as classes abaixo dela; o modelo escreve só "
-                    + "o motivo e os riscos. balanced=true quando nenhuma classe foi indicada. Toda resposta é registrada")
+            description = "O backend compara a carteira com a faixa do perfil e indica as classes abaixo dela e até cinco ativos de "
+                    + "uma lista fixa, com cotação, data e fonte. O modelo escreve só o motivo e os riscos. Sem cotação recente, "
+                    + "vêm só as classes e assetsStatus=QUOTES_UNAVAILABLE. balanced=true quando nenhuma classe foi indicada. Toda resposta é registrada")
     @ApiResponse(responseCode = "201", description = "Recomendação gerada e registrada")
     @ApiResponse(responseCode = "401", description = "Usuário não autenticado")
     @ApiResponse(responseCode = "409", description = "Questionário de perfil não respondido ou vencido")

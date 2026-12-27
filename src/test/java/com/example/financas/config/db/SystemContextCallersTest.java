@@ -52,7 +52,8 @@ class SystemContextCallersTest {
             // fase 3, I2: insights mensais
             "InsightJob",               // job:insights-monthly
             // agente de investimentos, fase 3: indicadores sem dado de usuario
-            "EconomicIndicatorService"  // market:indicators-read, market:indicators-save
+            "EconomicIndicatorService", // market:indicators-read, market:indicators-save
+            "QuoteRefreshService"       // market:quotes-refresh, market:quotes-on-demand
     );
 
     /** Classes de J-a que precisam usar o contexto (garante que a adocao nao foi desfeita sem querer). */

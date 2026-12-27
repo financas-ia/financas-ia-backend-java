@@ -4,10 +4,13 @@ import com.example.financas.ia.config.AiProperties;
 import com.example.financas.ia.config.InvestmentAiProperties;
 import com.example.financas.ia.ratelimit.AiRateLimiter;
 import com.example.financas.investment.config.AllocationProperties;
+import com.example.financas.investment.domain.entity.AssetQuote;
+import com.example.financas.investment.domain.entity.InvestmentAsset;
 import com.example.financas.investment.domain.entity.InvestmentPosition;
 import com.example.financas.investment.domain.entity.InvestorProfile;
 import com.example.financas.investment.domain.entity.MarketIndicator;
 import com.example.financas.investment.domain.enums.AssetClass;
+import com.example.financas.investment.domain.enums.AssetsStatus;
 import com.example.financas.investment.domain.enums.IndicatorCode;
 import com.example.financas.investment.domain.enums.RiskProfile;
 import com.example.financas.investment.repository.InvestmentPositionRepository;
@@ -15,7 +18,11 @@ import com.example.financas.investment.repository.InvestmentRecommendationItemRe
 import com.example.financas.investment.repository.InvestmentRecommendationRepository;
 import com.example.financas.investment.repository.InvestorProfileRepository;
 import com.example.financas.investment.service.AllocationAdvisor;
+import com.example.financas.investment.service.AssetCandidateSelector;
+import com.example.financas.investment.service.AssetCandidateSelector.Candidate;
+import com.example.financas.investment.service.AssetCandidateSelector.Selection;
 import com.example.financas.investment.service.EconomicIndicatorService;
+import com.example.financas.investment.service.QuoteRefreshService;
 import com.example.financas.shared.exception.ConflictException;
 import com.example.financas.shared.exception.ServiceUnavailableException;
 import com.example.financas.shared.exception.TooManyRequestsException;
@@ -61,6 +68,8 @@ class InvestmentRecommendationServiceTest {
     private final InvestmentRecommendationItemRepository items = mock(InvestmentRecommendationItemRepository.class);
     private final EconomicIndicatorService indicators = mock(EconomicIndicatorService.class);
     private final RecommendationWriter writer = mock(RecommendationWriter.class);
+    private final AssetCandidateSelector selector = mock(AssetCandidateSelector.class);
+    private final QuoteRefreshService quoteRefresh = mock(QuoteRefreshService.class);
     private final UUID user = UUID.randomUUID();
 
     @BeforeEach
@@ -69,6 +78,7 @@ class InvestmentRecommendationServiceTest {
         portfolio(position("CDB", "1000.00"));
         when(indicators.current()).thenReturn(List.of(new MarketIndicator(IndicatorCode.SELIC_TARGET, 432,
                 new BigDecimal("15.000000"), LocalDate.of(2026, 3, 10), NOW)));
+        when(selector.select(any(), any())).thenReturn(new Selection(AssetsStatus.NO_ELIGIBLE_ASSET, List.of(), false));
         when(recommendations.saveAndFlush(any())).thenAnswer(i -> i.getArgument(0));
     }
 
@@ -77,7 +87,7 @@ class InvestmentRecommendationServiceTest {
                 new InvestmentAiProperties(null, new InvestmentAiProperties.Recommendation(enabled,
                         new AiProperties.RateLimit(3, Duration.ofDays(1)))),
                 rateLimiter, profiles, positions, recommendations, items,
-                new AllocationAdvisor(new AllocationProperties(null)), indicators, writer,
+                new AllocationAdvisor(new AllocationProperties(null)), indicators, selector, quoteRefresh, writer,
                 mock(PlatformTransactionManager.class), Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
@@ -157,9 +167,69 @@ class InvestmentRecommendationServiceTest {
         service(true).recommend(user);
 
         ArgumentCaptor<String> context = ArgumentCaptor.forClass(String.class);
-        verify(writer).write(context.capture(), eq(List.of("Ações e ETFs", "Fundos imobiliários (FIIs)")));
+        verify(writer).write(context.capture(), eq(List.of("Classe: Ações e ETFs", "Classe: Fundos imobiliários (FIIs)")));
         assertThat(context.getValue()).contains("Perfil: Moderado", "Renda fixa: 100,00%", "Selic meta (% ao ano): 15%")
                 .doesNotContain(user.toString());
+    }
+
+    private static Candidate candidate(String code, AssetClass assetClass) {
+        return new Candidate(new InvestmentAsset(code, "Nome " + code, assetClass, RiskProfile.MODERATE, true),
+                new AssetQuote(code, new BigDecimal("10.500000"), LocalDate.of(2026, 3, 9), "brapi.dev", NOW));
+    }
+
+    @Test
+    void recommend_withAssets_usesQuoteFromTheDatabase() {
+        when(selector.select(RiskProfile.MODERATE, List.of(AssetClass.EQUITIES, AssetClass.REAL_ESTATE_FUNDS)))
+                .thenReturn(new Selection(AssetsStatus.AVAILABLE,
+                        List.of(candidate("AAAA3", AssetClass.EQUITIES), candidate("FIIS11", AssetClass.REAL_ESTATE_FUNDS)), false));
+        writes(Map.of(0, TEXT, 2, TEXT, 3, TEXT));
+
+        var result = service(true).recommend(user);
+
+        assertThat(result.assetsStatus()).isEqualTo(AssetsStatus.AVAILABLE);
+        assertThat(result.assets()).as("FII fica de fora: a classe dele nao foi aprovada").singleElement().satisfies(a -> {
+            assertThat(a.code()).isEqualTo("AAAA3");
+            assertThat(a.price()).isEqualByComparingTo("10.5");
+            assertThat(a.quotedAt()).isEqualTo(LocalDate.of(2026, 3, 9));
+            assertThat(a.source()).isEqualTo("brapi.dev");
+        });
+        verifyNoInteractions(quoteRefresh);
+    }
+
+    @Test
+    void recommend_moreThanFiveAssets_keepsFive() {
+        List<Candidate> many = java.util.stream.IntStream.range(0, 8)
+                .mapToObj(i -> candidate("AAA" + (char) ('A' + i) + "3", AssetClass.EQUITIES)).toList();
+        when(selector.select(any(), any())).thenReturn(new Selection(AssetsStatus.AVAILABLE, many, false));
+        Map<Integer, RecommendationWriter.Text> texts = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < 10; i++) {
+            texts.put(i, TEXT);
+        }
+        writes(texts);
+
+        assertThat(service(true).recommend(user).assets()).hasSize(5);
+    }
+
+    @Test
+    void recommend_quotesUnavailable_returnsClassesAndAsksForRefresh() {
+        when(selector.select(any(), any())).thenReturn(new Selection(AssetsStatus.QUOTES_UNAVAILABLE, List.of(), true));
+        writes(Map.of(0, TEXT));
+
+        var result = service(true).recommend(user);
+
+        assertThat(result.assetsStatus()).isEqualTo(AssetsStatus.QUOTES_UNAVAILABLE);
+        assertThat(result.assets()).isEmpty();
+        verify(quoteRefresh).requestRefresh();
+    }
+
+    @Test
+    void recommend_onlyAssetTextsValid_returns503() {
+        when(selector.select(any(), any())).thenReturn(new Selection(AssetsStatus.AVAILABLE,
+                List.of(candidate("AAAA3", AssetClass.EQUITIES)), false));
+        writes(Map.of(2, TEXT));
+
+        assertThatThrownBy(() -> service(true).recommend(user)).isInstanceOf(ServiceUnavailableException.class);
+        verifyNoInteractions(recommendations);
     }
 
     @Test

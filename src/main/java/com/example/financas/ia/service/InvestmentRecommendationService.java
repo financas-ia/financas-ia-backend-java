@@ -11,6 +11,7 @@ import com.example.financas.investment.domain.entity.InvestmentRecommendationIte
 import com.example.financas.investment.domain.entity.InvestorProfile;
 import com.example.financas.investment.domain.entity.MarketIndicator;
 import com.example.financas.investment.domain.enums.AllocationStatus;
+import com.example.financas.investment.domain.enums.AssetClass;
 import com.example.financas.investment.domain.enums.AssetsStatus;
 import com.example.financas.investment.domain.enums.RecommendationItemKind;
 import com.example.financas.investment.domain.enums.RiskProfile;
@@ -19,7 +20,9 @@ import com.example.financas.investment.repository.InvestmentRecommendationItemRe
 import com.example.financas.investment.repository.InvestmentRecommendationRepository;
 import com.example.financas.investment.repository.InvestorProfileRepository;
 import com.example.financas.investment.service.AllocationAdvisor;
+import com.example.financas.investment.service.AssetCandidateSelector;
 import com.example.financas.investment.service.EconomicIndicatorService;
+import com.example.financas.investment.service.QuoteRefreshService;
 import com.example.financas.shared.exception.ConflictException;
 import com.example.financas.shared.exception.ServiceUnavailableException;
 import com.example.financas.shared.money.MoneyUtil;
@@ -39,17 +42,19 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
- * Recomendacao: o Java decide (classes abaixo da faixa do perfil) e o modelo so escreve motivo e riscos. Todo numero devolvido
- * sai do banco. Nada e devolvido sem estar gravado. As chamadas externas ficam fora de transacao.
+ * Recomendacao: o Java decide (classes abaixo da faixa do perfil e ativos elegiveis delas) e o modelo so escolhe entre as
+ * opcoes e escreve motivo e riscos. Todo numero devolvido sai do banco. Nada e devolvido sem estar gravado. As chamadas externas ficam fora de transacao.
  */
 @Service
 public class InvestmentRecommendationService {
 
     static final String BUCKET = "investment-recommendation";
+    static final int MAX_ASSETS = 5;
     static final String INDICATOR_SOURCE = "Banco Central (SGS)";
     private static final ZoneId SAO_PAULO = ZoneId.of("America/Sao_Paulo");
     private static final Sort ORDER = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
@@ -62,6 +67,8 @@ public class InvestmentRecommendationService {
     private final InvestmentRecommendationItemRepository itemRepository;
     private final AllocationAdvisor allocationAdvisor;
     private final EconomicIndicatorService indicatorService;
+    private final AssetCandidateSelector candidateSelector;
+    private final QuoteRefreshService quoteRefreshService;
     private final RecommendationWriter writer;
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
@@ -72,6 +79,7 @@ public class InvestmentRecommendationService {
                                            InvestmentRecommendationRepository recommendationRepository,
                                            InvestmentRecommendationItemRepository itemRepository,
                                            AllocationAdvisor allocationAdvisor, EconomicIndicatorService indicatorService,
+                                           AssetCandidateSelector candidateSelector, QuoteRefreshService quoteRefreshService,
                                            RecommendationWriter writer, PlatformTransactionManager transactionManager,
                                            Clock clock) {
         this.properties = properties;
@@ -82,6 +90,8 @@ public class InvestmentRecommendationService {
         this.itemRepository = itemRepository;
         this.allocationAdvisor = allocationAdvisor;
         this.indicatorService = indicatorService;
+        this.candidateSelector = candidateSelector;
+        this.quoteRefreshService = quoteRefreshService;
         this.writer = writer;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.clock = clock;
@@ -103,15 +113,21 @@ public class InvestmentRecommendationService {
         List<MarketIndicator> indicators = indicatorService.current();
         List<ClassAllocation> indicated = allocations.stream().filter(a -> a.status() == AllocationStatus.BELOW).toList();
 
+        AssetCandidateSelector.Selection selection = candidateSelector.select(input.profile(),
+                indicated.stream().map(ClassAllocation::assetClass).toList());
+        if (selection.staleQuotes()) {
+            // Em segundo plano: esta resposta sai com o que ja ha.
+            quoteRefreshService.requestRefresh();
+        }
+
         List<InvestmentRecommendationItem> items = new ArrayList<>();
         InvestmentRecommendation recommendation = new InvestmentRecommendation();
-        recommendation.setAssetsStatus(AssetsStatus.NOT_SUPPORTED);
         Map<Integer, RecommendationWriter.Text> texts = Map.of();
         if (!indicated.isEmpty()) {
             RecommendationWriter.Result result = writer.write(context(input, allocations, indicators),
-                    indicated.stream().map(a -> a.assetClass().label()).toList());
+                    options(indicated, selection.candidates()));
             texts = result.texts();
-            if (texts.isEmpty()) {
+            if (texts.keySet().stream().noneMatch(option -> option < indicated.size())) {
                 throw new ServiceUnavailableException("O modelo não devolveu nenhum item válido");
             }
             recommendation.setModel(result.model());
@@ -120,7 +136,12 @@ public class InvestmentRecommendationService {
             int option = indicated.indexOf(allocation);
             items.add(classItem(allocation, option < 0 ? null : texts.get(option)));
         }
+        List<InvestmentRecommendationItem> assets = assetItems(indicated, selection.candidates(), texts);
+        items.addAll(assets);
         indicators.forEach(i -> items.add(indicatorItem(i)));
+        // Havia candidato, mas nenhum texto dele passou na validacao: a resposta vai so com as classes.
+        recommendation.setAssetsStatus(selection.status() == AssetsStatus.AVAILABLE && assets.isEmpty()
+                ? AssetsStatus.NO_ELIGIBLE_ASSET : selection.status());
 
         recommendation.setUserId(userId);
         recommendation.setProfile(input.profile());
@@ -190,6 +211,47 @@ public class InvestmentRecommendationService {
                     .append(InvestmentContextBuilder.date(i.getReferenceDate())).append('\n'));
         }
         return sb.toString();
+    }
+
+    /** Primeiro as classes, depois os ativos: a posicao na lista identifica a opcao. */
+    private static List<String> options(List<ClassAllocation> indicated, List<AssetCandidateSelector.Candidate> candidates) {
+        List<String> options = new ArrayList<>();
+        indicated.forEach(a -> options.add("Classe: " + a.assetClass().label()));
+        candidates.forEach(c -> options.add("Ativo: " + c.asset().getCode() + ", " + c.asset().getName()
+                + " (classe " + c.asset().getAssetClass().label() + ")"));
+        return options;
+    }
+
+    /** Na ordem devolvida pelo modelo, no maximo {@link #MAX_ASSETS}, e so de classe que tambem foi recomendada. */
+    private static List<InvestmentRecommendationItem> assetItems(List<ClassAllocation> indicated,
+                                                                 List<AssetCandidateSelector.Candidate> candidates,
+                                                                 Map<Integer, RecommendationWriter.Text> texts) {
+        Set<AssetClass> classes = texts.keySet().stream().filter(option -> option < indicated.size())
+                .map(option -> indicated.get(option).assetClass()).collect(Collectors.toSet());
+        List<InvestmentRecommendationItem> items = new ArrayList<>();
+        texts.forEach((option, text) -> {
+            if (option < indicated.size() || items.size() == MAX_ASSETS) {
+                return;
+            }
+            AssetCandidateSelector.Candidate candidate = candidates.get(option - indicated.size());
+            if (classes.contains(candidate.asset().getAssetClass())) {
+                items.add(assetItem(candidate, text));
+            }
+        });
+        return items;
+    }
+
+    private static InvestmentRecommendationItem assetItem(AssetCandidateSelector.Candidate c, RecommendationWriter.Text text) {
+        InvestmentRecommendationItem item = new InvestmentRecommendationItem();
+        item.setKind(RecommendationItemKind.ASSET);
+        item.setCode(c.asset().getCode());
+        item.setLabel(c.asset().getName());
+        item.setAssetClass(c.asset().getAssetClass());
+        item.setAmount(c.quote().getPrice());
+        item.setReferenceDate(c.quote().getQuotedAt());
+        item.setSource(c.quote().getSource());
+        applyText(item, text);
+        return item;
     }
 
     private static InvestmentRecommendationItem classItem(ClassAllocation a, RecommendationWriter.Text text) {

@@ -1,6 +1,6 @@
 # Agente de Investimentos
 
-**Status:** Aprovado. Fase 1 implementada; fases 2 a 4 pendentes
+**Status:** Aprovado. Fases 1 a 4 implementadas. Pendentes: verificação manual do sandbox (tarefa 2.1), roteiro com o Gemini real e cotações reais da brapi
 **Issue:** a criar
 
 ## Objetivo
@@ -188,10 +188,16 @@ Nenhuma trava o desenvolvimento em sandbox. Todas precisam estar resolvidas ante
 | 2 | `GET /investments/summary` | 200 `{total, updatedAt, byType: [{type, amount, percent}]}` |
 | 3 | `GET /investments/profile` | 200, ou 404 se não respondido |
 | 3 | `PUT /investments/profile` | 200 com o perfil calculado |
-| 3 | `POST /ia/investments/recommendations` | 201 `{id, createdAt, profile, disclaimer, indicators[], classes[], assets[], assetsStatus}`; 409, 429 ou 503 |
+| 3 | `POST /ia/investments/recommendations` | 201 `{id, createdAt, profile, balanced, disclaimer, indicators[], classes[], assets[], assetsStatus}`; 409, 429 ou 503 |
 | 3 | `GET /ia/investments/recommendations?page&size` | 200 `Page` |
 
 Na fase 3, `assets` vem vazio e `assetsStatus` vale `NOT_SUPPORTED`. Na fase 4, `assetsStatus` passa a valer `AVAILABLE`, `QUOTES_UNAVAILABLE` ou `NO_ELIGIBLE_ASSET`. O contrato não muda entre as fases.
+
+Detalhes definidos na implementação:
+- `classes` traz sempre as três classes com faixa. `recommended=true` marca as indicadas, e só elas têm `rationale` e `risks`. `balanced=true` informa que a carteira está dentro das faixas; nesse caso o Gemini não é chamado.
+- `assetsStatus` também vale `NO_ELIGIBLE_ASSET` quando havia candidatos, mas nenhum texto do modelo passou na validação.
+- Questionário (`PUT /investments/profile`): `objective` (`PRESERVE_CAPITAL`, `INCOME`, `GROWTH`), `horizon` (`SHORT`, `MEDIUM`, `LONG`), `lossReaction` (`SELL`, `HOLD`, `BUY_MORE`), `experience` (`NONE`, `SOME`, `EXPERIENCED`), `capacity` (`LOW`, `MEDIUM`, `HIGH`) e `emergencyReserve`. Cada resposta vale de 0 a 2, na ordem: até 3 pontos, conservador; até 6, moderado; acima, arrojado. Sem reserva ou com prazo curto, conservador.
+- Variáveis de ambiente: `INVESTMENT_RECOMMENDATION_ENABLED` (padrão `false`), `BRAPI_TOKEN` (vazia: só classes) e `INVESTMENT_SYNC_SANDBOX_ONLY` (padrão `true`).
 
 ## Plano de tarefas
 
