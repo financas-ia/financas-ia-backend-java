@@ -435,6 +435,27 @@ class TransactionsRepositoryTest {
         assertEquals(0, BigDecimal.ZERO.compareTo(media.get(0).amountMedia()));
     }
 
+    /** Somar os lancamentos pela classificacao tem de dar os mesmos totais das consultas. */
+    @Test
+    void findIdsCounted_mixedData_matchTheTotals() {
+        makeCard(accountA2, true);
+        seedCardMovements();
+        saveTransaction(accountA2, "card-credit", "100.00", "Food", day(3, 4));
+        saveTransaction(accountA1, "salary", "200.00", "Food", day(3, 3));
+        saveOwnTransfer(accountA1, "out", "-1000.00");
+        saveOwnTransfer(accountA1, "in", "1000.00");
+        List<UUID> ids = transactionsRepository.findAll().stream().map(Transactions::getId).toList();
+
+        var expenses = transactionsRepository.findAllById(transactionsRepository.findIdsCountedAsExpense(ids));
+        var incomes = transactionsRepository.findAllById(transactionsRepository.findIdsCountedAsIncome(ids));
+
+        assertEquals(java.util.Set.of("-100.00", "30.00", "-20.00", "-5.00"),
+                expenses.stream().map(t -> t.getAmount().toPlainString()).collect(java.util.stream.Collectors.toSet()));
+        assertEquals(0, marchExpense().negate().compareTo(
+                expenses.stream().map(Transactions::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add)));
+        assertEquals(List.of("200.00"), incomes.stream().map(t -> t.getAmount().toPlainString()).toList());
+    }
+
     @Test
     void incomeQueries_creditCardCredits_areExcludedAndManualAndBankRemain() {
         accountA2.setType("CREDIT");
