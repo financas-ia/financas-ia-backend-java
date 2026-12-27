@@ -1,6 +1,8 @@
 package com.example.financas.pluggy.service;
 
+import ai.pluggy.client.response.PaymentData;
 import ai.pluggy.client.response.Transaction;
+import ai.pluggy.client.response.TransactionPaymentParticipant;
 import com.example.financas.category.service.PluggyCategoryResolver;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.domain.entity.CardMovement;
@@ -14,7 +16,9 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 
 /** Converte a transacao da Pluggy na entidade local. Unico lugar da regra de {@code monthYear}. */
 @Component
@@ -26,6 +30,9 @@ public class PluggyTransactionMapper {
 
     private static final String DEFAULT_DESCRIPTION = "Sem descrição";
     private static final String BILL_PAYMENT_CATEGORY = "Credit card payment";
+    /** Sem "Same person transfer - Cash": pode ser saque, que continua contando. */
+    private static final Set<String> OWN_TRANSFER_CATEGORIES = Set.of("same person transfer",
+            "same person transfer - bank", "same person transfer - pix", "same person transfer - ted");
 
     private final PluggyCategoryResolver categoryResolver;
 
@@ -52,6 +59,7 @@ public class PluggyTransactionMapper {
         entity.setType(type != null ? type : amount.signum() < 0 ? "DEBIT" : "CREDIT");
         entity.setAmount(amount);
         entity.setCardMovement(cardMovement(dto, amount, account));
+        entity.setOwnTransfer(isOwnTransfer(dto, account));
         entity.setAccount(account);
         entity.setMonthYear(monthYear(date));
         return Optional.of(entity);
@@ -76,9 +84,41 @@ public class PluggyTransactionMapper {
         if (isCreditCard(account)) {
             return amount.signum() > 0 && "ESTORNO".equals(dto.getOperationType()) ? CardMovement.REFUND : null;
         }
-        String category = dto.getCategory();
-        return amount.signum() < 0 && category != null && BILL_PAYMENT_CATEGORY.equalsIgnoreCase(category.trim())
-                ? CardMovement.BILL_PAYMENT : null;
+        return amount.signum() < 0 && isBillPaymentCategory(dto) ? CardMovement.BILL_PAYMENT : null;
+    }
+
+    private static boolean isBillPaymentCategory(Transaction dto) {
+        return dto.getCategory() != null && BILL_PAYMENT_CATEGORY.equalsIgnoreCase(dto.getCategory().trim());
+    }
+
+    /**
+     * Transferencia entre contas da mesma pessoa. Os documentos de pagador e recebedor prevalecem; a categoria da
+     * Pluggy, que e estimada, so decide quando falta um deles ou ele vem mascarado.
+     */
+    private static boolean isOwnTransfer(Transaction dto, AccountEntity account) {
+        if (isCreditCard(account) || isBillPaymentCategory(dto)) {
+            return false;
+        }
+        PaymentData payment = dto.getPaymentData();
+        if (payment != null) {
+            String payer = document(payment.getPayer());
+            String receiver = document(payment.getReceiver());
+            if (payer != null && receiver != null) {
+                return payer.equals(receiver);
+            }
+        }
+        return dto.getCategory() != null
+                && OWN_TRANSFER_CATEGORIES.contains(dto.getCategory().trim().toLowerCase(Locale.ROOT));
+    }
+
+    /** So os digitos do CPF ou CNPJ; nulo se ausente, incompleto ou mascarado. */
+    private static String document(TransactionPaymentParticipant participant) {
+        if (participant == null || participant.getDocumentNumber() == null
+                || participant.getDocumentNumber().getValue() == null) {
+            return null;
+        }
+        String digits = participant.getDocumentNumber().getValue().replaceAll("\\D", "");
+        return digits.length() == 11 || digits.length() == 14 ? digits : null;
     }
 
     private static boolean isCreditCard(AccountEntity account) {

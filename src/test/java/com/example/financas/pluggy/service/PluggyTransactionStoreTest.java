@@ -102,8 +102,10 @@ class PluggyTransactionStoreTest {
         Transactions classified = tx(acc, "p1", "-1.00", "A", UUID.randomUUID());
         Transactions unclassified = tx(acc, "p2", "5.00", "A", UUID.randomUUID());
         unclassified.setCardMovement(CardMovement.REFUND);
+        unclassified.setOwnTransfer(true);
         Transactions incomingClassified = tx(acc, "p1", "-1.00", "A", UUID.randomUUID());
         incomingClassified.setCardMovement(CardMovement.BILL_PAYMENT);
+        incomingClassified.setOwnTransfer(true);
         Transactions incomingPlain = tx(acc, "p2", "5.00", "A", UUID.randomUUID());
         when(repository.findByAccountInAndPluggyTransactionsIdIn(any(), any()))
                 .thenReturn(List.of(classified, unclassified));
@@ -112,6 +114,8 @@ class PluggyTransactionStoreTest {
 
         assertThat(classified.getCardMovement()).isEqualTo(CardMovement.BILL_PAYMENT);
         assertThat(unclassified.getCardMovement()).isNull();
+        assertThat(classified.isOwnTransfer()).isTrue();
+        assertThat(unclassified.isOwnTransfer()).isFalse();
     }
 
     @Test

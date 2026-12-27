@@ -366,6 +366,28 @@ class TransactionsRepositoryTest {
                 transactionsRepository.sumIncomeByUserAndPeriod(userA.getId(), day(3, 1), day(4, 1))));
     }
 
+    private void saveOwnTransfer(AccountEntity account, String pluggyId, String amount) {
+        Transactions t = saveTransaction(account, pluggyId, amount, "Food", day(3, 5));
+        t.setOwnTransfer(true);
+        transactionsRepository.saveAndFlush(t);
+    }
+
+    @Test
+    void totals_ownTransfer_isNeitherExpenseNorIncome() {
+        saveOthersCategory();
+        saveTransaction(accountA1, "pix-third-party", "-20.00", "Food", day(3, 2));
+        saveTransaction(accountA1, "salary", "200.00", "Food", day(3, 3));
+        saveOwnTransfer(accountA1, "out", "-1000.00");
+        saveOwnTransfer(accountA2, "in", "1000.00");
+
+        assertExpense(userA, "20.00");
+        BigDecimal income = new BigDecimal("200.00");
+        assertEquals(0, income.compareTo(
+                transactionsRepository.sumIncomeByUserAndPeriod(userA.getId(), day(3, 1), day(4, 1))));
+        assertEquals(0, income.compareTo(transactionsRepository
+                .calculateMedia(day(3, 1), day(4, 1), List.of(userA)).get(0).expectedReturn()));
+    }
+
     @Test
     void expenseQueries_inactiveCard_countBillPayment() {
         makeCard(accountA2, false);
