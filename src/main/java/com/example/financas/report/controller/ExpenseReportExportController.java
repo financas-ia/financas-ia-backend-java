@@ -35,7 +35,8 @@ public class ExpenseReportExportController {
     @Operation(summary = "Baixa a planilha CSV de gastos e ganhos do mês",
             description = "Devolve os lançamentos do usuário autenticado que formam a despesa e a receita do mês " +
                     "(month no formato yyyy-MM; ausente significa o mês atual). Arquivo em UTF-8 com BOM, " +
-                    "separador ';' e vírgula decimal")
+                    "separador ';' e vírgula decimal. Sai sempre dos lançamentos atuais: quando o fechamento " +
+                    "salvo do mês está com outdated=true, pode não bater com ele")
     @ApiResponse(responseCode = "200", description = "Planilha gerada", content = @Content(mediaType = "text/csv"))
     @ApiResponse(responseCode = "400", description = "Mês inválido ou lançamentos acima do limite da exportação")
     @ApiResponse(responseCode = "401", description = "Usuário não autenticado")

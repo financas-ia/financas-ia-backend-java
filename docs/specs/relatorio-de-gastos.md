@@ -1,6 +1,6 @@
 # Relatório de gastos e ganhos
 
-**Status:** Fase 1 implementada; Fase 2 aguardando decisão
+**Status:** Fases 1 e 2 implementadas
 **Issue:** não aberta
 **Depende de:** #190 (transferência entre contas próprias), a concluir antes da Tarefa 1
 
@@ -56,7 +56,7 @@ Caminhos relativos a `src/main/java/com/example/financas/`.
 ### Entra
 
 - Fase 1: resumo mensal em JSON, com gastos e ganhos por categoria, e exportação CSV dos lançamentos que formam os dois totais.
-- Fase 2: fechamento mensal no banco, listagem do histórico, geração manual de meses passados e aviso de divergência.
+- Fase 2: fechamento mensal no banco, com revisão automática, listagem do histórico, geração manual de meses passados e aviso de divergência.
 
 ### Fora
 
@@ -97,7 +97,7 @@ Caminhos relativos a `src/main/java/com/example/financas/`.
 7. A despesa usa `COUNTS_AS_EXPENSE`, sem uma segunda versão da regra: valores negativos menos estornos do cartão, com pagamento de fatura fora quando há cartão ativo.
 8. O total é a soma líquida das categorias, limitada a zero **depois** de somar. A lista traz só categorias com valor líquido positivo.
 9. `refundAdjustment` é o total menos a soma das categorias listadas (zero ou negativo). Ele cobre o estorno que caiu em categoria diferente da compra e faz a tela fechar com o total.
-10. Receita usa `sumIncomeByUserAndPeriod`, e o saldo é receita menos despesa. Os ganhos também saem por categoria, com a mesma regra de receita (`COUNTS_AS_INCOME`, da #190), e a soma das categorias é igual ao total.
+10. Receita é a soma dos ganhos por categoria, com a regra de receita `COUNTS_AS_INCOME` (#190), e o saldo é receita menos despesa.
 11. Transferência entre contas próprias (`own_transfer`, #190) fica fora da despesa e da receita. Transferências para terceiros e Investimentos continuam no total. O resumo mostra os dois subtotais de despesa à parte (`transfersTotal`, `investmentsTotal`), identificados pelo id das categorias padrão.
 12. Contas desconectadas ou inativas entram: o histórico delas é mantido.
 13. `category_id` é obrigatório no banco, então não há lançamento sem categoria. O que não foi reconhecido aparece como "Outros". Categoria inativa aparece com o nome atual.
@@ -115,10 +115,10 @@ Caminhos relativos a `src/main/java/com/example/financas/`.
 
 ### Fechamento salvo (Fase 2)
 
-22. Um fechamento por usuário e mês. Guarda totais, orçamento do mês, categorias de gasto e de ganho com o **nome da época**, data de geração e versão da regra de cálculo. Não copia lançamentos.
-23. O job roda às 05:00 dos dias 5 a 10 e fecha o mês anterior de quem tem lançamentos e ainda não tem fechamento. Repetir nos dias seguintes recupera falhas sem sobrescrever nada.
-24. O usuário pode gerar ou refazer o fechamento de um mês passado. Refazer substitui os valores anteriores. Mês atual: 400. Mês sem lançamentos: 409.
-25. Lançamentos podem mudar após o fechamento: a sincronização revisita 30 dias (`PluggyService.INCREMENTAL_MARGIN_DAYS`) e o usuário pode editar. O fechamento **não** muda sozinho. A consulta compara o salvo com o cálculo atual, por total e por categoria, e devolve `outdated = true` com o total atual quando diferem.
+22. Um fechamento por usuário e mês. Guarda totais, orçamento do mês, categorias de gasto e de ganho com o **nome da época**, data de geração, data da última revisão (nula se nunca mudou) e versão da regra de cálculo. Não copia lançamentos.
+23. O job roda todo dia às 05:00. A partir do dia 5, fecha o mês anterior de quem tem lançamentos e ainda não tem fechamento. Rodar todo dia recupera falhas.
+24. O usuário pode gerar ou refazer o fechamento de um mês passado a qualquer momento. Refazer substitui os valores e limpa a divergência. Mês atual: 400. Mês sem lançamentos: 409.
+25. **Revisão:** o mesmo job compara cada fechamento com o cálculo atual. O período de ajuste vai até 60 dias depois do fim do mês fechado (`financas.reports.closing.adjustment-days`). Dentro dele, o job atualiza sozinho os valores que mudaram e grava a data da revisão. Depois dele, os valores salvos não mudam sozinhos: a consulta individual compara na hora e devolve `outdated = true` com os totais atuais. Para não recalcular todo o histórico todo dia, o job só revisa meses dentro do período de ajuste. Mudança só no nome da categoria não conta como diferença.
 26. O CSV sai sempre dos lançamentos atuais. Com `outdated = true`, pode não bater com o fechamento, e a descrição da rota no Swagger avisa isso.
 
 ### Exclusão de conta e LGPD
@@ -164,7 +164,7 @@ Caminhos relativos a `src/main/java/com/example/financas/`.
 ### Tarefa 3 — Tabelas, entidades e purga do fechamento (Fase 2)
 
 - Arquivos/camadas prováveis: migration `V<N>__expense_report.sql`. A última hoje é a V30; o número definitivo segue a ordem de merge.
-  - `expense_report`: `user_id`, `reference_month date` (primeiro dia do mês, para ordenar corretamente), totais `numeric(19,2)`, `month_budget` anulável, `rule_version`, `generated_at`, timestamps e unicidade em `(user_id, reference_month)`.
+  - `expense_report`: `user_id`, `reference_month date` (primeiro dia do mês, para ordenar corretamente), totais `numeric(19,2)`, `month_budget` anulável, `rule_version`, `generated_at`, `revised_at` anulável, timestamps e unicidade em `(user_id, reference_month)`.
   - `expense_report_category`: `report_id`, `user_id`, `category_id`, `category_name`, `kind` (gasto ou ganho) e `total`. Sem FK para `category`, porque uma categoria sem lançamentos pode ser apagada (`category/service/CategoryService.java:95`).
   - RLS, policies de dono e de sistema e grants na mesma migration (ADR-010). A policy da tabela filha também exige que o relatório seja do usuário.
   - `ExpenseReportUserDataEraser`.
@@ -179,7 +179,7 @@ Caminhos relativos a `src/main/java/com/example/financas/`.
 
 - Arquivos/camadas prováveis: `ExpenseReportClosingService`, repositórios, controller e DTOs. O cálculo é o mesmo serviço da Tarefa 1.
 - Critérios de aceite:
-  - Dado mês passado com lançamentos e sem fechamento, quando gero, então recebo 201; ao refazer, 200 com valores e data atualizados.
+  - Dado mês passado com lançamentos e sem fechamento, quando gero, então recebo 201; ao refazer, 200 com valores e data de geração atualizados, e a data de revisão volta a nula.
   - Dado o mês atual, então recebo 400; dado mês sem lançamentos, 409.
   - Dado um fechamento salvo e um lançamento editado depois, então a consulta mantém os valores salvos e devolve `outdated = true` e o total atual.
   - Dado uma categoria renomeada, então o fechamento mostra o nome antigo e `outdated` continua `false`.
@@ -187,12 +187,16 @@ Caminhos relativos a `src/main/java/com/example/financas/`.
   - Dado mês sem fechamento, ou com fechamento só de outro usuário, então recebo 404.
   - Dado duas gerações simultâneas, então existe um só fechamento e nenhuma resposta 500.
 
-### Tarefa 5 — Job de fechamento (Fase 2)
+### Tarefa 5 — Job de fechamento e revisão (Fase 2)
 
 - Arquivos/camadas prováveis: `report/job/ExpenseReportJob`, no padrão de `ia/job/InsightJob.java:40`: `SystemContext`, usuários em lotes, uma transação por usuário aberta dentro do bloco, e `JobMetrics`.
 - Critérios de aceite:
   - Dado usuário com lançamentos no mês anterior e sem fechamento, quando o job roda, então o fechamento é criado.
-  - Dado um fechamento existente, então o job não o altera.
+  - Dado um fechamento igual ao cálculo atual, então o job não grava nada.
+  - Dado um lançamento editado dentro do período de ajuste, então o job atualiza os valores e grava a data da revisão.
+  - Dado um lançamento editado depois do período de ajuste, então o job não altera o fechamento e a consulta devolve `outdated = true`.
+  - Dado o dia 4, então o mês anterior ainda não é fechado; dado o dia 5, é fechado.
+  - Dado um mês que ficou sem lançamentos dentro do período de ajuste, então o fechamento passa a ter totais zerados e não é apagado.
   - Dado erro em um usuário, então os demais são processados e o log traz só o id.
   - Dado usuário sem lançamentos ou com exclusão pedida, então nada é criado.
 
@@ -204,8 +208,8 @@ Atualizar o ADR-013, ou abrir um novo, com a decisão de salvar o fechamento no 
 
 - **Transferência não identificada:** depois da #190, ainda conta em dobro a transferência sem documentos em `paymentData` e sem categoria da Pluggy, e a importada antes da correção até uma carga completa.
 - **Pagamento de fatura:** a classificação depende da categoria da Pluggy (plano Pro). Sem ela, a fatura e as compras contam em dobro.
-- **Cartão desconectado:** sem cartão ativo, pagamentos de fatura antigos voltam a contar. Até a Fase 2, isso muda relatórios de meses passados.
-- **Lançamento removido na Pluggy:** o evento `TRANSACTIONS_DELETED` não apaga a linha local (`pluggy/service/PluggyService.java:139`), então ela continua no relatório.
+- **Pagamento de fatura sem compra importada:** conta como gasto quando não há compra em cartão nos 40 dias anteriores (#196). Com vários cartões e só um conectado, o pagamento dos demais fica fora.
+- **Lançamento removido na Pluggy:** sai dos totais quando chega o aviso (#197). Em item desconectado o aviso é ignorado.
 - **Diferença para `/budget`:** o orçamento para de ser recalculado no dia 1, às 01:00, e no mês atual só vai até ontem. O relatório pode mostrar outro valor.
 - **Primeira conexão:** o job fecha só o mês anterior. Meses mais antigos ficam disponíveis na hora e podem ser fechados manualmente.
 - **Várias instâncias:** o projeto não tem trava de job. A unicidade no banco evita duplicidade.
@@ -216,8 +220,8 @@ Atualizar o ADR-013, ou abrir um novo, com a decisão de salvar o fechamento no 
 2. Ficam salvos os números do mês, no banco; o arquivo não é guardado.
 3. O relatório e a planilha trazem também os ganhos.
 4. A transferência entre contas próprias é corrigida antes deste plano, na #190.
+5. Um job revisa os fechamentos. O prazo de 60 dias é a recomendação adotada para seguir o trabalho e pode ser mudado por configuração.
 
 ### Perguntas em aberto
 
-1. **O que fazer quando o mês muda após o fechamento?** Recomendo um job de revisão: ele compara os fechamentos recentes com o cálculo atual, atualiza sozinho durante um período de ajuste e, depois disso, só marca a divergência para o usuário decidir. As regras 23 a 25 e as Tarefas 4 e 5 mudam conforme a resposta. **Bloqueia a Fase 2.**
-2. **Por quanto tempo guardar os fechamentos?** Recomendo enquanto a conta existir. Não bloqueia.
+1. **Por quanto tempo guardar os fechamentos?** Recomendo enquanto a conta existir. Não bloqueia.
