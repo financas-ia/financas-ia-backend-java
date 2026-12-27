@@ -28,6 +28,7 @@ Formaliza-se que a integração com Open Finance via Pluggy é o caminho **prim�
 2. A atualização contínua de saldo e transações acontece via webhook da Pluggy (`POST /pluggy/webhook`), sem ação manual do usuário.
 3. A categoria de cada transação é a categoria devolvida pelo provedor Pluggy no momento da sincronização, armazenada como texto livre no campo `Transactions.category` — não há, hoje, uma entidade `Category` própria do PredictIA no fluxo de transações sincronizadas.
 4. Qualquer lançamento manual (criação de transação digitada pelo usuário, fora do fluxo Pluggy) é tratado como um fluxo **secundário e ainda não decidido**, a ser avaliado pelo time à luz desta descoberta — não como o fluxo principal assumido no roadmap do Marco 1 atual.
+5. As transações vêm de `GET /v2/transactions`, paginada por cursor: a primeira chamada leva `accountId` e, na sincronização incremental, `dateFrom`; as seguintes usam o `next` recebido, sem alteração, até vir nulo. Resposta fora desse contrato (sem `results`, `next` repetido ou malformado) falha a sincronização, sem gravar dados parciais. As conexões anteriores a essa correção refazem a carga completa uma vez, marcada em `tb_items.full_sync_required` (V36, #201).
 
 ## Consequências
 

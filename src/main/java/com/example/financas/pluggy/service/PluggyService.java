@@ -109,6 +109,7 @@ public class PluggyService {
             List<AccountEntity> saved = webhookService.saveAccounts(accounts, item);
             webhookService.saveTransactions(transactions, saved);
             item.setLastSyncedAt(Instant.now(clock));
+            item.setFullSyncRequired(false);
             itemRepository.save(item);
         });
     }
@@ -223,14 +224,18 @@ public class PluggyService {
             webhookService.saveTransactions(transactions, saved);
             item.setStatus(ItemStatus.UPDATED);
             item.setLastSyncedAt(Instant.now(clock));
+            // Lista de contas vazia e resposta suspeita (ver saveAccounts): a carga completa continua pendente.
+            if (!accounts.isEmpty()) {
+                item.setFullSyncRequired(false);
+            }
             itemRepository.save(item);
         });
         investmentSyncService.sync(pluggyItemId);
     }
 
-    /** Data inicial da sincronizacao incremental; nula (carga completa) se o item nunca sincronizou. */
+    /** Data inicial da sincronizacao incremental; nula (carga completa) se o item nunca sincronizou ou precisa refazer a carga. */
     private LocalDate incrementalFrom(Item item) {
-        if (item.getLastSyncedAt() == null) {
+        if (item.getLastSyncedAt() == null || item.isFullSyncRequired()) {
             return null;
         }
         return item.getLastSyncedAt().atZone(SAO_PAULO).toLocalDate().minusDays(INCREMENTAL_MARGIN_DAYS);

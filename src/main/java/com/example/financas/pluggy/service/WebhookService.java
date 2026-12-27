@@ -4,6 +4,7 @@ import ai.pluggy.client.PluggyClient;
 import ai.pluggy.client.response.Account;
 import ai.pluggy.client.response.ItemResponse;
 import ai.pluggy.client.response.Transaction;
+import com.example.financas.pluggy.domain.PluggyCustomV2Api;
 import com.example.financas.pluggy.domain.dto.SaveItemDTO;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.domain.entity.Item;
@@ -36,8 +37,6 @@ public class WebhookService {
 
     private static final Logger log = LoggerFactory.getLogger(WebhookService.class);
 
-    /** Tamanho de pagina pedido a Pluggy (maximo da API v2). */
-    static final int PAGE_SIZE = 500;
     /** Trava contra loop infinito se a Pluggy devolver paginacao inconsistente. */
     static final int MAX_PAGES = 200;
 
@@ -110,26 +109,41 @@ public class WebhookService {
         return result;
     }
 
-    private List<Transaction> fetchAllPages(UUID accountUuid, String from) {
+    /** Segue o {@code next} de cada pagina ate vir nulo. Resposta fora do contrato aborta: nunca devolve lista parcial. */
+    private List<Transaction> fetchAllPages(UUID accountUuid, String dateFrom) {
         List<Transaction> all = new ArrayList<>();
-        int page = 1;
-        int totalPages = 1;
-        while (page <= totalPages) {
-            if (page > MAX_PAGES) {
-                log.warn("Pluggy: paginacao de transacoes excedeu {} paginas", MAX_PAGES);
-                throw new ExternalServiceException(PluggyCalls.UNAVAILABLE_MESSAGE);
-            }
-            final int current = page;
+        Set<String> followed = new HashSet<>();
+        String next = null;
+        do {
+            final String current = next;
             var response = PluggyCalls.executeWithRetry(
-                    () -> pluggyApiFactory.v2Api().getTransactionsV2(accountUuid, current, PAGE_SIZE, from),
+                    () -> current == null
+                            ? pluggyApiFactory.v2Api().getTransactions(accountUuid, dateFrom)
+                            : pluggyApiFactory.v2Api().getNextTransactions(PluggyCustomV2Api.TRANSACTIONS_PATH + current),
                     "getTransactionsV2", retryMaxAttempts, retryBackoffMillis);
-            if (response.getResults() != null) {
-                all.addAll(response.getResults());
+            if (response.getResults() == null) {
+                throw invalidPagination("pagina sem results");
             }
-            totalPages = response.getTotalPages() == null ? 1 : response.getTotalPages();
-            page++;
-        }
+            all.addAll(response.getResults());
+            next = response.getNext();
+            if (next != null) {
+                if (!next.startsWith("?")) {
+                    throw invalidPagination("next fora do formato");
+                }
+                if (!followed.add(next)) {
+                    throw invalidPagination("next repetido");
+                }
+                if (followed.size() >= MAX_PAGES) {
+                    throw invalidPagination("mais de " + MAX_PAGES + " paginas");
+                }
+            }
+        } while (next != null);
         return all;
+    }
+
+    private static ExternalServiceException invalidPagination(String reason) {
+        log.warn("Pluggy: paginacao de transacoes interrompida: {}", reason);
+        return new ExternalServiceException(PluggyCalls.UNAVAILABLE_MESSAGE);
     }
 
     // ---- Persistencia (transacao curta, sem HTTP) ----

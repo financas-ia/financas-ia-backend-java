@@ -138,6 +138,44 @@ class PluggyServiceTest {
     }
 
     @Test
+    @DisplayName("syncItem - Carga completa pendente ignora a ultima sincronizacao; a seguinte volta a ser incremental")
+    void syncItem_fullSyncRequired_fetchesAllOnceThenIncremental() {
+        Item item = itemOf(UUID.randomUUID());
+        item.setLastSyncedAt(java.time.Instant.now());
+        item.setFullSyncRequired(true);
+        when(itemRepository.findByPluggyItemId("item-123")).thenReturn(Optional.of(item));
+        Account acc = account("acc-1");
+        when(webhookService.fetchAccounts("item-123")).thenReturn(List.of(acc));
+        when(clock.instant()).thenReturn(java.time.Instant.parse("2026-12-20T12:00:00Z"));
+
+        pluggyService.syncItem("item-123");
+
+        verify(webhookService).fetchTransactions(List.of("acc-1"), null);
+        assertFalse(item.isFullSyncRequired());
+
+        pluggyService.syncItem("item-123");
+
+        verify(webhookService).fetchTransactions(List.of("acc-1"), java.time.LocalDate.of(2026, 11, 20));
+    }
+
+    @Test
+    @DisplayName("syncItem - Falha ou lista de contas vazia mantem a carga completa pendente")
+    void syncItem_failureOrNoAccounts_keepsFullSyncPending() {
+        Item item = itemOf(UUID.randomUUID());
+        item.setLastSyncedAt(java.time.Instant.now());
+        item.setFullSyncRequired(true);
+        when(itemRepository.findByPluggyItemId("item-123")).thenReturn(Optional.of(item));
+        when(webhookService.fetchAccounts("item-123"))
+                .thenThrow(new ExternalServiceException("fora")).thenReturn(List.of());
+
+        assertThrows(ExternalServiceException.class, () -> pluggyService.syncItem("item-123"));
+        assertTrue(item.isFullSyncRequired());
+
+        pluggyService.syncItem("item-123");
+        assertTrue(item.isFullSyncRequired());
+    }
+
+    @Test
     @DisplayName("update - Falha da Pluggy na busca nao abre transacao nem grava nada")
     void update_pluggyFails_noTransactionAndNothingSaved() {
         Item item = itemOf(UUID.randomUUID());
