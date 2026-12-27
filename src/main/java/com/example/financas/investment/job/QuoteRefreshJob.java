@@ -6,7 +6,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** Cotacoes em dias uteis, depois do fechamento da B3. 20 ativos em 22 dias somam 440 consultas por mes. */
+/** Cotacoes em dias uteis, depois do fechamento da B3. Cada ativo diferente nas carteiras gasta uma consulta por dia. */
 @Component
 public class QuoteRefreshJob {
 

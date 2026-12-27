@@ -3,9 +3,8 @@ package com.example.financas.investment.service;
 import com.example.financas.config.db.SystemContext;
 import com.example.financas.investment.client.MarketQuoteProvider;
 import com.example.financas.investment.domain.entity.AssetQuote;
-import com.example.financas.investment.domain.entity.InvestmentAsset;
 import com.example.financas.investment.repository.AssetQuoteRepository;
-import com.example.financas.investment.repository.InvestmentAssetRepository;
+import com.example.financas.investment.repository.InvestmentPositionRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,7 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
 /**
- * Atualiza as cotacoes dentro da cota gratuita: uma requisicao por vez, so do que ainda nao foi buscado no dia, e com um
+ * Atualiza as cotacoes dos ativos que estao nas carteiras, dentro da cota gratuita: uma requisicao por vez, so do que ainda nao foi buscado no dia, e com um
  * limite mensal gravado em banco. Nunca lanca por falha externa; o ultimo dado e mantido.
  */
 @Service
@@ -34,12 +33,13 @@ public class QuoteRefreshService {
 
     static final String REQUESTS = "requests";
     static final String ON_DEMAND = "on-demand";
+    static final int ON_DEMAND_PER_DAY = 5;
 
     private static final Logger log = LoggerFactory.getLogger(QuoteRefreshService.class);
     private static final ZoneId SAO_PAULO = ZoneId.of("America/Sao_Paulo");
 
     private final MarketQuoteProvider provider;
-    private final InvestmentAssetRepository assetRepository;
+    private final InvestmentPositionRepository positionRepository;
     private final AssetQuoteRepository quoteRepository;
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
@@ -48,18 +48,18 @@ public class QuoteRefreshService {
     private final AtomicBoolean running = new AtomicBoolean();
 
     @Autowired
-    public QuoteRefreshService(MarketQuoteProvider provider, InvestmentAssetRepository assetRepository,
+    public QuoteRefreshService(MarketQuoteProvider provider, InvestmentPositionRepository positionRepository,
                                AssetQuoteRepository quoteRepository, PlatformTransactionManager transactionManager,
                                Clock clock, @Value("${investment.quotes.monthly-limit:900}") int monthlyLimit) {
-        this(provider, assetRepository, quoteRepository, transactionManager, clock, monthlyLimit,
+        this(provider, positionRepository, quoteRepository, transactionManager, clock, monthlyLimit,
                 task -> Thread.ofVirtual().name("quote-refresh").start(task));
     }
 
-    QuoteRefreshService(MarketQuoteProvider provider, InvestmentAssetRepository assetRepository,
+    QuoteRefreshService(MarketQuoteProvider provider, InvestmentPositionRepository positionRepository,
                         AssetQuoteRepository quoteRepository, PlatformTransactionManager transactionManager,
                         Clock clock, int monthlyLimit, Executor background) {
         this.provider = provider;
-        this.assetRepository = assetRepository;
+        this.positionRepository = positionRepository;
         this.quoteRepository = quoteRepository;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.clock = clock;
@@ -68,15 +68,15 @@ public class QuoteRefreshService {
     }
 
     /**
-     * Pedido de recomendacao com cotacao vencida: atualiza em segundo plano, no maximo uma vez por dia, sem o usuario
-     * esperar. Chamar fora de transacao.
+     * Carteira com cotacao faltando ou vencida: atualiza em segundo plano, poucas vezes por dia, sem o usuario esperar. Chamar
+     * fora de transacao.
      */
     public void requestRefresh() {
         if (!provider.isEnabled()) {
             return;
         }
         try {
-            if (SystemContext.run("market:quotes-on-demand", () -> reserve(ON_DEMAND, today().toString(), 1))) {
+            if (SystemContext.run("market:quotes-on-demand", () -> reserve(ON_DEMAND, today().toString(), ON_DEMAND_PER_DAY))) {
                 background.execute(this::refreshSafely);
             }
         } catch (RuntimeException e) {
@@ -131,7 +131,9 @@ public class QuoteRefreshService {
             Set<String> fetchedToday = quoteRepository.findAll().stream()
                     .filter(q -> q.getFetchedAt().atZone(SAO_PAULO).toLocalDate().equals(today()))
                     .map(AssetQuote::getAssetCode).collect(Collectors.toSet());
-            return assetRepository.findByActiveTrueOrderByCodeAsc().stream().map(InvestmentAsset::getCode)
+            return positionRepository.findHeldAssets().stream()
+                    .filter(a -> B3Ticker.isQuotable(a.getType(), a.getSubtype(), a.getCode()))
+                    .map(InvestmentPositionRepository.HeldAsset::getCode).distinct().sorted()
                     .filter(code -> !fetchedToday.contains(code)).toList();
         });
     }

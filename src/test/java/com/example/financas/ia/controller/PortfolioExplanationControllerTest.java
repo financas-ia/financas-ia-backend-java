@@ -1,6 +1,6 @@
 package com.example.financas.ia.controller;
 
-import com.example.financas.ia.service.InvestmentRecommendationService;
+import com.example.financas.ia.service.PortfolioExplanationService;
 import com.example.financas.shared.exception.ConflictException;
 import com.example.financas.shared.exception.RestExceptionHandle;
 import com.example.financas.shared.exception.ServiceUnavailableException;
@@ -24,11 +24,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-class InvestmentRecommendationControllerTest {
+class PortfolioExplanationControllerTest {
 
-    private final InvestmentRecommendationService service = mock(InvestmentRecommendationService.class);
+    private final PortfolioExplanationService service = mock(PortfolioExplanationService.class);
     private final User user = new User();
-    private final MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new InvestmentRecommendationController(service))
+    private final MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new PortfolioExplanationController(service))
             .setControllerAdvice(new RestExceptionHandle())
             .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver()).build();
 
@@ -44,20 +44,16 @@ class InvestmentRecommendationControllerTest {
     }
 
     @Test
-    void recommend_success_returns201() throws Exception {
-        mockMvc.perform(post("/ia/investments/recommendations")).andExpect(status().isCreated());
-    }
-
-    @Test
-    void recommend_domainErrors_mapToTheContract() throws Exception {
-        when(service.recommend(user.getId()))
-                .thenThrow(new ConflictException("sem perfil"))
+    void explain_domainErrors_mapToTheContract() throws Exception {
+        when(service.explain(user.getId())).thenReturn(null)
+                .thenThrow(new ConflictException("vazia"))
                 .thenThrow(new TooManyRequestsException("limite", 60))
-                .thenThrow(new ServiceUnavailableException("desligada"));
+                .thenThrow(new ServiceUnavailableException("fora"));
 
-        mockMvc.perform(post("/ia/investments/recommendations")).andExpect(status().isConflict());
-        mockMvc.perform(post("/ia/investments/recommendations")).andExpect(status().isTooManyRequests())
+        mockMvc.perform(post("/ia/investments/analysis")).andExpect(status().isOk());
+        mockMvc.perform(post("/ia/investments/analysis")).andExpect(status().isConflict());
+        mockMvc.perform(post("/ia/investments/analysis")).andExpect(status().isTooManyRequests())
                 .andExpect(header().string("Retry-After", "60"));
-        mockMvc.perform(post("/ia/investments/recommendations")).andExpect(status().isServiceUnavailable());
+        mockMvc.perform(post("/ia/investments/analysis")).andExpect(status().isServiceUnavailable());
     }
 }
