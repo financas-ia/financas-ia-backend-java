@@ -44,7 +44,8 @@ class SchemaMigrationIT extends PostgresIT {
             "category", "pluggy_category_map", "email_change_requests", "webhook_event", "category_rule",
             "email_verification_tokens", "investment_position",
             "investor_profile", "market_indicator", "investment_recommendation", "investment_recommendation_item",
-            "asset_quote", "market_data_usage", "expense_report", "expense_report_category");
+            "asset_quote", "market_data_usage", "expense_report", "expense_report_category",
+            "market_asset", "asset_price_history");
 
     @Autowired
     private JdbcTemplate jdbc;
@@ -161,6 +162,26 @@ class SchemaMigrationIT extends PostgresIT {
                 "SELECT is_nullable || ':' || column_default FROM information_schema.columns "
                         + "WHERE table_name = 'tb_items' AND column_name = 'full_sync_required'", String.class))
                 .isEqualTo("NO:false");
+    }
+
+    @Test
+    void marketAsset_v37_appSoLeESistemaGrava() {
+        for (String table : List.of("market_asset", "asset_price_history")) {
+            assertThat(jdbc.queryForObject("SELECT has_table_privilege('financas_app', '" + table + "', 'SELECT')", Boolean.class)).isTrue();
+            for (String privilege : List.of("INSERT", "UPDATE", "DELETE")) {
+                assertThat(jdbc.queryForObject("SELECT has_table_privilege('financas_app', '" + table + "', '" + privilege + "')",
+                        Boolean.class)).as("financas_app nao pode %s em %s", privilege, table).isFalse();
+            }
+            for (String privilege : List.of("SELECT", "INSERT", "UPDATE")) {
+                assertThat(jdbc.queryForObject("SELECT has_table_privilege('financas_system', '" + table + "', '" + privilege + "')",
+                        Boolean.class)).isTrue();
+            }
+        }
+        assertThat(jdbc.queryForObject("SELECT has_table_privilege('financas_system', 'market_asset', 'DELETE')", Boolean.class)).isFalse();
+        assertThat(jdbc.queryForObject("SELECT has_table_privilege('financas_system', 'asset_price_history', 'DELETE')", Boolean.class)).isTrue();
+        assertThat(jdbc.queryForList("SELECT conname FROM pg_constraint WHERE conrelid IN ('public.market_asset'::regclass, "
+                + "'public.asset_price_history'::regclass)", String.class))
+                .contains("ck_market_asset_type", "ck_market_asset_price", "fk_asset_price_history_asset_code", "ck_asset_price_history_close");
     }
 
     @Test

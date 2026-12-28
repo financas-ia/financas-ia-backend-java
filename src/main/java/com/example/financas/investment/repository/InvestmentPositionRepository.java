@@ -20,6 +20,8 @@ public interface InvestmentPositionRepository extends JpaRepository<InvestmentPo
 
     List<InvestmentPosition> findByUserIdAndDeletedAtIsNullOrderByBalanceDescIdAsc(UUID userId);
 
+    boolean existsByUserIdAndCodeAndDeletedAtIsNull(UUID userId, String code);
+
     /** Inclui as removidas: uma posicao que volta a aparecer e reativada em vez de duplicada. */
     List<InvestmentPosition> findByPluggyInvestmentIdIn(Collection<String> pluggyIds);
 
