@@ -53,7 +53,7 @@ public class Item {
     @Column(name = "full_sync_required", nullable = false)
     private boolean fullSyncRequired;
 
-    /** Conector de teste da Pluggy: o cartao vem com sinal e type invertidos (V37, #212). */
+    /** Conector de teste da Pluggy: o cartao vem com sinal e type invertidos (V38, #212). */
     @Column(nullable = false)
     private boolean sandbox;
 

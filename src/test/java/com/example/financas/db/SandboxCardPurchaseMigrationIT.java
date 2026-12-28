@@ -11,20 +11,20 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** V37: compras de cartao do conector sandbox gravadas como credito passam a despesa; o resto nao muda. */
+/** V38: compras de cartao do conector sandbox gravadas como credito passam a despesa; o resto nao muda. */
 class SandboxCardPurchaseMigrationIT extends PostgresIT {
 
     private JdbcTemplate jdbc;
     private DriverManagerDataSource dataSource;
     private UUID user;
 
-    private void newDbAtV36() {
+    private void newDbAtV37() {
         String name = "mig_" + UUID.randomUUID().toString().replace("-", "");
         DriverManagerDataSource owner = ownerDataSource();
         new JdbcTemplate(owner).execute("CREATE DATABASE " + name);
         dataSource = new DriverManagerDataSource(owner.getUrl().replaceFirst("/financas\\b", "/" + name),
                 owner.getUsername(), owner.getPassword());
-        migrateTo("36");
+        migrateTo("37");
         jdbc = new JdbcTemplate(dataSource);
         user = UUID.randomUUID();
         jdbc.update("INSERT INTO users (id, email, cpf, name, password, date_of_birth, phone_number, role, two_factor_enabled, created_at) "
@@ -65,14 +65,14 @@ class SandboxCardPurchaseMigrationIT extends PostgresIT {
 
     @Test
     void migrate_cartaoSandbox_compraViraDespesaEEstornoFica() {
-        newDbAtV36();
+        newDbAtV37();
         UUID item = seedItem("Pluggy Bank");
         UUID card = seedAccount(item, "CREDIT");
         UUID purchase = seed(card, "CREDIT", "55.90", null);
         UUID refund = seed(card, "CREDIT", "30.00", "REFUND");
         UUID salary = seed(seedAccount(item, "BANK"), "CREDIT", "8500.00", null);
 
-        migrateTo("37");
+        migrateTo("38");
 
         assertRow(purchase, "DEBIT", "-55.90");
         assertRow(refund, "CREDIT", "30.00");
@@ -83,11 +83,11 @@ class SandboxCardPurchaseMigrationIT extends PostgresIT {
 
     @Test
     void migrate_bancoReal_naoMuda() {
-        newDbAtV36();
+        newDbAtV37();
         UUID item = seedItem("MeuPluggy");
         UUID payment = seed(seedAccount(item, "CREDIT"), "CREDIT", "100.00", null);
 
-        migrateTo("37");
+        migrateTo("38");
 
         assertRow(payment, "CREDIT", "100.00");
         assertThat(jdbc.queryForMap("SELECT sandbox, full_sync_required FROM tb_items WHERE id = ?", item))
