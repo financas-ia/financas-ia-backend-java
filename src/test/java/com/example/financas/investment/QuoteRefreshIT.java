@@ -27,7 +27,7 @@ import static org.mockito.Mockito.when;
 class QuoteRefreshIT extends PluggyPostgresBase {
 
     @MockitoBean
-    private BrapiClient provider;
+    private BrapiClient brapi;
     @Autowired
     private QuoteRefreshService refreshService;
     @Autowired
@@ -48,9 +48,9 @@ class QuoteRefreshIT extends PluggyPostgresBase {
         hold(other, "PETR4", false);
         hold(other, "HGLG11", false);
         hold(other, "VALE3", true);
-        when(provider.isEnabled()).thenReturn(true);
-        when(provider.source()).thenReturn("brapi.dev");
-        when(provider.quote(anyString())).thenReturn(new MarketQuoteProvider.Quote(new BigDecimal("10.5"), LocalDate.now()));
+        when(brapi.isEnabled()).thenReturn(true);
+        when(brapi.source()).thenReturn("brapi.dev");
+        when(brapi.quote(anyString())).thenReturn(new MarketQuoteProvider.Quote(new BigDecimal("10.5"), LocalDate.now()));
     }
 
     private void hold(Person p, String code, boolean deleted) {
