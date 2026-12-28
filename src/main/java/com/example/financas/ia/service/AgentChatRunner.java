@@ -22,7 +22,8 @@ import java.util.function.Supplier;
  *
  * <p>Memoria: o {@code conversationId} e derivado do agente e do usuario autenticado. O advisor de memoria grava a
  * mensagem do usuario antes da chamada e a resposta do assistente so apos o sucesso; em erro/timeout fica
- * apenas a mensagem do usuario (sem resposta). Se a chamada cancelada por timeout ainda concluir no
+ * apenas a mensagem do usuario (sem resposta), que nao volta ao modelo nas proximas perguntas
+ * (ver {@code AnsweredTurnsChatMemory}). Se a chamada cancelada por timeout ainda concluir no
  * provedor, o advisor pode gravar a resposta tardiamente (nao tratado).
  */
 @Component
