@@ -3,6 +3,9 @@ services:
   api:
     image: financas-api:ci
     pull_policy: never
+    # Memoria do servidor de producao (Render), sem swap: estourar aqui reprova o CI.
+    mem_limit: 512m
+    memswap_limit: 512m
     environment:
       SPRING_DATA_REDIS_PASSWORD: ci-redis-password
   redis:
