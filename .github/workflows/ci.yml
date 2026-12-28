@@ -185,3 +185,12 @@ jobs:
             exit 1
           fi
           curl -fsS http://localhost:8080/actuator/health/readiness
+          # Algum trafego, com acesso ao banco, para o consumo de memoria passar do minimo da subida.
+          for i in $(seq 1 500); do
+            curl -s -o /dev/null -X POST -H 'Content-Type: application/json' \
+              -d "{\"email\":\"ci$i@example.com\",\"password\":\"senha-ficticia\"}" http://localhost:8080/auth/login
+          done
+          curl -fsS http://localhost:8080/actuator/health/readiness
+          api_id="$(dc ps -aq api)"
+          test "$(docker inspect -f '{{.State.OOMKilled}}' "$api_id")" = false
+          echo "Pico de memoria: $(( $(docker exec "$api_id" cat /sys/fs/cgroup/memory.peak) / 1048576 )) MB de 512"
