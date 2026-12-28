@@ -194,3 +194,23 @@ jobs:
           api_id="$(dc ps -aq api)"
           test "$(docker inspect -f '{{.State.OOMKilled}}' "$api_id")" = false
           echo "Pico de memoria: $(( $(docker exec "$api_id" cat /sys/fs/cgroup/memory.peak) / 1048576 )) MB de 512"
+
+      # O Render Free tem 0,1 CPU e cancela o deploy que demora a abrir a porta. Reinicia a mesma imagem com essa CPU.
+      - name: Boot the image with production CPU
+        run: |
+          set -euo pipefail
+          api_id="$(docker ps -q --filter ancestor=financas-api:ci)"
+          docker update --cpus 0.1 "$api_id" > /dev/null
+          start=$SECONDS
+          docker restart -t 1 "$api_id" > /dev/null
+          until curl -fs -m 5 -o /dev/null http://localhost:8080/actuator/health/readiness; do
+            if [ $((SECONDS - start)) -ge 120 ]; then
+              echo "A subida com 0,1 CPU passou de 120 s"; docker logs --tail 50 "$api_id"; exit 1
+            fi
+            sleep 2
+          done
+          echo "Subida com 0,1 CPU: $((SECONDS - start)) s"
+          for i in 1 2 3; do
+            curl -s -o /dev/null -w "Login $i com 0,1 CPU: %{http_code} em %{time_total} s\n" -X POST -H 'Content-Type: application/json' \
+              -d "{\"email\":\"cpu$i@example.com\",\"password\":\"senha-ficticia\"}" http://localhost:8080/auth/login
+          done
