@@ -35,4 +35,6 @@ USER 10001:10001
 
 EXPOSE 8080
 
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-jar", "app.jar"]
+# Dimensionado para 512 MB (Render): a memoria fora do heap (classes, codigo compilado, threads) passa de 200 MB, entao o heap
+# fica em 37,5% (192 MB). O CI sobe a imagem com esse limite. Em maquina maior, ajuste com JAVA_TOOL_OPTIONS=-Xmx...
+ENTRYPOINT ["java", "-XX:+UseSerialGC", "-XX:MaxRAMPercentage=37.5", "-XX:TieredStopAtLevel=1", "-XX:ReservedCodeCacheSize=64m", "-Xss512k", "-jar", "app.jar"]
