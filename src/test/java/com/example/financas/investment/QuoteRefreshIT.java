@@ -1,6 +1,7 @@
 package com.example.financas.investment;
 
 import com.example.financas.config.db.UserContext;
+import com.example.financas.investment.client.BrapiClient;
 import com.example.financas.investment.client.MarketQuoteProvider;
 import com.example.financas.investment.repository.AssetQuoteRepository;
 import com.example.financas.investment.service.PortfolioQuoteService;
@@ -26,7 +27,7 @@ import static org.mockito.Mockito.when;
 class QuoteRefreshIT extends PluggyPostgresBase {
 
     @MockitoBean
-    private MarketQuoteProvider provider;
+    private BrapiClient provider;
     @Autowired
     private QuoteRefreshService refreshService;
     @Autowired
