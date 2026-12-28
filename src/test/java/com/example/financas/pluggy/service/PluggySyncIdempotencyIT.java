@@ -131,4 +131,32 @@ class PluggySyncIdempotencyIT extends PluggyPostgresBase {
         assertThat(owner().queryForList("SELECT amount FROM tb_transactions WHERE pluggy_transactions_id = ?",
                 BigDecimal.class, transactionId)).containsExactly(new BigDecimal("-100.00"));
     }
+
+    /** Payload do sandbox (#212): compra no cartao com valor negativo e type CREDIT. */
+    @Test
+    void saveTransactions_sandboxCardPurchase_storesExpense() {
+        UUID userId = seedPerson().userId();
+        ItemResponse response = itemResponse("pl-" + UUID.randomUUID());
+        when(response.getConnector().getIsSandbox()).thenReturn(true);
+        String accountId = "acc-" + UUID.randomUUID();
+        Account card = account(accountId, 10.0);
+        when(card.getType()).thenReturn("CREDIT");
+        String transactionId = "tx-" + UUID.randomUUID();
+        Transaction purchase = new Transaction();
+        purchase.setId(transactionId);
+        purchase.setDescription("NETFLIX.COM");
+        purchase.setAmount(-55.9);
+        purchase.setDate("2026-12-01T10:00:00.000Z");
+        purchase.setType(TransactionType.CREDIT);
+
+        UserContext.runAs(userId, () -> inTx(() -> {
+            var item = webhookService.saveItem(response, userOf(userId));
+            var accounts = webhookService.saveAccounts(List.of(card), item);
+            webhookService.saveTransactions(Map.of(accountId, List.of(purchase)), accounts);
+            return null;
+        }));
+
+        assertThat(owner().queryForMap("SELECT amount, type FROM tb_transactions WHERE pluggy_transactions_id = ?", transactionId))
+                .containsEntry("amount", new BigDecimal("-55.90")).containsEntry("type", "DEBIT");
+    }
 }

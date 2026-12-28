@@ -34,6 +34,9 @@ public class PluggyTransactionMapper {
     private static final Set<String> OWN_TRANSFER_CATEGORIES = Set.of("same person transfer",
             "same person transfer - bank", "same person transfer - pix", "same person transfer - ted");
 
+    /** Lancamentos de cartao que nao sao compra, segundo o {@code operationType} da Pluggy. */
+    private static final Set<String> CARD_CREDIT_OPERATIONS = Set.of("ESTORNO", "PAGAMENTO", "PAGAMENTO_FATURA", "CASHBACK");
+
     private final PluggyCategoryResolver categoryResolver;
 
     public PluggyTransactionMapper(PluggyCategoryResolver categoryResolver) {
@@ -54,7 +57,8 @@ public class PluggyTransactionMapper {
         entity.setDescription(description == null || description.isBlank() ? DEFAULT_DESCRIPTION : description);
         entity.setDate(date);
         entity.setCategoryId(categoryResolver.resolve(dto.getCategory()).getId());
-        String type = dto.getType() != null ? dto.getType().getValue() : null;
+        String type = isSandboxCardPurchase(dto, account) ? "DEBIT"
+                : dto.getType() != null ? dto.getType().getValue() : null;
         BigDecimal amount = normalizeSign(MoneyUtil.fromDouble(dto.getAmount()), type, account);
         entity.setType(type != null ? type : amount.signum() < 0 ? "DEBIT" : "CREDIT");
         entity.setAmount(amount);
@@ -77,6 +81,16 @@ public class PluggyTransactionMapper {
             return amount.abs().negate();
         }
         return "CREDIT".equals(type) ? amount.abs() : amount.negate();
+    }
+
+    /**
+     * O conector sandbox envia a compra do cartao com valor negativo e {@code type} CREDIT, igual a um pagamento num banco
+     * real. Como o cartao dele so tem compras, tudo e compra, salvo o que a Pluggy identificar como credito.
+     */
+    private static boolean isSandboxCardPurchase(Transaction dto, AccountEntity account) {
+        return isCreditCard(account) && account.getItem() != null && account.getItem().isSandbox()
+                && !isBillPaymentCategory(dto)
+                && (dto.getOperationType() == null || !CARD_CREDIT_OPERATIONS.contains(dto.getOperationType()));
     }
 
     /** Classificado sobre o valor ja normalizado; nulo quando nao e pagamento de fatura nem estorno. */

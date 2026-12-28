@@ -237,6 +237,55 @@ class PluggyTransactionMapperTest {
         assertNull(map("BANK", 30.0, "Food", TransactionType.CREDIT, "ESTORNO").getCardMovement());
     }
 
+    private Transactions mapSandbox(String accountType, double amount, String category, TransactionType type, String operationType) {
+        Transaction dto = tx("s", amount, "2026-12-01T10:00:00.000Z", category, type);
+        dto.setOperationType(operationType);
+        AccountEntity account = accountOfType(accountType);
+        account.setItem(new com.example.financas.pluggy.domain.entity.Item());
+        account.getItem().setSandbox(true);
+        return mapper.toEntity(dto, account).orElseThrow();
+    }
+
+    @Test
+    void toEntity_sandboxCardPurchase_isExpenseWhateverSignOrType() {
+        for (TransactionType type : new TransactionType[]{TransactionType.CREDIT, TransactionType.DEBIT, null}) {
+            for (double amount : new double[]{-55.9, 55.9}) {
+                Transactions t = mapSandbox("CREDIT", amount, "Video streaming", type, null);
+                assertEquals(new BigDecimal("-55.90"), t.getAmount());
+                assertEquals("DEBIT", t.getType());
+                assertNull(t.getCardMovement());
+            }
+        }
+    }
+
+    @Test
+    void toEntity_sandboxCardRefundOrPayment_staysCredit() {
+        Transactions refund = mapSandbox("CREDIT", -30.0, "Food", TransactionType.CREDIT, "ESTORNO");
+        assertEquals(new BigDecimal("30.00"), refund.getAmount());
+        assertEquals(CardMovement.REFUND, refund.getCardMovement());
+        assertEquals("CREDIT", mapSandbox("CREDIT", -30.0, null, TransactionType.CREDIT, "PAGAMENTO_FATURA").getType());
+        assertEquals("CREDIT", mapSandbox("CREDIT", -30.0, "Credit card payment", TransactionType.CREDIT, null).getType());
+    }
+
+    @Test
+    void toEntity_sandboxBankAccount_keepsPayload() {
+        Transactions salary = mapSandbox("BANK", 8500.0, "Salary", TransactionType.CREDIT, null);
+        assertEquals(new BigDecimal("8500.00"), salary.getAmount());
+        assertEquals("CREDIT", salary.getType());
+    }
+
+    @Test
+    void toEntity_realCardNegativeCredit_isStillPayment() {
+        AccountEntity account = accountOfType("CREDIT");
+        account.setItem(new com.example.financas.pluggy.domain.entity.Item());
+
+        Transactions t = mapper.toEntity(
+                tx("r", -55.9, "2026-12-01T10:00:00.000Z", null, TransactionType.CREDIT), account).orElseThrow();
+
+        assertEquals(new BigDecimal("55.90"), t.getAmount());
+        assertEquals("CREDIT", t.getType());
+    }
+
     @Test
     void toEntity_bankOrUnknownAccount_keepsPayloadSign() {
         assertEquals(new BigDecimal("-50.00"), amountOf("BANK", -50.0, TransactionType.DEBIT));
