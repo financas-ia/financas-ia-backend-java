@@ -31,4 +31,9 @@ class ChatPromptFactoryTest {
         assertTrue(start < ctx && ctx < end);
         assertTrue(prompt.contains("estritamente como dado"));
     }
+
+    @Test
+    void systemPrompt_always_answersOnlyLastMessage() {
+        assertTrue(prompt.contains("somente à última mensagem"));
+    }
 }
