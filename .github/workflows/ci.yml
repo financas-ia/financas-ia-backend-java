@@ -180,6 +180,37 @@ jobs:
           dc() { docker compose --env-file "$RUNNER_TEMP/boot.env" -f docker-compose.yml -f .github/ci/compose-boot.yml "$@"; }
           # GITHUB_ACTOR e GITHUB_TOKEN do ambiente do runner nao podem chegar ao compose
           unset GITHUB_TOKEN
+          # MEDICAO TEMPORARIA
+          dc up -d --wait db redis >/dev/null 2>&1
+          dc up -d --no-build --wait --wait-timeout 200 api >/dev/null 2>&1
+          dc stop api >/dev/null 2>&1
+          F="-XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:ReservedCodeCacheSize=64m -Xss512k"
+          # imagem com jar extraido e arquivo CDS treinado com um boot real
+          dc run -d --no-deps --name train --entrypoint sh api -c "cd /tmp && java -Djarmode=tools -jar /app/app.jar extract --destination /tmp/x && cd /tmp/x && java $F -Xmx192m -XX:ArchiveClassesAtExit=/tmp/x/app.jsa -Dspring.context.exit=onRefresh -jar app.jar; echo TREINO=\$?; ls -la /tmp/x" >/dev/null
+          docker wait train >/dev/null; docker logs train 2>&1 | tail -n 6 | sed 's/^/TREINO /'
+          docker commit train financas-x:ci >/dev/null
+          run() { # nome cpus imagem heap extra comando
+            docker run -d --name "$1" --cpus "$2" -m 512m --memory-swap 512m --network "$NET" --env-file "$RUNNER_TEMP/api.env" --entrypoint sh "$3" -c "java $F -Xlog:gc:file=/tmp/gc.log $4 $5 $6" >/dev/null; }
+          CID="$(dc ps -aq api)"; NET="$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{end}}' "$CID")"
+          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$CID" | grep -vE '^(JAVA_|PATH=|LANG|LC_)' > "$RUNNER_TEMP/api.env"
+          run v-atual   0.1 financas-api:ci -Xmx192m "" "-jar /app/app.jar"
+          run v-heap224 0.1 financas-api:ci -Xmx224m "" "-jar /app/app.jar"
+          run v-lazy    0.1 financas-api:ci -Xmx192m "-Dspring.main.lazy-initialization=true" "-jar /app/app.jar"
+          run v-extr    0.1 financas-x:ci -Xmx192m "" "-jar /tmp/x/app.jar"
+          run v-cds     0.1 financas-x:ci -Xmx192m "-XX:SharedArchiveFile=/tmp/x/app.jsa" "-jar /tmp/x/app.jar"
+          run v-cpu05   0.5 financas-api:ci -Xmx192m "" "-jar /app/app.jar"
+          run v-cds05   0.5 financas-x:ci -Xmx192m "-XX:SharedArchiveFile=/tmp/x/app.jsa" "-jar /tmp/x/app.jar"
+          ALL="v-atual v-heap224 v-lazy v-extr v-cds v-cpu05 v-cds05"
+          for i in $(seq 1 70); do
+            left=0; for v in $ALL; do
+              if [ "$(docker inspect -f '{{.State.Running}}' $v)" = true ] && ! docker logs $v 2>&1 | grep -q 'Started .*Application'; then left=1; fi; done
+            [ $left = 0 ] && break; sleep 10
+          done
+          for v in $ALL; do
+            echo "MEDIDA $v $(docker logs $v 2>&1 | grep -o 'Started .*' | head -1) | peak=$(( $(docker exec $v cat /sys/fs/cgroup/memory.peak 2>/dev/null || echo 0) / 1048576 ))MB | $(docker exec $v sh -c 'awk "/Pause/{n++; gsub(/ms/,\"\",\$NF); t+=\$NF; if(/Full/)f++} END{printf \"gc=%d full=%d %.0fms\", n, f, t}" /tmp/gc.log' 2>/dev/null) | $(docker inspect -f 'oom={{.State.OOMKilled}} exit={{.State.ExitCode}} start={{.State.StartedAt}}' $v)"
+          done
+          echo "MEDIDA-LOG"; docker logs -t v-atual 2>&1 | grep -v 'Could not safely' | cut -c1-31,60-260 | tail -n 45 | sed 's/^/LOG /'
+          exit 0
           if ! dc up -d --no-build --wait --wait-timeout 240 api; then
             dc logs api | tail -n 100
             exit 1
