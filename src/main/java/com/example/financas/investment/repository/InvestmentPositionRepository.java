@@ -25,6 +25,19 @@ public interface InvestmentPositionRepository extends JpaRepository<InvestmentPo
 
     List<InvestmentPosition> findByItemIdAndDeletedAtIsNull(UUID itemId);
 
+    /** Codigos das carteiras ativas de todos os usuarios, sem dizer de quem sao. So no contexto de sistema. */
+    @Query("select distinct p.type as type, p.subtype as subtype, p.code as code from InvestmentPosition p "
+            + "where p.deletedAt is null and p.code is not null")
+    List<HeldAsset> findHeldAssets();
+
+    interface HeldAsset {
+        String getType();
+
+        String getSubtype();
+
+        String getCode();
+    }
+
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update InvestmentPosition p set p.deletedAt = :now, p.updatedAt = :now "
             + "where p.itemId = :itemId and p.deletedAt is null")

@@ -14,7 +14,10 @@ import com.example.financas.pluggy.domain.entity.ItemStatus;
 import com.example.financas.pluggy.domain.entity.PluggyWebhookEvent;
 import com.example.financas.pluggy.repository.AccountRepository;
 import com.example.financas.pluggy.repository.ItemRepository;
+import com.example.financas.pluggy.repository.TransactionsRepository;
 import com.example.financas.user.domain.entity.User;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -33,6 +36,7 @@ public class PluggyService {
 
     private final ItemRepository itemRepository;
     private final AccountRepository accountRepository;
+    private final TransactionsRepository transactionsRepository;
     private final WebhookService webhookService;
     private final InvestmentSyncService investmentSyncService;
     private final Clock clock;
@@ -40,12 +44,17 @@ public class PluggyService {
 
     /** Margem sobre a ultima sincronizacao: pega transacoes pendentes que mudaram de data. */
     static final int INCREMENTAL_MARGIN_DAYS = 30;
+    /** Tamanho do lote de ids removidos por comando (a Pluggy nao documenta limite por evento). */
+    static final int REMOVAL_BATCH_SIZE = 500;
+    private static final Logger log = LoggerFactory.getLogger(PluggyService.class);
     private static final ZoneId SAO_PAULO = ZoneId.of("America/Sao_Paulo");
 
-    public PluggyService(ItemRepository itemRepository, AccountRepository accountRepository, WebhookService webhookService,
+    public PluggyService(ItemRepository itemRepository, AccountRepository accountRepository,
+                         TransactionsRepository transactionsRepository, WebhookService webhookService,
                          InvestmentSyncService investmentSyncService, Clock clock, PlatformTransactionManager transactionManager) {
         this.itemRepository = itemRepository;
         this.accountRepository = accountRepository;
+        this.transactionsRepository = transactionsRepository;
         this.webhookService = webhookService;
         this.investmentSyncService = investmentSyncService;
         this.clock = clock;
@@ -100,6 +109,7 @@ public class PluggyService {
             List<AccountEntity> saved = webhookService.saveAccounts(accounts, item);
             webhookService.saveTransactions(transactions, saved);
             item.setLastSyncedAt(Instant.now(clock));
+            item.setFullSyncRequired(false);
             itemRepository.save(item);
         });
     }
@@ -112,6 +122,11 @@ public class PluggyService {
      * conclui a desconexao local).
      */
     public void process(PluggyWebhookEvent event, String pluggyItemId) {
+        process(event, pluggyItemId, List.of());
+    }
+
+    /** {@code transactionIds} so e usado em {@code TRANSACTIONS_DELETED}; pode ser nulo. */
+    public void process(PluggyWebhookEvent event, String pluggyItemId, List<String> transactionIds) {
         record Owner(UUID id, boolean disconnected, boolean pending) {
         }
         Owner owner = SystemContext.run("pluggy:webhook-lookup",
@@ -123,8 +138,9 @@ public class PluggyService {
             return;
         }
 
-        // Dono bloqueado: nada e sincronizado (o proximo sync apos o desbloqueio recupera o periodo).
-        if (event != PluggyWebhookEvent.ITEM_DELETED
+        // Dono bloqueado: nada e sincronizado (o proximo sync apos o desbloqueio recupera o periodo). A remocao de
+        // lancamentos segue: nao importa dados e nenhum sync posterior a recuperaria.
+        if (event != PluggyWebhookEvent.ITEM_DELETED && event != PluggyWebhookEvent.TRANSACTIONS_DELETED
                 && SystemContext.run("pluggy:webhook-lookup", () -> itemRepository.isOwnerBlocked(pluggyItemId))) {
             return;
         }
@@ -136,9 +152,7 @@ public class PluggyService {
                 case ITEM_CREATED, ITEM_LOGIN_SUCCEEDED -> updateStatus(pluggyItemId, ItemStatus.UPDATING);
                 case ITEM_WAITING_USER_INPUT -> updateStatus(pluggyItemId, ItemStatus.WAITING_USER_INPUT);
                 case ITEM_DELETED -> markDeletedByPluggy(pluggyItemId);
-                case TRANSACTIONS_DELETED -> {
-                    // A Pluggy so informa os ids removidos; o historico local e mantido (a sincronizacao nao apaga).
-                }
+                case TRANSACTIONS_DELETED -> markTransactionsRemoved(pluggyItemId, transactionIds);
             }
         });
     }
@@ -175,6 +189,28 @@ public class PluggyService {
         });
     }
 
+    /** Marca, sem apagar, os lancamentos que a Pluggy removeu; ids desconhecidos ou de outro item nao mudam nada. */
+    private void markTransactionsRemoved(String pluggyItemId, List<String> transactionIds) {
+        List<String> ids = transactionIds == null ? List.of() : transactionIds.stream()
+                .filter(id -> id != null && !id.isBlank())
+                .distinct()
+                .toList();
+        if (ids.isEmpty()) {
+            log.warn("Webhook Pluggy: remocao de lancamentos sem ids, nada a fazer");
+            return;
+        }
+        Instant removedAt = Instant.now(clock);
+        Integer marked = transactionTemplate.execute(s -> {
+            int total = 0;
+            for (int from = 0; from < ids.size(); from += REMOVAL_BATCH_SIZE) {
+                List<String> batch = ids.subList(from, Math.min(from + REMOVAL_BATCH_SIZE, ids.size()));
+                total += transactionsRepository.markRemoved(pluggyItemId, batch, removedAt);
+            }
+            return total;
+        });
+        log.info("Webhook Pluggy: {} de {} lancamentos informados marcados como removidos", marked, ids.size());
+    }
+
     /** HTTP primeiro (fora de transacao); depois contas, transacoes e status do item numa transacao so; por fim, os investimentos. */
     public void syncItem(String pluggyItemId) {
         LocalDate from = incrementalFrom(findItem(pluggyItemId));
@@ -188,14 +224,18 @@ public class PluggyService {
             webhookService.saveTransactions(transactions, saved);
             item.setStatus(ItemStatus.UPDATED);
             item.setLastSyncedAt(Instant.now(clock));
+            // Lista de contas vazia e resposta suspeita (ver saveAccounts): a carga completa continua pendente.
+            if (!accounts.isEmpty()) {
+                item.setFullSyncRequired(false);
+            }
             itemRepository.save(item);
         });
         investmentSyncService.sync(pluggyItemId);
     }
 
-    /** Data inicial da sincronizacao incremental; nula (carga completa) se o item nunca sincronizou. */
+    /** Data inicial da sincronizacao incremental; nula (carga completa) se o item nunca sincronizou ou precisa refazer a carga. */
     private LocalDate incrementalFrom(Item item) {
-        if (item.getLastSyncedAt() == null) {
+        if (item.getLastSyncedAt() == null || item.isFullSyncRequired()) {
             return null;
         }
         return item.getLastSyncedAt().atZone(SAO_PAULO).toLocalDate().minusDays(INCREMENTAL_MARGIN_DAYS);

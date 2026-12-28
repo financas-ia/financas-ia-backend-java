@@ -229,6 +229,21 @@ class TransactionsRepositoryIT extends PluggyPostgresBase {
     }
 
     @Test
+    void findIdsCounted_asUser_applyCardRulesAndHideOtherUserByRls() {
+        seedCardMovements();
+        seedTransaction(a.account1(), "200.00", "Salary", "2026-03-04T12:00:00Z");
+        List<java.util.UUID> ids = owner().queryForList("SELECT id FROM tb_transactions", java.util.UUID.class);
+
+        UserContext.runAs(a.userId(), () -> inTx(() -> {
+            assertThat(transactionsRepository.findAllById(transactionsRepository.findIdsCountedAsExpense(ids)))
+                    .extracting(t -> t.getAmount().toPlainString()).containsExactlyInAnyOrder("-100.00", "30.00");
+            assertThat(transactionsRepository.findAllById(transactionsRepository.findIdsCountedAsIncome(ids)))
+                    .extracting(t -> t.getAmount().toPlainString()).containsExactly("200.00");
+            return null;
+        }));
+    }
+
+    @Test
     void totals_ownTransfer_isNeitherExpenseNorIncome() {
         seedTransaction(a.account1(), "-20.00", "Food", "2026-03-01T12:00:00Z");
         seedTransaction(a.account1(), "200.00", "Salary", "2026-03-02T12:00:00Z");
@@ -289,5 +304,119 @@ class TransactionsRepositoryIT extends PluggyPostgresBase {
         CreateBudgetDTO dtoB = result.stream().filter(d -> d.user().getId().equals(b.userId())).findFirst().orElseThrow();
         assertThat(dtoB.amountMedia()).isEqualByComparingTo("0.00");
         assertThat(dtoB.expectedReturn()).isEqualByComparingTo("0.00");
+    }
+
+    @Test
+    void sumIncomeByCategory_asUser_groupsOwnIncomeAndHidesOtherUserByRls() {
+        seedCardScenario();                                                          // 200 na conta e 50 manual
+        seedTransaction(a.account1(), "1000.00", "Food", "2026-03-05T12:00:00Z");
+        owner().update("UPDATE tb_transactions SET own_transfer = true WHERE user_id = ? AND amount = 1000", a.userId());
+        seedTransaction(b.account1(), "999.00", "Salary", "2026-03-05T12:00:00Z");
+        OffsetDateTime start = at("2026-03-01T00:00:00Z");
+        OffsetDateTime end = at("2026-04-01T00:00:00Z");
+
+        UserContext.runAs(a.userId(), () -> inTx(() -> {
+            assertThat(transactionsRepository.sumIncomeByCategory(a.userId(), start, end))
+                    .singleElement().satisfies(d -> {
+                        assertThat(d.categoryId()).isEqualTo(defaultCategoryId("Salary"));
+                        assertThat(d.total()).isEqualByComparingTo("250.00");
+                    });
+            assertThat(transactionsRepository.sumIncomeByCategory(b.userId(), start, end)).isEmpty();
+            return null;
+        }));
+    }
+
+    private BigDecimal marchExpense(Person person) {
+        return UserContext.runAs(person.userId(), () -> inTx(() -> transactionsRepository.sumExpensesByUserAndPeriod(
+                person.userId(), at("2026-03-01T00:00:00Z"), at("2026-04-01T00:00:00Z"))));
+    }
+
+    private void seedBill(Person person, String date) {
+        seedTransaction(person.account1(), "-100.00", "Food", date);
+        classify(person.account1(), "-100.00", "BILL_PAYMENT");
+    }
+
+    private void makeCard(Person person) {
+        owner().update("UPDATE account SET type = 'CREDIT' WHERE id = ?", person.account2());
+    }
+
+    @Test
+    void billPayment_disconnectedCard_keepsBillPaymentOut() {
+        makeCard(a);
+        seedTransaction(a.account2(), "-50.00", "Food", "2026-03-01T12:00:00Z");
+        seedBill(a, "2026-03-05T12:00:00Z");
+        assertThat(marchExpense(a)).isEqualByComparingTo("50.00");
+
+        owner().update("UPDATE account SET active = false WHERE id = ?", a.account2());
+
+        assertThat(marchExpense(a)).isEqualByComparingTo("50.00");
+    }
+
+    @Test
+    void billPayment_purchaseExactly40DaysBefore_isLeftOut() {
+        makeCard(a);
+        seedTransaction(a.account2(), "-50.00", "Food", "2026-01-30T12:00:00Z");
+        seedBill(a, "2026-03-11T12:00:00Z");
+
+        assertThat(marchExpense(a)).isEqualByComparingTo("0.00");
+    }
+
+    @Test
+    void billPayment_purchase41DaysBeforeOrAfterOrOfOtherUser_countsAsExpense() {
+        makeCard(a);
+        makeCard(b);
+        seedTransaction(a.account2(), "-50.00", "Food", "2026-01-29T12:00:00Z");
+        seedTransaction(a.account2(), "-20.00", "Food", "2026-03-12T12:00:00Z");
+        seedTransaction(b.account2(), "-70.00", "Food", "2026-03-01T12:00:00Z");
+        seedBill(a, "2026-03-11T12:00:00Z");
+
+        assertThat(marchExpense(a)).isEqualByComparingTo("120.00");
+        assertThat(asSystem(() -> transactionsRepository.sumExpensesByUser(List.of(a.userId()),
+                at("2026-03-01T00:00:00Z"), at("2026-04-01T00:00:00Z"))))
+                .singleElement().satisfies(d -> assertThat(d.total()).isEqualByComparingTo("120.00"));
+    }
+
+    private String pluggyItemId(Person person) {
+        return owner().queryForObject("SELECT pluggy_item_id FROM tb_items WHERE users_id = ?", String.class,
+                person.userId());
+    }
+
+    private List<String> pluggyIds(Person person) {
+        return owner().queryForList("SELECT pluggy_transactions_id FROM tb_transactions WHERE user_id = ?",
+                String.class, person.userId());
+    }
+
+    @Test
+    void markRemoved_asOwner_marksOnlyOwnItemAndLeavesTotals() {
+        seedTransaction(a.account1(), "-10.00", "Food", "2026-03-01T12:00:00Z");
+        seedTransaction(b.account1(), "-30.00", "Food", "2026-03-01T12:00:00Z");
+        List<String> ids = new java.util.ArrayList<>(pluggyIds(a));
+        ids.addAll(pluggyIds(b));
+        String itemA = pluggyItemId(a);
+        String itemB = pluggyItemId(b);
+        java.time.Instant removedAt = java.time.Instant.parse("2026-03-10T00:00:00Z");
+
+        int foreign = UserContext.runAs(a.userId(), () -> inTx(() ->
+                transactionsRepository.markRemoved(itemB, ids, removedAt)));
+        int own = UserContext.runAs(a.userId(), () -> inTx(() ->
+                transactionsRepository.markRemoved(itemA, ids, removedAt)));
+
+        assertThat(foreign).isZero();
+        assertThat(own).isEqualTo(1);
+        assertThat(marchExpense(a)).isEqualByComparingTo("0.00");
+        assertThat(marchExpense(b)).isEqualByComparingTo("30.00");
+    }
+
+    @Test
+    void sumIncomeByCategory_saoPauloMonthBoundary_endIsExclusive() {
+        seedTransaction(a.account1(), "10.00", "Salary", "2026-12-01T02:59:59Z");
+        seedTransaction(a.account1(), "20.00", "Salary", "2026-12-01T03:00:00Z");
+
+        UserContext.runAs(a.userId(), () -> inTx(() -> {
+            assertThat(transactionsRepository.sumIncomeByCategory(a.userId(),
+                    at("2026-11-01T00:00:00-03:00"), at("2026-12-01T00:00:00-03:00")))
+                    .singleElement().satisfies(d -> assertThat(d.total()).isEqualByComparingTo("10.00"));
+            return null;
+        }));
     }
 }

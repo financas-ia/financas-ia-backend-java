@@ -7,6 +7,10 @@ import com.example.financas.pluggy.domain.entity.Transactions;
 import com.example.financas.pluggy.domain.dto.TransactionsFilterDTO;
 import com.example.financas.pluggy.domain.dto.TransactionsResponseDTO;
 import com.example.financas.pluggy.service.TransactionsService;
+import com.example.financas.category.repository.CategoryRepository;
+import com.example.financas.report.domain.dto.ExpenseReportCategoryDTO;
+import com.example.financas.report.domain.dto.ExpenseReportResponseDTO;
+import com.example.financas.report.service.ExpenseReportService;
 import com.example.financas.user.domain.entity.User;
 import com.example.financas.user.domain.enums.RoleUser;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -389,17 +393,21 @@ class TransactionsRepositoryTest {
     }
 
     @Test
-    void expenseQueries_inactiveCard_countBillPayment() {
-        makeCard(accountA2, false);
+    void expenseQueries_disconnectedCard_keepsBillPaymentOut() {
+        makeCard(accountA2, true);
         seedCardMovements();
+        assertExpense(userA, "95.00");
 
-        assertExpense(userA, "195.00");
+        makeCard(accountA2, false);
+
+        assertExpense(userA, "95.00");
     }
 
     @Test
     void expenseQueries_onlyOtherUserHasCard_countBillPayment() {
         makeCard(accountB, true);
         saveOthersCategory();
+        saveTransaction(accountB, "buyB", "-40.00", "Food", day(3, 1));
         saveClassified(accountA1, "bill", "-100.00", CardMovement.BILL_PAYMENT);
 
         assertExpense(userA, "100.00");
@@ -418,12 +426,34 @@ class TransactionsRepositoryTest {
     @Test
     void calculateMedia_onlyIgnoredBillPayment_keepsUserWithZero() {
         makeCard(accountA2, true);
+        saveTransaction(accountA2, "buy", "-100.00", "Food", day(2, 20));    // antes do periodo, dentro dos 40 dias
         saveClassified(accountA1, "bill", "-100.00", CardMovement.BILL_PAYMENT);
 
         var media = transactionsRepository.calculateMedia(day(3, 1), day(4, 1), List.of(userA));
 
         assertEquals(1, media.size());
         assertEquals(0, BigDecimal.ZERO.compareTo(media.get(0).amountMedia()));
+    }
+
+    /** Somar os lancamentos pela classificacao tem de dar os mesmos totais das consultas. */
+    @Test
+    void findIdsCounted_mixedData_matchTheTotals() {
+        makeCard(accountA2, true);
+        seedCardMovements();
+        saveTransaction(accountA2, "card-credit", "100.00", "Food", day(3, 4));
+        saveTransaction(accountA1, "salary", "200.00", "Food", day(3, 3));
+        saveOwnTransfer(accountA1, "out", "-1000.00");
+        saveOwnTransfer(accountA1, "in", "1000.00");
+        List<UUID> ids = transactionsRepository.findAll().stream().map(Transactions::getId).toList();
+
+        var expenses = transactionsRepository.findAllById(transactionsRepository.findIdsCountedAsExpense(ids));
+        var incomes = transactionsRepository.findAllById(transactionsRepository.findIdsCountedAsIncome(ids));
+
+        assertEquals(java.util.Set.of("-100.00", "30.00", "-20.00", "-5.00"),
+                expenses.stream().map(t -> t.getAmount().toPlainString()).collect(java.util.stream.Collectors.toSet()));
+        assertEquals(0, marchExpense().negate().compareTo(
+                expenses.stream().map(Transactions::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add)));
+        assertEquals(List.of("200.00"), incomes.stream().map(t -> t.getAmount().toPlainString()).toList());
     }
 
     @Test
@@ -450,5 +480,245 @@ class TransactionsRepositoryTest {
         var b = media.stream().filter(d -> d.user().getId().equals(userB.getId())).findFirst().orElseThrow();
         assertEquals(0, BigDecimal.ZERO.compareTo(b.amountMedia()));
         assertEquals(0, BigDecimal.ZERO.compareTo(b.expectedReturn()));
+    }
+
+    private BigDecimal marchExpense() {
+        return transactionsRepository.sumExpensesByUserAndPeriod(userA.getId(), day(3, 1), day(4, 1));
+    }
+
+    private Transactions saveBill(OffsetDateTime date) {
+        Transactions bill = saveClassified(accountA1, "bill-" + UUID.randomUUID(), "-100.00", CardMovement.BILL_PAYMENT);
+        bill.setDate(date);
+        return transactionsRepository.saveAndFlush(bill);
+    }
+
+    private void remove(Transactions t) {
+        t.setRemovedAt(java.time.Instant.parse("2026-03-10T00:00:00Z"));
+        transactionsRepository.saveAndFlush(t);
+    }
+
+    @Test
+    void billPayment_onlyBankAccounts_countsAsExpense() {
+        saveBill(day(3, 1));
+        saveTransaction(accountA1, "debit", "-20.00", "Food", day(3, 1));
+
+        assertEquals(0, new BigDecimal("120.00").compareTo(marchExpense()));
+    }
+
+    @Test
+    void billPayment_beforeFirstCardPurchase_countsAsExpense() {
+        makeCard(accountA2, true);
+        saveBill(day(3, 1));
+        saveTransaction(accountA2, "buy", "-50.00", "Food", day(3, 2));
+
+        assertEquals(0, new BigDecimal("150.00").compareTo(marchExpense()));
+    }
+
+    @Test
+    void billPayment_purchaseExactly40DaysBefore_isLeftOut() {
+        makeCard(accountA2, true);
+        saveTransaction(accountA2, "buy", "-50.00", "Food", day(1, 30));
+        saveBill(day(3, 11));
+
+        assertEquals(0, BigDecimal.ZERO.compareTo(marchExpense()));
+    }
+
+    @Test
+    void billPayment_purchase41DaysBefore_countsAsExpense() {
+        makeCard(accountA2, true);
+        saveTransaction(accountA2, "buy", "-50.00", "Food", day(1, 29));
+        saveBill(day(3, 11));
+
+        assertEquals(0, new BigDecimal("100.00").compareTo(marchExpense()));
+    }
+
+    @Test
+    void billPayment_removedPurchase_countsAsExpense() {
+        makeCard(accountA2, true);
+        remove(saveTransaction(accountA2, "buy", "-50.00", "Food", day(3, 1)));
+        saveBill(day(3, 2));
+
+        assertEquals(0, new BigDecimal("100.00").compareTo(marchExpense()));
+    }
+
+    @Autowired
+    private com.example.financas.report.repository.ExpenseReportExportRepository exportRepository;
+
+    @Test
+    void removedTransactions_areInvisibleToEveryQuery() {
+        saveOthersCategory();
+        UUID others = com.example.financas.category.domain.entity.Category.OTHERS_ID;
+        Transactions expense = saveTransaction(accountA1, "out", "-10.00", "Food", day(3, 1));
+        remove(expense);
+        remove(saveTransaction(accountA1, "in", "90.00", "Food", day(3, 2)));
+        OffsetDateTime start = day(3, 1);
+        OffsetDateTime end = day(4, 1);
+        UUID id = userA.getId();
+
+        assertEquals(0, BigDecimal.ZERO.compareTo(marchExpense()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(transactionsRepository.sumIncomeByUserAndPeriod(id, start, end)));
+        assertTrue(transactionsRepository.calculateMedia(start, end, List.of(userA)).isEmpty());
+        assertTrue(transactionsRepository.sumExpensesByUser(List.of(id), start, end).isEmpty());
+        assertTrue(transactionsRepository.calculateAVGAndSUM(List.of(others), start, end, id).isEmpty());
+        assertTrue(transactionsRepository.topExpenseCategories(id, start, end, PageRequest.of(0, 5)).isEmpty());
+        assertTrue(transactionsRepository.sumMonthlyExpensesByCategory(id, start, end).isEmpty());
+        assertTrue(transactionsRepository.sumIncomeByCategory(id, start, end).isEmpty());
+        assertFalse(transactionsRepository.existsByUserAndPeriod(id, start, end));
+        assertNull(transactionsRepository.findFirstDateByUserId(id));
+        assertTrue(transactionsRepository.find3MonthsAgo(userA, day(1, 1)).isEmpty());
+        assertTrue(transactionsRepository.findByUserIdAndTransactionId(id, expense.getId()).isEmpty());
+        assertTrue(exportRepository.findExportRows(id, start, end, PageRequest.of(0, 10)).isEmpty());
+        TransactionsFilterDTO legacy = new TransactionsFilterDTO(null, null, null, null, null, null, null, null, null, null);
+        assertTrue(transactionsService.findAllTransactions(PageRequest.of(0, 10), legacy, userA).isEmpty());
+        var crud = new com.example.financas.pluggy.service.TransactionCrudService(transactionsRepository,
+                categoryRepository, null, java.time.Clock.systemUTC());
+        var filter = new com.example.financas.pluggy.domain.dto.TransactionListFilterDTO(
+                null, null, null, null, null, null, null, null, null);
+        assertTrue(crud.list(filter, PageRequest.of(0, 10), userA).isEmpty());
+        // Seguem visiveis para a importacao (sem duplicar) e para a categoria em uso (FK).
+        assertEquals(Set.of("out", "in"), transactionsRepository.findByAccount(List.of(accountA1)));
+        assertEquals(2, transactionsRepository
+                .findByAccountInAndPluggyTransactionsIdIn(List.of(accountA1), List.of("out", "in")).size());
+        assertTrue(transactionsRepository.existsByCategoryId(others));
+    }
+
+    private java.time.Instant removedAtOf(Transactions t) {
+        return transactionsRepository.findById(t.getId()).orElseThrow().getRemovedAt();
+    }
+
+    @Test
+    void markRemoved_onlyPluggyRowsOfTheItem_isIdempotent() {
+        Item otherItem = saveItem(userA);
+        AccountEntity otherItemAccount = saveAccount(otherItem);
+        Transactions target = saveTransaction(accountA1, "p1", "-10.00", "Food", day(3, 1));
+        Transactions second = saveTransaction(accountA2, "p2", "-10.00", "Food", day(3, 1));
+        Transactions untouched = saveTransaction(accountA1, "p3", "-10.00", "Food", day(3, 1));
+        Transactions sameUserOtherItem = saveTransaction(otherItemAccount, "p4", "-10.00", "Food", day(3, 1));
+        Transactions otherUser = saveTransaction(accountB, "p5", "-10.00", "Food", day(3, 1));
+        saveExpense(userA, "-5.00", "03/2026", day(3, 1));    // manual
+        String itemId = accountA1.getItem().getPluggyItemId();
+        List<String> ids = List.of("p1", "p2", "p4", "p5", "desconhecido");
+        java.time.Instant first = java.time.Instant.parse("2026-03-10T00:00:00Z");
+
+        assertEquals(2, transactionsRepository.markRemoved(itemId, ids, first));
+        assertEquals(0, transactionsRepository.markRemoved(itemId, ids, first.plusSeconds(60)));
+        entityManager.clear();
+
+        assertEquals(first, removedAtOf(target));
+        assertEquals(first, removedAtOf(second));
+        assertNull(removedAtOf(untouched));
+        assertNull(removedAtOf(sameUserOtherItem));
+        assertNull(removedAtOf(otherUser));
+        assertEquals(1, transactionsRepository.findAll().stream()
+                .filter(t -> t.getSource() == com.example.financas.pluggy.domain.entity.TransactionSource.MANUAL
+                        && t.getRemovedAt() == null).count());
+    }
+
+    @Autowired
+    private CategoryRepository categoryRepository;
+
+    @Autowired
+    private BudgetRepository budgetRepository;
+
+    /** Resumo mensal sobre os repositorios reais, com o relogio em dezembro de 2026. */
+    private ExpenseReportResponseDTO report(String month, User user) {
+        java.time.Clock clock = java.time.Clock.fixed(java.time.Instant.parse("2026-12-15T12:00:00Z"), ZoneOffset.UTC);
+        return new ExpenseReportService(transactionsRepository, categoryRepository, budgetRepository, clock)
+                .monthlyReport(month, user);
+    }
+
+    private void saveCategory(UUID id, String name) {
+        entityManager.createNativeQuery("INSERT INTO category (id, name, kind, active, created_at, updated_at) "
+                        + "VALUES (?, ?, 'BOTH', TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
+                .setParameter(1, id)
+                .setParameter(2, name)
+                .executeUpdate();
+    }
+
+    @Test
+    void sumIncomeByCategory_mixedData_groupsOnlyOwnIncomeInRange() {
+        UUID salary = UUID.randomUUID();
+        accountA2.setType("CREDIT");
+        accountRepository.saveAndFlush(accountA2);
+        Transactions pay = saveTransaction(accountA1, "salary", "200.00", "Food", day(3, 3));
+        pay.setCategoryId(salary);
+        transactionsRepository.saveAndFlush(pay);
+        saveExpense(userA, "50.00", "03/2026", day(3, 4));                  // receita manual, sem conta
+        saveTransaction(accountA1, "debit", "-20.00", "Food", day(3, 2));   // despesa
+        saveTransaction(accountA2, "card", "100.00", "Food", day(3, 2));    // credito no cartao
+        saveOwnTransfer(accountA1, "own", "1000.00");
+        saveTransaction(accountA1, "april", "70.00", "Food", day(4, 2));    // fora do periodo
+        saveTransaction(accountB, "other", "500.00", "Food", day(3, 2));    // outro usuario
+
+        var result = transactionsRepository.sumIncomeByCategory(userA.getId(), day(3, 1), day(4, 1));
+
+        assertEquals(2, result.size());
+        var bySalary = result.stream().filter(r -> r.categoryId().equals(salary)).findFirst().orElseThrow();
+        assertEquals(0, new BigDecimal("200.00").compareTo(bySalary.total()));
+        var byOthers = result.stream().filter(r -> !r.categoryId().equals(salary)).findFirst().orElseThrow();
+        assertEquals(0, new BigDecimal("50.00").compareTo(byOthers.total()));
+    }
+
+    @Test
+    void monthlyReport_billPaymentOwnTransferAndOtherUser_countsOnlyOwnPurchaseForAdmin() {
+        userA.setRole(RoleUser.ADMIN);
+        userRepository.saveAndFlush(userA);
+        saveOthersCategory();
+        makeCard(accountA2, true);
+        saveTransaction(accountA2, "buy", "-100.00", "Food", day(3, 1));
+        saveClassified(accountA1, "bill", "-100.00", CardMovement.BILL_PAYMENT);
+        saveOwnTransfer(accountA1, "out", "-1000.00");
+        saveOwnTransfer(accountA1, "in", "1000.00");
+        saveTransaction(accountB, "b-out", "-999.00", "Food", day(3, 1));
+        saveTransaction(accountB, "b-in", "999.00", "Food", day(3, 1));
+
+        ExpenseReportResponseDTO report = report("2026-03", userA);
+
+        assertEquals(new BigDecimal("100.00"), report.totalExpenses());
+        assertEquals(new BigDecimal("0.00"), report.totalIncome());
+        assertEquals(new BigDecimal("-100.00"), report.balance());
+    }
+
+    @Test
+    void monthlyReport_saoPauloMonthBoundary_splitsBetweenNovemberAndDecember() {
+        saveOthersCategory();
+        saveTransaction(accountA1, "nov", "-10.00", "Food", OffsetDateTime.parse("2026-12-01T02:59:59Z"));
+        saveTransaction(accountA1, "dec", "-20.00", "Food", OffsetDateTime.parse("2026-12-01T03:00:00Z"));
+
+        assertEquals(new BigDecimal("10.00"), report("2026-11", userA).totalExpenses());
+        assertEquals(new BigDecimal("20.00"), report("2026-12", userA).totalExpenses());
+    }
+
+    @Test
+    void monthlyReport_inactiveAccount_keepsItsExpenses() {
+        saveOthersCategory();
+        accountA1.setActive(false);
+        accountRepository.saveAndFlush(accountA1);
+        saveTransaction(accountA1, "old", "-10.00", "Food", day(3, 1));
+
+        ExpenseReportResponseDTO report = report("2026-03", userA);
+
+        assertTrue(report.hasData());
+        assertEquals(new BigDecimal("10.00"), report.totalExpenses());
+    }
+
+    @Test
+    void monthlyReport_refundInAnotherCategory_listsGrossPurchaseAndAdjustment() {
+        UUID shopping = UUID.randomUUID();
+        saveOthersCategory();
+        saveCategory(shopping, "Compras");
+        makeCard(accountA2, true);
+        Transactions buy = saveTransaction(accountA2, "buy", "-100.00", "Food", day(3, 1));
+        buy.setCategoryId(shopping);
+        transactionsRepository.saveAndFlush(buy);
+        saveClassified(accountA2, "refund", "30.00", CardMovement.REFUND);
+
+        ExpenseReportResponseDTO report = report("2026-03", userA);
+
+        assertEquals(new BigDecimal("70.00"), report.totalExpenses());
+        assertEquals(new BigDecimal("-30.00"), report.refundAdjustment());
+        assertEquals(List.of("Compras"),
+                report.expenseCategories().stream().map(ExpenseReportCategoryDTO::categoryName).toList());
+        assertEquals(new BigDecimal("100.00"), report.expenseCategories().get(0).total());
     }
 }

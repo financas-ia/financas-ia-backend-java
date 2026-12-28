@@ -46,6 +46,9 @@ class PluggyServiceTest {
     private AccountRepository accountRepository;
 
     @Mock
+    private com.example.financas.pluggy.repository.TransactionsRepository transactionsRepository;
+
+    @Mock
     private WebhookService webhookService;
 
     @Mock
@@ -132,6 +135,44 @@ class PluggyServiceTest {
         order.verify(webhookService).saveAccounts(anyList(), eq(item));
         order.verify(webhookService).saveTransactions(any(), anyList());
         order.verify(transactionManager).commit(any());
+    }
+
+    @Test
+    @DisplayName("syncItem - Carga completa pendente ignora a ultima sincronizacao; a seguinte volta a ser incremental")
+    void syncItem_fullSyncRequired_fetchesAllOnceThenIncremental() {
+        Item item = itemOf(UUID.randomUUID());
+        item.setLastSyncedAt(java.time.Instant.now());
+        item.setFullSyncRequired(true);
+        when(itemRepository.findByPluggyItemId("item-123")).thenReturn(Optional.of(item));
+        Account acc = account("acc-1");
+        when(webhookService.fetchAccounts("item-123")).thenReturn(List.of(acc));
+        when(clock.instant()).thenReturn(java.time.Instant.parse("2026-12-20T12:00:00Z"));
+
+        pluggyService.syncItem("item-123");
+
+        verify(webhookService).fetchTransactions(List.of("acc-1"), null);
+        assertFalse(item.isFullSyncRequired());
+
+        pluggyService.syncItem("item-123");
+
+        verify(webhookService).fetchTransactions(List.of("acc-1"), java.time.LocalDate.of(2026, 11, 20));
+    }
+
+    @Test
+    @DisplayName("syncItem - Falha ou lista de contas vazia mantem a carga completa pendente")
+    void syncItem_failureOrNoAccounts_keepsFullSyncPending() {
+        Item item = itemOf(UUID.randomUUID());
+        item.setLastSyncedAt(java.time.Instant.now());
+        item.setFullSyncRequired(true);
+        when(itemRepository.findByPluggyItemId("item-123")).thenReturn(Optional.of(item));
+        when(webhookService.fetchAccounts("item-123"))
+                .thenThrow(new ExternalServiceException("fora")).thenReturn(List.of());
+
+        assertThrows(ExternalServiceException.class, () -> pluggyService.syncItem("item-123"));
+        assertTrue(item.isFullSyncRequired());
+
+        pluggyService.syncItem("item-123");
+        assertTrue(item.isFullSyncRequired());
     }
 
     @Test
@@ -419,5 +460,67 @@ class PluggyServiceTest {
         pluggyService.process(PluggyWebhookEvent.ITEM_UPDATED, "item-123");
 
         verifyNoInteractions(webhookService);
+    }
+
+    @Test
+    @DisplayName("process - transactions/deleted marca os ids, sem repetidos nem vazios, como o dono")
+    void process_transactionsDeleted_marcaComoDono() {
+        UUID ownerId = UUID.randomUUID();
+        when(itemRepository.findByPluggyItemId("item-123")).thenReturn(Optional.of(itemOf(ownerId)));
+        java.time.Instant now = java.time.Instant.parse("2026-03-10T00:00:00Z");
+        when(clock.instant()).thenReturn(now);
+        AtomicReference<DbContext.Resolved> seen = new AtomicReference<>();
+        when(transactionsRepository.markRemoved("item-123", List.of("a", "b"), now)).thenAnswer(inv -> {
+            seen.set(DbContext.resolve().orElse(null));
+            return 2;
+        });
+
+        pluggyService.process(PluggyWebhookEvent.TRANSACTIONS_DELETED, "item-123",
+                java.util.Arrays.asList("a", null, " ", "b", "a"));
+
+        verify(transactionsRepository).markRemoved("item-123", List.of("a", "b"), now);
+        assertEquals(ownerId, seen.get().userId());
+        assertFalse(seen.get().system());
+        verifyNoInteractions(webhookService);
+    }
+
+    @Test
+    @DisplayName("process - transactions/deleted vale tambem para dono bloqueado")
+    void process_transactionsDeletedDonoBloqueado_marca() {
+        when(itemRepository.findByPluggyItemId("item-123")).thenReturn(Optional.of(itemOf(UUID.randomUUID())));
+        org.mockito.Mockito.lenient().when(itemRepository.isOwnerBlocked("item-123")).thenReturn(true);
+        when(clock.instant()).thenReturn(java.time.Instant.EPOCH);
+
+        pluggyService.process(PluggyWebhookEvent.TRANSACTIONS_DELETED, "item-123", List.of("a"));
+
+        verify(transactionsRepository).markRemoved("item-123", List.of("a"), java.time.Instant.EPOCH);
+    }
+
+    @Test
+    @DisplayName("process - transactions/deleted processa muitos ids em lotes numa transacao")
+    void process_transactionsDeleted_emLotes() {
+        when(itemRepository.findByPluggyItemId("item-123")).thenReturn(Optional.of(itemOf(UUID.randomUUID())));
+        when(clock.instant()).thenReturn(java.time.Instant.EPOCH);
+        List<String> ids = java.util.stream.IntStream.range(0, PluggyService.REMOVAL_BATCH_SIZE + 1)
+                .mapToObj(i -> "t" + i).toList();
+
+        pluggyService.process(PluggyWebhookEvent.TRANSACTIONS_DELETED, "item-123", ids);
+
+        verify(transactionsRepository).markRemoved("item-123",
+                ids.subList(0, PluggyService.REMOVAL_BATCH_SIZE), java.time.Instant.EPOCH);
+        verify(transactionsRepository).markRemoved("item-123",
+                ids.subList(PluggyService.REMOVAL_BATCH_SIZE, ids.size()), java.time.Instant.EPOCH);
+        verify(transactionManager, times(1)).commit(any());
+    }
+
+    @Test
+    @DisplayName("process - transactions/deleted sem ids nao altera nada")
+    void process_transactionsDeletedSemIds_naoAltera() {
+        when(itemRepository.findByPluggyItemId("item-123")).thenReturn(Optional.of(itemOf(UUID.randomUUID())));
+
+        pluggyService.process(PluggyWebhookEvent.TRANSACTIONS_DELETED, "item-123", null);
+        pluggyService.process(PluggyWebhookEvent.TRANSACTIONS_DELETED, "item-123", List.of());
+
+        verifyNoInteractions(transactionsRepository, webhookService);
     }
 }

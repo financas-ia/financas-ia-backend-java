@@ -8,6 +8,7 @@ import com.example.financas.shared.exception.ExternalServiceException;
 import com.example.financas.shared.exception.NotFoundException;
 import com.example.financas.shared.exception.dto.BadRequestException;
 import com.example.financas.pluggy.domain.PluggyCustomV2Api;
+import com.example.financas.pluggy.domain.PluggyTransactionsPage;
 import com.example.financas.pluggy.domain.dto.SaveItemDTO;
 import com.example.financas.pluggy.domain.entity.Transactions;
 import org.mockito.ArgumentCaptor;
@@ -36,11 +37,10 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -262,114 +262,166 @@ class WebhookServiceTest {
     }
 
     @SuppressWarnings("unchecked")
-    private Call<TransactionsResponse> stubV2(String accountId, int page, String from,
-                                              Response<TransactionsResponse> response) throws IOException {
-        Call<TransactionsResponse> call = mock(Call.class);
+    private static Call<PluggyTransactionsPage> callOf(Response<PluggyTransactionsPage> response) throws IOException {
+        Call<PluggyTransactionsPage> call = mock(Call.class);
         when(call.execute()).thenReturn(response);
-        when(v2Api.getTransactionsV2(UUID.fromString(accountId), page, WebhookService.PAGE_SIZE, from)).thenReturn(call);
         return call;
     }
 
-    private TransactionsResponse pageOf(int page, int totalPages, Transaction... items) {
-        TransactionsResponse body = new TransactionsResponse();
-        body.setPage(page);
-        body.setTotalPages(totalPages);
+    private static Call<PluggyTransactionsPage> errorCall(int status) throws IOException {
+        return callOf(Response.error(status, ResponseBody.create(null, "x")));
+    }
+
+    private void stubFirst(String accountId, String dateFrom, PluggyTransactionsPage body) throws IOException {
+        Call<PluggyTransactionsPage> call = callOf(Response.success(body));
+        when(v2Api.getTransactions(UUID.fromString(accountId), dateFrom)).thenReturn(call);
+    }
+
+    private void stubNext(String next, PluggyTransactionsPage body) throws IOException {
+        Call<PluggyTransactionsPage> call = callOf(Response.success(body));
+        when(v2Api.getNextTransactions("/v2/transactions" + next)).thenReturn(call);
+    }
+
+    private static PluggyTransactionsPage pageOf(String next, Transaction... items) {
+        PluggyTransactionsPage body = new PluggyTransactionsPage();
+        body.setNext(next);
         body.setResults(List.of(items));
         return body;
+    }
+
+    private Transaction debit(String id) {
+        return pluggyTransaction(id, -1.0, "2026-03-10T10:00:00.000Z", "Food", TransactionType.DEBIT);
     }
 
     @Test
     @DisplayName("fetchTransactions - Indexa por id da conta na Pluggy")
     void fetchTransactions_success_keyedByAccountId() throws IOException {
         String id = UUID.randomUUID().toString();
-        Transaction t = pluggyTransaction("t1", -1.0, "2026-03-10T10:00:00.000Z", "Food", TransactionType.DEBIT);
-        stubV2(id, 1, null, Response.success(pageOf(1, 1, t)));
+        Transaction t = debit("t1");
+        stubFirst(id, null, pageOf(null, t));
 
         assertEquals(Map.of(id, List.of(t)), webhookService.fetchTransactions(List.of(id), null));
+        verify(v2Api, never()).getNextTransactions(any());
     }
 
     @Test
-    @DisplayName("fetchTransactions - Conta com 3 paginas traz todas as transacoes")
+    @DisplayName("fetchTransactions - Conta com 3 paginas traz todas as transacoes, seguindo o next recebido")
     void fetchTransactions_threePages_returnsAll() throws IOException {
         String id = UUID.randomUUID().toString();
-        Transaction t1 = pluggyTransaction("t1", -1.0, "2026-03-10T10:00:00.000Z", "Food", TransactionType.DEBIT);
-        Transaction t2 = pluggyTransaction("t2", -2.0, "2026-03-10T10:00:00.000Z", "Food", TransactionType.DEBIT);
-        Transaction t3 = pluggyTransaction("t3", -3.0, "2026-03-10T10:00:00.000Z", "Food", TransactionType.DEBIT);
-        stubV2(id, 1, null, Response.success(pageOf(1, 3, t1)));
-        stubV2(id, 2, null, Response.success(pageOf(2, 3, t2)));
-        stubV2(id, 3, null, Response.success(pageOf(3, 3, t3)));
+        Transaction t1 = debit("t1");
+        Transaction t2 = debit("t2");
+        Transaction t3 = debit("t3");
+        stubFirst(id, null, pageOf("?accountId=x&after=c1", t1));
+        stubNext("?accountId=x&after=c1", pageOf("?accountId=x&after=c2", t2));
+        stubNext("?accountId=x&after=c2", pageOf(null, t3));
 
         assertEquals(List.of(t1, t2, t3), webhookService.fetchTransactions(List.of(id), null).get(id));
     }
 
     @Test
-    @DisplayName("fetchTransactions - Repassa o filtro from em todas as paginas")
-    void fetchTransactions_withFrom_passesFilter() throws IOException {
+    @DisplayName("fetchTransactions - Sincronizacao incremental envia a data inicial na primeira pagina")
+    void fetchTransactions_withFrom_passesDateFrom() throws IOException {
         String id = UUID.randomUUID().toString();
-        Transaction t1 = pluggyTransaction("t1", -1.0, "2026-03-10T10:00:00.000Z", "Food", TransactionType.DEBIT);
-        stubV2(id, 1, "2026-02-01", Response.success(pageOf(1, 2, t1)));
-        stubV2(id, 2, "2026-02-01", Response.success(pageOf(2, 2)));
+        Transaction t1 = debit("t1");
+        stubFirst(id, "2026-02-01", pageOf("?after=c1", t1));
+        stubNext("?after=c1", pageOf(null));
 
         assertEquals(List.of(t1), webhookService.fetchTransactions(List.of(id), LocalDate.of(2026, 2, 1)).get(id));
     }
 
     @Test
-    @DisplayName("fetchTransactions - 429 e repetido e depois da certo")
-    void fetchTransactions_429ThenOk_retries() throws IOException {
+    @DisplayName("fetchTransactions - 429 em pagina seguinte repete so aquela pagina")
+    void fetchTransactions_429OnNextPage_retriesThatPage() throws IOException {
         String id = UUID.randomUUID().toString();
-        Transaction t1 = pluggyTransaction("t1", -1.0, "2026-03-10T10:00:00.000Z", "Food", TransactionType.DEBIT);
-        Call<TransactionsResponse> limited = stubV2(id, 1, null, Response.error(429, ResponseBody.create(null, "x")));
-        when(limited.execute()).thenReturn(Response.error(429, ResponseBody.create(null, "x")));
-        Call<TransactionsResponse> ok = mock(Call.class);
-        when(ok.execute()).thenReturn(Response.success(pageOf(1, 1, t1)));
-        when(v2Api.getTransactionsV2(UUID.fromString(id), 1, WebhookService.PAGE_SIZE, null))
-                .thenReturn(limited, ok);
+        Transaction t1 = debit("t1");
+        Transaction t2 = debit("t2");
+        stubFirst(id, null, pageOf("?after=c1", t1));
+        Call<PluggyTransactionsPage> limited = errorCall(429);
+        Call<PluggyTransactionsPage> ok = callOf(Response.success(pageOf(null, t2)));
+        when(v2Api.getNextTransactions("/v2/transactions?after=c1")).thenReturn(limited, ok);
 
-        assertEquals(List.of(t1), webhookService.fetchTransactions(List.of(id), null).get(id));
-        verify(v2Api, times(2)).getTransactionsV2(UUID.fromString(id), 1, WebhookService.PAGE_SIZE, null);
+        assertEquals(List.of(t1, t2), webhookService.fetchTransactions(List.of(id), null).get(id));
+        verify(v2Api, times(1)).getTransactions(any(), any());
+        verify(v2Api, times(2)).getNextTransactions(any());
     }
 
     @Test
-    @DisplayName("fetchTransactions - 429 persistente esgota as tentativas e falha com ExternalServiceException")
-    void fetchTransactions_persistent429_failsAfterMaxAttempts() throws IOException {
-        String id = UUID.randomUUID().toString();
-        Call<TransactionsResponse> limited = stubV2(id, 1, null, Response.error(429, ResponseBody.create(null, "x")));
-        when(limited.execute()).thenAnswer(i -> Response.error(429, ResponseBody.create(null, "x")));
+    @DisplayName("fetchTransactions - 429 e 503 persistentes esgotam as tentativas e falham com ExternalServiceException")
+    void fetchTransactions_persistentTransientError_failsAfterMaxAttempts() throws IOException {
+        for (int status : new int[]{429, 503}) {
+            String id = UUID.randomUUID().toString();
+            Call<PluggyTransactionsPage> failing = errorCall(status);
+            when(v2Api.getTransactions(UUID.fromString(id), null)).thenReturn(failing);
 
-        assertThrows(ExternalServiceException.class, () -> webhookService.fetchTransactions(List.of(id), null));
-        verify(v2Api, times(3)).getTransactionsV2(UUID.fromString(id), 1, WebhookService.PAGE_SIZE, null);
+            assertThrows(ExternalServiceException.class, () -> webhookService.fetchTransactions(List.of(id), null));
+            verify(v2Api, times(3)).getTransactions(UUID.fromString(id), null);
+        }
     }
 
     @Test
     @DisplayName("fetchTransactions - Erro 4xx (nao 429) nao e repetido")
     void fetchTransactions_clientError_noRetry() throws IOException {
         String id = UUID.randomUUID().toString();
-        stubV2(id, 1, null, Response.error(400, ResponseBody.create(null, "x")));
+        Call<PluggyTransactionsPage> failing = errorCall(400);
+        when(v2Api.getTransactions(UUID.fromString(id), null)).thenReturn(failing);
 
         assertThrows(ExternalServiceException.class, () -> webhookService.fetchTransactions(List.of(id), null));
-        verify(v2Api, times(1)).getTransactionsV2(UUID.fromString(id), 1, WebhookService.PAGE_SIZE, null);
+        verify(v2Api, times(1)).getTransactions(UUID.fromString(id), null);
     }
 
     @Test
-    @DisplayName("fetchTransactions - Erro da Pluggy v2 vira ExternalServiceException")
-    void fetchTransactions_pluggyError_throwsExternal() throws IOException {
+    @DisplayName("fetchTransactions - Falha em pagina seguinte aborta tudo, sem lista parcial")
+    void fetchTransactions_nextPageFails_throwsExternal() throws IOException {
         String id = UUID.randomUUID().toString();
-        Call<TransactionsResponse> down = stubV2(id, 1, null, Response.error(503, ResponseBody.create(null, "down")));
-        when(down.execute()).thenAnswer(i -> Response.error(503, ResponseBody.create(null, "down")));
+        stubFirst(id, null, pageOf("?after=c1", debit("t1")));
+        Call<PluggyTransactionsPage> failing = errorCall(400);
+        when(v2Api.getNextTransactions(any())).thenReturn(failing);
 
         assertThrows(ExternalServiceException.class, () -> webhookService.fetchTransactions(List.of(id), null));
     }
 
     @Test
-    @DisplayName("fetchTransactions - Paginacao que nunca termina e abortada")
+    @DisplayName("fetchTransactions - next repetido e abortado")
+    void fetchTransactions_repeatedNext_aborts() throws IOException {
+        String id = UUID.randomUUID().toString();
+        stubFirst(id, null, pageOf("?after=c1"));
+        stubNext("?after=c1", pageOf("?after=c1"));
+
+        assertThrows(ExternalServiceException.class, () -> webhookService.fetchTransactions(List.of(id), null));
+        verify(v2Api, times(1)).getNextTransactions(any());
+    }
+
+    @Test
+    @DisplayName("fetchTransactions - next fora do formato de query string nao e seguido")
+    void fetchTransactions_malformedNext_aborts() throws IOException {
+        String id = UUID.randomUUID().toString();
+        for (String next : List.of("", "https://outro.example/v2/transactions?after=c1", "after=c1")) {
+            stubFirst(id, null, pageOf(next));
+            assertThrows(ExternalServiceException.class, () -> webhookService.fetchTransactions(List.of(id), null));
+        }
+        verify(v2Api, never()).getNextTransactions(any());
+    }
+
+    @Test
+    @DisplayName("fetchTransactions - Resposta sem results e abortada")
+    void fetchTransactions_nullResults_aborts() throws IOException {
+        String id = UUID.randomUUID().toString();
+        stubFirst(id, null, new PluggyTransactionsPage());
+
+        assertThrows(ExternalServiceException.class, () -> webhookService.fetchTransactions(List.of(id), null));
+    }
+
+    @Test
+    @DisplayName("fetchTransactions - Paginacao que nunca termina e abortada no limite de paginas")
     void fetchTransactions_runawayPagination_aborts() throws IOException {
         String id = UUID.randomUUID().toString();
-        Call<TransactionsResponse> call = mock(Call.class);
-        when(call.execute()).thenAnswer(i -> Response.success(pageOf(1, 100000)));
-        when(v2Api.getTransactionsV2(eq(UUID.fromString(id)), anyInt(), eq(WebhookService.PAGE_SIZE), any()))
-                .thenReturn(call);
+        stubFirst(id, null, pageOf("?after=0"));
+        AtomicInteger cursor = new AtomicInteger();
+        when(v2Api.getNextTransactions(any()))
+                .thenAnswer(i -> callOf(Response.success(pageOf("?after=" + cursor.incrementAndGet()))));
 
         assertThrows(ExternalServiceException.class, () -> webhookService.fetchTransactions(List.of(id), null));
+        verify(v2Api, times(WebhookService.MAX_PAGES - 1)).getNextTransactions(any());
     }
 
     @Test

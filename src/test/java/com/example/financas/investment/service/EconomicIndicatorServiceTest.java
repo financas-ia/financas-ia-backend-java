@@ -70,6 +70,16 @@ class EconomicIndicatorServiceTest {
     }
 
     @Test
+    void current_afterFailure_waitsBeforeAskingAgain() {
+        when(provider.latest(any())).thenThrow(new IllegalStateException("fora"));
+
+        service.current();
+        service.current();
+
+        verify(provider, org.mockito.Mockito.times(3)).latest(any());
+    }
+
+    @Test
     void refresh_fetchedToday_isNotRequestedAgain() {
         for (IndicatorCode code : IndicatorCode.values()) {
             stored.add(indicator(code, NOW.minusSeconds(60)));

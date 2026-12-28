@@ -6,7 +6,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** Job diario dos indicadores do Banco Central. Sem consequencia se nao rodar: a recomendacao tambem atualiza. */
+/** Job diario dos indicadores do Banco Central. Sem consequencia se nao rodar: a analise tambem atualiza. */
 @Component
 public class MarketIndicatorJob {
 

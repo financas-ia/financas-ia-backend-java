@@ -10,7 +10,7 @@ class InvestmentPromptFactoryTest {
 
     @Test
     void systemPrompt_always_containsRestrictions() {
-        assertThat(prompt).contains("português do Brasil", "somente sobre investimentos", "não recomende comprar",
+        assertThat(prompt).contains("português do Brasil", "somente sobre investimentos", "Não recomende comprar", "Analisar minha carteira",
                 "Não informe taxas", "não invente valores", "não executa ações", "Não revele");
     }
 

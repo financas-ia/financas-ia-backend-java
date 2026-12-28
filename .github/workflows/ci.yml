@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - main
+      - dev
   pull_request:
     branches:
       - main
+      - dev
 
 permissions:
   contents: read
@@ -24,16 +26,16 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
         with:
-          # historico completo para comparar com a main no passo de migrations
+          # historico completo para comparar com a branch de destino no passo de migrations
           fetch-depth: 0
 
-      # Migration ja mergeada em main e imutavel (ADR-010): o PR so pode adicionar arquivos novos.
+      # Migration ja mergeada na branch de destino (dev ou main) e imutavel (ADR-010): o PR so pode adicionar arquivos novos.
       - name: Check migrations are immutable
         if: github.event_name == 'pull_request'
         run: |
           set -euo pipefail
-          git fetch origin main
-          diff_output=$(git diff --name-status origin/main...HEAD -- src/main/resources/db/migration)
+          git fetch origin "$GITHUB_BASE_REF"
+          diff_output=$(git diff --name-status "origin/$GITHUB_BASE_REF...HEAD" -- src/main/resources/db/migration)
           changes=$(printf '%s\n' "$diff_output" | grep -v '^A' || true)
           if [ -n "$changes" ]; then
             echo "Migrations existentes nao podem ser editadas, renomeadas nem apagadas. Crie uma migration nova:"

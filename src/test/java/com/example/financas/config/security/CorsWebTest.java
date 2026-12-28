@@ -129,9 +129,9 @@ class CorsWebTest {
     }
 
     @Test
-    void corsConfigurationSource_qualquerConfig_expoeRetryAfter() {
+    void corsConfigurationSource_qualquerConfig_expoeRetryAfterEContentDisposition() {
         CorsConfigurationSource source = new CorsConfig().corsConfigurationSource("https://a.test");
         CorsConfiguration cfg = source.getCorsConfiguration(new MockHttpServletRequest("GET", "/x"));
-        assertThat(cfg.getExposedHeaders()).containsExactly("Retry-After");
+        assertThat(cfg.getExposedHeaders()).containsExactly("Retry-After", "Content-Disposition");
     }
 }
