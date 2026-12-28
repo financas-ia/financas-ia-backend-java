@@ -13,6 +13,9 @@ O agente deixou de recomendar investimentos e passou a ajudar a pessoa a **enten
 | `POST /ia/investments/analysis` | A mesma análise com uma explicação do Gemini por observação. 409 com carteira vazia, 429 acima de 10 por dia, 503 sem texto válido |
 | `POST /investments/simulation` | Compara a carteira com percentuais que a pessoa informou. Não grava, não usa IA e não sugere percentual |
 | `GET /investments/quotes` | Última cotação dos ativos da B3 que estão na carteira da pessoa, com data e fonte |
+| `GET /investments/market/assets` | Busca ações, FIIs, ETFs e BDRs da B3 por código ou nome e por tipo, sempre em ordem de código. Ver `explorar-ativos.md` |
+| `GET /investments/market/assets/{code}` | Dados gravados de um ativo, explicação e riscos do tipo e se a pessoa já o tem |
+| `GET /investments/market/assets/{code}/history` | Fechamentos dos últimos 3 meses, buscados sob demanda |
 
 Regras:
 1. O Java calcula os números; o Gemini só explica. Texto do modelo que diga o que fazer, ou que traga número ou código fora do contexto, é descartado. O filtro usa padrões de texto, então reduz o risco, mas não o elimina.

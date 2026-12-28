@@ -1,6 +1,6 @@
 # Explorar ativos da B3
 
-**Status:** Aprovado para a primeira parte (busca e página do ativo). Comparação e favoritos ficam para depois
+**Status:** Aprovado para a primeira parte (busca e página do ativo). Backend implementado; falta o front. Comparação e favoritos ficam para depois
 **Relacionadas:** `agente-de-investimentos.md`, ADR-010 (migrations e RLS)
 **Front:** issues do épico financas-ia-frontend#165
 
@@ -146,6 +146,14 @@ Um PR para `dev`, com um commit por tarefa.
 - Atualizar o status desta spec e a tabela de rotas em `agente-de-investimentos.md`.
 
 Configuração nova em `application.properties`, sem variável de ambiente nova: `investment.catalog.cron=0 30 19 * * MON-FRI`, `investment.catalog.max-per-day=3`, `investment.history.daily-limit=40`, `investment.history.monthly-limit=500`.
+
+## Decisões da implementação
+
+- **Publicação só com a carga completa.** Ativo novo entra com `active = false` e só aparece quando todas as páginas vieram. Assim, uma primeira carga parcial não aparece como completa: a lista continua vazia e com `syncedAt` nulo. Ativo que já estava visível é atualizado página a página.
+- **Intervalo entre cargas sob demanda.** Depois de uma tentativa, a instância só tenta de novo após 30 minutos, mesmo que ela tenha falhado. Assim uma falha curta da brapi não gasta as 3 cargas do dia em segundos. O job das 19h30 ignora o intervalo, mas usa o mesmo limite diário: se a brapi ficar fora por mais de uma hora com a tela em uso, as 3 cargas podem acabar antes dele, e a próxima fica para o dia seguinte.
+- **Uma consulta por vez à brapi.** `BrapiClient` tem uma trava única para cotação, catálogo e histórico.
+- **Códigos que começam com número**, como `03BK11`, ficam fora do catálogo pela regra 3.
+- **Histórico fora da lista livre.** O histórico de MXRF11 e BOVA11 com o token real **continua sem confirmação**.
 
 ## Consumo estimado da cota
 

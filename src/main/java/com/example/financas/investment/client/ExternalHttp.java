@@ -12,9 +12,13 @@ final class ExternalHttp {
     }
 
     static JdkClientHttpRequestFactory requestFactory() {
+        return requestFactory(Duration.ofSeconds(5));
+    }
+
+    static JdkClientHttpRequestFactory requestFactory(Duration readTimeout) {
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(
                 HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build());
-        factory.setReadTimeout(Duration.ofSeconds(5));
+        factory.setReadTimeout(readTimeout);
         return factory;
     }
 }
