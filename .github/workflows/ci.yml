@@ -183,16 +183,17 @@ jobs:
           # MEDICAO TEMPORARIA
           dc up -d --wait db redis >/dev/null 2>&1
           dc up -d --no-build --wait --wait-timeout 200 api >/dev/null 2>&1
+          set +e
+          CID="$(dc ps -q api)"; NET="$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{end}}' "$CID")"
+          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$CID" | grep -vE '^(JAVA_|PATH=|LANG|LC_)' > "$RUNNER_TEMP/api.env"
           dc stop api >/dev/null 2>&1
           F="-XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:ReservedCodeCacheSize=64m -Xss512k"
           # imagem com jar extraido e arquivo CDS treinado com um boot real
-          dc run -d --no-deps --name train --entrypoint sh api -c "cd /tmp && java -Djarmode=tools -jar /app/app.jar extract --destination /tmp/x && cd /tmp/x && java $F -Xmx192m -XX:ArchiveClassesAtExit=/tmp/x/app.jsa -Dspring.context.exit=onRefresh -jar app.jar; echo TREINO=\$?; ls -la /tmp/x" >/dev/null
+          docker run -d --name train --network "$NET" --env-file "$RUNNER_TEMP/api.env" --entrypoint sh financas-api:ci -c "cd /tmp && java -Djarmode=tools -jar /app/app.jar extract --destination /tmp/x && cd /tmp/x && java $F -Xmx192m -XX:ArchiveClassesAtExit=/tmp/x/app.jsa -Dspring.context.exit=onRefresh -jar app.jar; echo TREINO=\$?; ls -la /tmp/x" >/dev/null
           docker wait train >/dev/null; docker logs train 2>&1 | tail -n 6 | sed 's/^/TREINO /'
           docker commit train financas-x:ci >/dev/null
           run() { # nome cpus imagem heap extra comando
             docker run -d --name "$1" --cpus "$2" -m 512m --memory-swap 512m --network "$NET" --env-file "$RUNNER_TEMP/api.env" --entrypoint sh "$3" -c "java $F -Xlog:gc:file=/tmp/gc.log $4 $5 $6" >/dev/null; }
-          CID="$(dc ps -aq api)"; NET="$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{end}}' "$CID")"
-          docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$CID" | grep -vE '^(JAVA_|PATH=|LANG|LC_)' > "$RUNNER_TEMP/api.env"
           run v-atual   0.1 financas-api:ci -Xmx192m "" "-jar /app/app.jar"
           run v-heap224 0.1 financas-api:ci -Xmx224m "" "-jar /app/app.jar"
           run v-lazy    0.1 financas-api:ci -Xmx192m "-Dspring.main.lazy-initialization=true" "-jar /app/app.jar"
