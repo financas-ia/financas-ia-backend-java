@@ -168,6 +168,7 @@ public class WebhookService {
         entity.setDisconnectAttempts(0);
         entity.setInstitutionName(item.getConnector().getName());
         entity.setInstitutionImageUrl(item.getConnector().getImageUrl());
+        entity.setSandbox(Boolean.TRUE.equals(item.getConnector().getIsSandbox()));
         entity.setUser(user);
         entity.setDisconnectedAt(null);
         return this.itemRepository.saveAndFlush(entity);

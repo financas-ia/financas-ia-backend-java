@@ -55,7 +55,9 @@ class SystemContextCallersTest {
             "ExpenseReportJob",         // job:expense-report-closing
             // agente de investimentos, fase 3: indicadores sem dado de usuario
             "EconomicIndicatorService", // market:indicators-read, market:indicators-save
-            "QuoteRefreshService"       // market:quotes-refresh, market:quotes-on-demand
+            "QuoteRefreshService",      // market:quotes-refresh, market:quotes-on-demand
+            "MarketCatalogService",     // market:catalog-refresh
+            "AssetHistoryService"       // market:history-reserve, market:history-fetch
     );
 
     /** Classes de J-a que precisam usar o contexto (garante que a adocao nao foi desfeita sem querer). */

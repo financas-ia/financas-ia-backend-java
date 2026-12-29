@@ -12,12 +12,15 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * O agente explica, mas nao recomenda. Resposta que mande comprar ou vender, ou com codigo de ativo que nao esta no contexto nem
- * nas perguntas do usuario, e trocada por um texto fixo. Roda por dentro do advisor de memoria (que tem ordem menor), entao a original nao e gravada.
+ * O agente explica, mas nao recomenda. Resposta que mande comprar ou vender, que de conselho brando sobre a carteira ("considere
+ * diversificar"), que elogie, critique ou compare como melhor ou pior, ou com codigo de ativo que nao esta no contexto nem nas
+ * perguntas do usuario, e trocada por um texto fixo. O filtro usa padroes de texto: reduz o risco, mas nao o elimina. Roda por
+ * dentro do advisor de memoria (que tem ordem menor), entao a original nao e gravada.
  */
 class InvestmentReplyGuard implements CallAdvisor {
 
@@ -40,10 +43,14 @@ class InvestmentReplyGuard implements CallAdvisor {
                 .map(m -> m.getText() == null ? "" : m.getText()).collect(Collectors.joining("\n"));
         String reply = chatResponse.getResult().getOutput().getText();
         Set<String> mentioned = InvestmentTextRules.tickers(reply);
-        if (InvestmentTextRules.tickers(allowedText).containsAll(mentioned) && !InvestmentTextRules.givesCommand(reply)) {
+        Optional<String> reason = InvestmentTextRules.tickers(allowedText).containsAll(mentioned)
+                ? InvestmentTextRules.chatViolation(reply)
+                : Optional.of("codigo fora do contexto");
+        if (reason.isEmpty()) {
             return response;
         }
-        log.info("Resposta do agente de investimentos trocada: citava ativo fora do contexto ou dizia o que fazer");
+        // So o motivo: nem a resposta nem a pergunta entram no log.
+        log.info("Resposta do agente de investimentos trocada: {}", reason.get());
         return response.mutate().chatResponse(ChatResponse.builder().from(chatResponse)
                 .generations(List.of(new Generation(new AssistantMessage(REPLACEMENT)))).build()).build();
     }

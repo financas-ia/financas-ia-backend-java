@@ -15,7 +15,17 @@ class InvestmentPromptFactoryTest {
     }
 
     @Test
+    void systemPrompt_always_forbidsPraiseAndCriticism() {
+        assertThat(prompt).contains("Não elogie, não critique e não compare como melhor ou pior", "Descreva características e riscos");
+    }
+
+    @Test
     void systemPrompt_accountsQuestions_pointsToAccountsAssistant() {
         assertThat(prompt).contains("assistente de contas");
+    }
+
+    @Test
+    void systemPrompt_always_answersOnlyLastMessage() {
+        assertThat(prompt).contains("somente à última mensagem");
     }
 }

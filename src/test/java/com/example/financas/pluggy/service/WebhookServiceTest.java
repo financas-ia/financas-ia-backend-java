@@ -174,6 +174,19 @@ class WebhookServiceTest {
         assertEquals("item-123", result.getPluggyItemId());
         assertEquals("Banco Itaú", result.getInstitutionName());
         assertEquals(user, result.getUser());
+        assertFalse(result.isSandbox());
+    }
+
+    @Test
+    void saveItem_sandboxConnector_marksItem() {
+        User user = new User();
+        user.setId(UUID.randomUUID());
+        ItemResponse response = itemResponseFor("item-123");
+        when(response.getConnector().getIsSandbox()).thenReturn(true);
+        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+        when(itemRepository.saveAndFlush(any(Item.class))).thenAnswer(i -> i.getArguments()[0]);
+
+        assertTrue(webhookService.saveItem(response, user).isSandbox());
     }
 
     private ItemResponse itemResponseFor(String pluggyId) {
