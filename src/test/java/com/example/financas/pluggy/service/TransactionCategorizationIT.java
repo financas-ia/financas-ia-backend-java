@@ -8,6 +8,7 @@ import com.example.financas.pluggy.domain.dto.CategorizeResponseDTO;
 import com.example.financas.pluggy.domain.dto.UpdateTransactionDTO;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.domain.entity.Transactions;
+import com.example.financas.pluggy.repository.TransactionsRepository;
 import com.example.financas.user.domain.entity.User;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -41,6 +42,8 @@ class TransactionCategorizationIT extends PluggyPostgresBase {
     private TransactionCrudService crudService;
     @Autowired
     private UncategorizedReviewService reviewService;
+    @Autowired
+    private TransactionsRepository transactionsRepository;
 
     @AfterEach
     void clean() {
@@ -255,6 +258,24 @@ class TransactionCategorizationIT extends PluggyPostgresBase {
         assertThat(result.appliedIds()).containsExactly(id);
         assertThat(row(pluggyId)).containsEntry("category_id", Category.OTHERS_ID)
                 .containsEntry("category_overridden", false);
+    }
+
+    /** Sem transacao externa, como no chat: sem a do proprio metodo o RLS devolveria zero. */
+    @Test
+    void countCandidates_underRlsWithoutOuterTransaction_countsOnlyOwn() {
+        Person person = seedPerson();
+        Person other = seedPerson();
+        sync(person, "tx-" + UUID.randomUUID(), Category.OTHERS_ID);
+        sync(person, "tx-" + UUID.randomUUID(), Category.OTHERS_ID);
+        sync(other, "tx-" + UUID.randomUUID(), Category.OTHERS_ID);
+
+        long mine = UserContext.runAs(person.userId(),
+                () -> transactionsRepository.countCategorizationCandidates(person.userId(), Category.OTHERS_ID));
+        long foreign = UserContext.runAs(person.userId(),
+                () -> transactionsRepository.countCategorizationCandidates(other.userId(), Category.OTHERS_ID));
+
+        assertThat(mine).isEqualTo(2);
+        assertThat(foreign).isZero();
     }
 
     /** Sem Redis nem Gemini: a amostra do dono e resolvida pela regra aprendida. */

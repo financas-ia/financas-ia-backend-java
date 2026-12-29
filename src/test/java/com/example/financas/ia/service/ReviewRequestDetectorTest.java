@@ -27,7 +27,19 @@ class ReviewRequestDetectorTest {
             "nao sei organizar minhas categorias, me ajuda",
             "não consigo organizar o que ficou em outros",
             "não, organize o que está em outros",
-            "meus gastos estão em outros. organiza por favor"
+            "meus gastos estão em outros. organiza por favor",
+            "categorize meus gastos",
+            "categoriza minhas compras",
+            "me ajuda a categorizar",
+            "recategorize tudo",
+            "arrume as transações não categorizadas",
+            "as não categorizadas, pode organizar?",
+            "as não categorizadas organize",
+            "organize os lançamentos categorizados errado",
+            "não consegui organizar os outros",
+            "não entendi como organizar os outros",
+            "por que não organiza os outros?",
+            "por que você não organiza os outros?"
     })
     void asksToReview_organizeRequest_returnsTrue(String message) {
         assertTrue(ReviewRequestDetector.asksToReview(message));
@@ -45,6 +57,10 @@ class ReviewRequestDetectorTest {
             "nunca reclassifique minhas categorias",
             "n precisa arrumar as categorias",
             "organize meu orçamento",
+            "me ajuda a organizar meus gastos",
+            "não categorize nada",
+            "como estão categorizados meus gastos?",
+            "porque não quero organizar os outros",
             "consegue organizar minhas contas?",
             "quais são as outras formas de economizar?",
             "oi"

@@ -18,10 +18,20 @@ class ChatPromptFactoryTest {
     }
 
     @Test
-    void systemPrompt_organizeRequests_pointsToReviewWithoutExecuting() {
+    void systemPrompt_categoryChangeRequests_pointsToReviewWithoutExecuting() {
+        assertTrue(prompt.contains("mude ou defina a categoria de transações"));
         assertTrue(prompt.contains("revisão de \"Outros\""));
+        assertTrue(prompt.contains("corrigida na própria transação"));
+        assertTrue(prompt.contains("não há transações importadas pendentes de revisão"));
+        assertTrue(prompt.contains("nunca diga que executou"));
         assertTrue(prompt.contains("você não altera nada"));
         assertTrue(prompt.contains("Não prometa botão"));
+    }
+
+    @Test
+    void systemPrompt_adviceRequests_areAnsweredNormally() {
+        assertTrue(prompt.contains("organizar os gastos ou o orçamento, não são pedidos para mudar categoria: "
+                + "responda normalmente"));
     }
 
     @Test
