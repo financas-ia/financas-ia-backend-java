@@ -194,4 +194,61 @@ class TransactionCategorizationIT extends PluggyPostgresBase {
         assertThat(result.appliedIds()).isEmpty();
         assertThat(row(pluggyId)).containsEntry("category_id", fromPluggy).containsEntry("category_overridden", false);
     }
+
+    private CategorizeRequestDTO requestFor(UUID categoryId, UUID id) {
+        return new CategorizeRequestDTO(List.of(new CategorizeRequestDTO.Assignment(categoryId, List.of(id))));
+    }
+
+    @Test
+    void undo_afterCategorize_returnsToOthersAndSyncKeepsItThere() {
+        Person person = seedPerson();
+        UUID chosen = defaultCategoryId("Lazer");
+        String pluggyId = "tx-" + UUID.randomUUID();
+        sync(person, pluggyId, Category.OTHERS_ID);
+        UUID id = (UUID) row(pluggyId).get("id");
+        categorize(person, chosen, id);
+
+        CategorizeResponseDTO result = UserContext.runAs(person.userId(),
+                () -> categorizationService.undo(requestFor(chosen, id), userOf(person.userId())));
+
+        assertThat(result.appliedIds()).containsExactly(id);
+        assertThat(row(pluggyId)).containsEntry("category_id", Category.OTHERS_ID)
+                .containsEntry("category_overridden", false);
+    }
+
+    @Test
+    void undo_otherUser_returnsNotFoundAndKeepsTheRow() {
+        Person person = seedPerson();
+        Person intruder = seedPerson();
+        UUID chosen = defaultCategoryId("Lazer");
+        String pluggyId = "tx-" + UUID.randomUUID();
+        sync(person, pluggyId, Category.OTHERS_ID);
+        UUID id = (UUID) row(pluggyId).get("id");
+        categorize(person, chosen, id);
+
+        assertThatThrownBy(() -> UserContext.runAs(intruder.userId(),
+                () -> categorizationService.undo(requestFor(chosen, id), userOf(intruder.userId()))))
+                .isInstanceOf(com.example.financas.shared.exception.NotFoundException.class);
+
+        assertThat(row(pluggyId)).containsEntry("category_id", chosen).containsEntry("category_overridden", true);
+    }
+
+    /** Desfazer enquanto a sincronizacao segura a linha espera o commit e vale. */
+    @Test
+    void undo_duringSync_isNotLost() throws Exception {
+        Person person = seedPerson();
+        UUID chosen = defaultCategoryId("Lazer");
+        String pluggyId = "tx-" + UUID.randomUUID();
+        sync(person, pluggyId, Category.OTHERS_ID);
+        UUID id = (UUID) row(pluggyId).get("id");
+        categorize(person, chosen, id);
+
+        CategorizeResponseDTO result = duringSync(person, pluggyId, Category.OTHERS_ID,
+                () -> UserContext.runAs(person.userId(),
+                        () -> categorizationService.undo(requestFor(chosen, id), userOf(person.userId()))));
+
+        assertThat(result.appliedIds()).containsExactly(id);
+        assertThat(row(pluggyId)).containsEntry("category_id", Category.OTHERS_ID)
+                .containsEntry("category_overridden", false);
+    }
 }

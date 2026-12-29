@@ -27,9 +27,11 @@ public record AiProperties(
 
     public record Categorization(
             @DefaultValue("P30D") Duration cacheTtl,
-            RateLimit rateLimit) {
+            RateLimit rateLimit,
+            RateLimit batchRateLimit) {
         public Categorization {
             rateLimit = rateLimit == null ? new RateLimit(60, Duration.ofHours(1)) : rateLimit;
+            batchRateLimit = batchRateLimit == null ? new RateLimit(20, Duration.ofHours(1)) : batchRateLimit;
         }
     }
 

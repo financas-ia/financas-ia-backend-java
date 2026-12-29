@@ -13,6 +13,7 @@ import com.example.financas.pluggy.domain.dto.CategorizeRequestDTO;
 import com.example.financas.pluggy.domain.dto.CategorizeResponseDTO;
 import com.example.financas.pluggy.domain.dto.SimilarTransactionDTO;
 import com.example.financas.pluggy.domain.dto.SimilarTransactionsResponseDTO;
+import com.example.financas.pluggy.domain.entity.TransactionSource;
 import com.example.financas.pluggy.domain.entity.TransactionType;
 import com.example.financas.pluggy.domain.entity.Transactions;
 import com.example.financas.pluggy.repository.TransactionsRepository;
@@ -112,11 +113,7 @@ public class TransactionCategorizationService {
     @Transactional
     public CategorizeResponseDTO categorize(CategorizeRequestDTO dto, User user) {
         Set<UUID> ids = requestedIds(dto);
-        Map<UUID, Transactions> owned = transactionsRepository.lockByUserIdAndIds(user.getId(), ids).stream()
-                .collect(Collectors.toMap(Transactions::getId, Function.identity()));
-        if (owned.size() != ids.size()) {
-            throw new NotFoundException(TX_NOT_FOUND);
-        }
+        Map<UUID, Transactions> owned = lockOwned(user.getId(), ids);
         for (CategorizeRequestDTO.Assignment assignment : dto.assignments()) {
             Category category = TransactionCategoryRules.resolveCategory(categoryRepository,
                     assignment.categoryId(), user.getId());
@@ -151,6 +148,47 @@ public class TransactionCategorizationService {
 
         List<UUID> appliedIds = new ArrayList<>(lessons.keySet());
         return new CategorizeResponseDTO(appliedIds.size(), ids.size() - appliedIds.size(), appliedIds);
+    }
+
+    /**
+     * Desfaz uma aplicacao recente: o que continua na categoria informada, importado e marcado como escolha do usuario
+     * volta a "Outros". O resto e contado em skipped. Mesmos limites e bloqueios do {@link #categorize}. Nao toca em
+     * regras. A categoria pode ter sido inativada depois da aplicacao.
+     */
+    @Transactional
+    public CategorizeResponseDTO undo(CategorizeRequestDTO dto, User user) {
+        Set<UUID> ids = requestedIds(dto);
+        Map<UUID, Transactions> owned = lockOwned(user.getId(), ids);
+        dto.assignments().forEach(assignment -> categoryRepository.findById(assignment.categoryId())
+                .filter(c -> c.getOwnerId() == null || c.getOwnerId().equals(user.getId()))
+                .orElseThrow(() -> new NotFoundException("Categoria nao encontrada.")));
+
+        // Separado antes dos UPDATEs, que limpam o contexto de persistencia.
+        Map<UUID, List<UUID>> toRevert = new LinkedHashMap<>();
+        List<UUID> revertedIds = new ArrayList<>();
+        for (CategorizeRequestDTO.Assignment assignment : dto.assignments()) {
+            for (UUID id : assignment.transactionIds()) {
+                Transactions t = owned.get(id);
+                if (t.getSource() == TransactionSource.PLUGGY && t.isCategoryOverridden()
+                        && assignment.categoryId().equals(t.getCategoryId())) {
+                    toRevert.computeIfAbsent(assignment.categoryId(), c -> new ArrayList<>()).add(id);
+                    revertedIds.add(id);
+                }
+            }
+        }
+        toRevert.forEach((categoryId, list) -> transactionsRepository.revertToOthers(user.getId(), list, categoryId,
+                Category.OTHERS_ID));
+        return new CategorizeResponseDTO(revertedIds.size(), ids.size() - revertedIds.size(), revertedIds);
+    }
+
+    /** Bloqueia os lancamentos do usuario, em ordem de id; um id que nao e dele recusa o pedido todo. */
+    private Map<UUID, Transactions> lockOwned(UUID userId, Set<UUID> ids) {
+        Map<UUID, Transactions> owned = transactionsRepository.lockByUserIdAndIds(userId, ids).stream()
+                .collect(Collectors.toMap(Transactions::getId, Function.identity()));
+        if (owned.size() != ids.size()) {
+            throw new NotFoundException(TX_NOT_FOUND);
+        }
+        return owned;
     }
 
     /** Ids do pedido, sem repeticao e dentro do limite. */

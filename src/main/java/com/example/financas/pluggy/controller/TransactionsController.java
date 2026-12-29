@@ -100,6 +100,22 @@ public class TransactionsController {
         return ResponseEntity.ok(categorizationService.categorize(dto, user));
     }
 
+    @PostMapping("/categorize/undo")
+    @Operation(summary = "Desfaz uma aplicacao de categorias",
+            description = "Mesmo corpo de /transactions/categorize, com os appliedIds devolvidos por ele (ate 500, operacao "
+                    + "atomica). Volta a \"Outros\", sem categoryOverridden e sem categoryByRule, so a transacao importada que "
+                    + "continua na categoria informada e marcada como escolha do usuario; o resto e contado em skipped. "
+                    + "Tambem desfaz o \"manter em Outros\" (categoryId de \"Outros\"). Regras nao mudam: a sugestao aprendida "
+                    + "permanece e uma regra automatica pausada pela aplicacao continua pausada")
+    @ApiResponse(responseCode = "200", description = "Resultado: applied = quantas voltaram a Outros")
+    @ApiResponse(responseCode = "400", description = "Lista vazia, mais de 500 ids ou id repetido")
+    @ApiResponse(responseCode = "401", description = "Usuario nao autenticado")
+    @ApiResponse(responseCode = "404", description = "Transacao ou categoria nao encontrada para o usuario")
+    public ResponseEntity<CategorizeResponseDTO> undoCategorize(@RequestBody @Valid CategorizeRequestDTO dto,
+                                                                @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(categorizationService.undo(dto, user));
+    }
+
     @PostMapping
     @Operation(summary = "Cria um lancamento manual",
             description = "amount positivo com ate 2 casas; type DEBIT grava valor negativo e CREDIT positivo. "

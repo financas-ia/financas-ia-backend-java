@@ -5,6 +5,7 @@ import com.example.financas.ia.config.AiProperties;
 import com.example.financas.ia.ratelimit.AiRateLimiter;
 import com.example.financas.pluggy.domain.entity.TransactionType;
 import com.example.financas.shared.exception.ServiceUnavailableException;
+import com.example.financas.shared.exception.TooManyRequestsException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
@@ -15,8 +16,13 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.EnumMap;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -35,6 +41,7 @@ public class CategorizationService {
     private static final Logger log = LoggerFactory.getLogger(CategorizationService.class);
 
     static final String BUCKET = "categorize";
+    static final String BATCH_BUCKET = "categorize-batch";
     static final String NONE = "-";
     static final Duration NONE_TTL = Duration.ofHours(1);
 
@@ -68,7 +75,7 @@ public class CategorizationService {
         if (key.isEmpty()) {
             return Optional.empty();
         }
-        String cacheKey = "ai:cat:" + userId + ":" + hash(key + "|" + type);
+        String cacheKey = cacheKey(userId, key, type);
 
         String cached = readCache(cacheKey);
         if (NONE.equals(cached)) {
@@ -92,6 +99,107 @@ public class CategorizationService {
             log.warn("Category suggestion unavailable: {}", ex.getClass().getSimpleName());
             return Optional.empty();
         }
+    }
+
+    /** Descricao e tipo de um item do lote. */
+    public record Query(String description, TransactionType type) {
+    }
+
+    /**
+     * Sugestoes na ordem do pedido. {@code aiAvailable} falso: ao menos um item dependia da IA e ela nao foi
+     * consultada (fora do ar, ou cota esgotada depois da primeira chamada deste pedido).
+     */
+    public record BatchResult(List<Optional<CategorySuggestion>> suggestions, boolean aiAvailable) {
+    }
+
+    /**
+     * Como {@link #suggest}, para varios itens: regra, cache e no maximo uma chamada ao Gemini por tipo (DEBIT antes de
+     * CREDIT), cada uma consumindo uma unidade da cota de lote. Descricoes sanitizadas iguais vao uma vez. "Outros" e
+     * sempre "sem sugestao". Cota esgotada antes de qualquer chamada propaga 429; depois da primeira, o que ja foi
+     * obtido e devolvido com {@code aiAvailable} falso. Nao e transacional.
+     */
+    public BatchResult suggestBatch(UUID userId, List<Query> queries) {
+        List<Optional<CategorySuggestion>> suggestions =
+                new ArrayList<>(Collections.nCopies(queries.size(), Optional.empty()));
+        // Por tipo: descricao sanitizada -> posicoes do pedido que dependem da IA.
+        Map<TransactionType, Map<String, List<Integer>>> pending = new EnumMap<>(TransactionType.class);
+        Map<TransactionType, List<Category>> categories = new EnumMap<>(TransactionType.class);
+        for (int i = 0; i < queries.size(); i++) {
+            Query query = queries.get(i);
+            TransactionType type = query.type();
+            Optional<CategorySuggestion> rule = ruleProvider.suggest(userId, query.description(), type);
+            if (rule.isPresent()) {
+                suggestions.set(i, rule);
+                continue;
+            }
+            String text = DescriptionSanitizer.sanitize(query.description());
+            if (text.isEmpty()) {
+                continue;
+            }
+            String cached = readCache(cacheKey(userId, text, type));
+            if (NONE.equals(cached) || Category.OTHERS_ID.toString().equals(cached)) {
+                continue;
+            }
+            List<Category> list = categories.computeIfAbsent(type, t -> candidates.list(userId, t).stream()
+                    .filter(c -> !Category.OTHERS_ID.equals(c.getId()))
+                    .toList());
+            Optional<CategorySuggestion> hit = list.stream()
+                    .filter(c -> c.getId().toString().equals(cached))
+                    .findFirst()
+                    .map(CategorizationService::fromAi);
+            if (hit.isPresent()) {
+                suggestions.set(i, hit);
+            } else if (!list.isEmpty()) {
+                pending.computeIfAbsent(type, t -> new LinkedHashMap<>())
+                        .computeIfAbsent(text, t -> new ArrayList<>())
+                        .add(i);
+            }
+        }
+        return new BatchResult(suggestions, askAi(userId, pending, categories, suggestions));
+    }
+
+    /** Preenche as sugestoes pendentes; devolve falso se a IA deixou de ser consultada. */
+    private boolean askAi(UUID userId, Map<TransactionType, Map<String, List<Integer>>> pending,
+                          Map<TransactionType, List<Category>> categories,
+                          List<Optional<CategorySuggestion>> suggestions) {
+        AiProperties.Categorization config = properties.categorization();
+        boolean called = false;
+        for (TransactionType type : List.of(TransactionType.DEBIT, TransactionType.CREDIT)) {
+            Map<String, List<Integer>> group = pending.get(type);
+            if (group == null) {
+                continue;
+            }
+            List<String> texts = List.copyOf(group.keySet());
+            try {
+                rateLimiter.check(userId, BATCH_BUCKET, config.batchRateLimit().max(),
+                        config.batchRateLimit().window());
+                called = true;
+                Map<Integer, Optional<Category>> answers = geminiProvider.chooseBatch(texts, categories.get(type));
+                answers.forEach((index, category) -> {
+                    String text = texts.get(index);
+                    writeCache(cacheKey(userId, text, type), category.map(c -> c.getId().toString()).orElse(NONE),
+                            category.isPresent() ? config.cacheTtl() : NONE_TTL);
+                    category.ifPresent(c -> group.get(text).forEach(i -> suggestions.set(i, Optional.of(fromAi(c)))));
+                });
+            } catch (TooManyRequestsException ex) {
+                if (!called) {
+                    throw ex;
+                }
+                return false;
+            } catch (ServiceUnavailableException ex) {
+                log.warn("Category suggestion unavailable: {}", ex.getClass().getSimpleName());
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static CategorySuggestion fromAi(Category category) {
+        return new CategorySuggestion(category.getId(), category.getName(), CategorySuggestion.Source.AI);
+    }
+
+    private static String cacheKey(UUID userId, String text, TransactionType type) {
+        return "ai:cat:" + userId + ":" + hash(text + "|" + type);
     }
 
     private Optional<CategorySuggestion> fromCache(UUID userId, TransactionType type, String cached) {
