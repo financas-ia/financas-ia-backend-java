@@ -8,6 +8,7 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.DynamicUpdate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 import java.math.BigDecimal;
@@ -27,6 +28,8 @@ import java.util.UUID;
         @Index(name = "idx_transaction_user_date", columnList = "user_id, date"),
         @Index(name = "idx_transaction_user_category", columnList = "user_id, category_id")
     })
+// So as colunas alteradas vao no UPDATE: a sincronizacao nao regrava o que nao mudou.
+@DynamicUpdate
 @Getter
 @Setter
 @NoArgsConstructor

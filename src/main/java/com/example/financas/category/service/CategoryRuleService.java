@@ -23,39 +23,50 @@ public class CategoryRuleService {
 
     private final CategoryRuleRepository ruleRepository;
     private final CategoryRepository categoryRepository;
+    private final DescriptionClassifier classifier;
     private final Clock clock;
 
-    public CategoryRuleService(CategoryRuleRepository ruleRepository, CategoryRepository categoryRepository, Clock clock) {
+    public CategoryRuleService(CategoryRuleRepository ruleRepository, CategoryRepository categoryRepository,
+                               DescriptionClassifier classifier, Clock clock) {
         this.ruleRepository = ruleRepository;
         this.categoryRepository = categoryRepository;
+        this.classifier = classifier;
         this.clock = clock;
     }
 
-    /** Categoria ativa aprendida para a descricao; vazio se nao ha regra, a descricao normaliza para vazio ou a categoria foi inativada. */
+    /**
+     * Categoria ativa aprendida para a descricao; vazio se nao ha regra, a descricao e vaga ou a categoria foi
+     * inativada. Regra antiga com "Outros" ou descricao vaga e ignorada, sem ser apagada.
+     */
     @Transactional(readOnly = true)
     public Optional<Category> find(UUID userId, String description) {
-        String key = DescriptionNormalizer.normalize(description);
-        if (key.isEmpty()) {
+        if (isVague(description)) {
             return Optional.empty();
         }
+        String key = DescriptionNormalizer.normalize(description);
         return ruleRepository.findByUserIdAndDescriptionKey(userId, key)
+                .filter(rule -> !Category.OTHERS_ID.equals(rule.getCategoryId()))
                 .flatMap(rule -> categoryRepository.findById(rule.getCategoryId()))
                 .filter(Category::isActive);
     }
 
     /**
-     * Aprende (ou atualiza para a ultima escolha) a regra da descricao. Descricao vazia apos normalizar nao gera
-     * regra. Categoria que nao e do usuario nem padrao: {@link NotFoundException}.
+     * Aprende (ou atualiza para a ultima escolha) a regra da descricao. Descricao vaga e a categoria "Outros" nao
+     * geram nem alteram regra. Categoria que nao e do usuario nem padrao: {@link NotFoundException}.
      */
     @Transactional
     public void learn(UUID userId, String description, UUID categoryId) {
         Category category = categoryRepository.findById(categoryId)
                 .filter(c -> c.getOwnerId() == null || c.getOwnerId().equals(userId))
                 .orElseThrow(() -> new NotFoundException("Categoria nao encontrada."));
-        String key = DescriptionNormalizer.normalize(description);
-        if (key.isEmpty()) {
+        if (Category.OTHERS_ID.equals(category.getId()) || isVague(description)) {
             return;
         }
+        String key = DescriptionNormalizer.normalize(description);
         ruleRepository.upsert(UuidCreator.getTimeOrderedEpoch(), userId, key, category.getId(), Instant.now(clock));
+    }
+
+    private boolean isVague(String description) {
+        return classifier.classify(description).filter(CautionReason.VAGUE::equals).isPresent();
     }
 }

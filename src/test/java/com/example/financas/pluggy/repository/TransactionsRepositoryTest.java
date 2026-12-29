@@ -721,4 +721,78 @@ class TransactionsRepositoryTest {
                 report.expenseCategories().stream().map(ExpenseReportCategoryDTO::categoryName).toList());
         assertEquals(new BigDecimal("100.00"), report.expenseCategories().get(0).total());
     }
+
+    private static final UUID OTHERS = com.example.financas.category.domain.entity.Category.OTHERS_ID;
+
+    private List<UUID> candidateIds(User user) {
+        return transactionsRepository.findCategorizationCandidates(user.getId(), OTHERS, PageRequest.of(0, 100))
+                .stream().map(com.example.financas.pluggy.domain.dto.CategorizationCandidateDTO::id).toList();
+    }
+
+    @Test
+    void findCategorizationCandidates_onlyUntouchedImportedOthersOfTheOwner_newestFirst() {
+        Transactions older = saveTransaction(accountA1, "older", "-10.00", "Food", day(3, 1));
+        Transactions newer = saveTransaction(accountA2, "newer", "20.00", "Food", day(3, 9));
+        saveTransaction(accountB, "other-user", "-10.00", "Food", day(3, 2));
+        Transactions overridden = saveTransaction(accountA1, "overridden", "-10.00", "Food", day(3, 3));
+        overridden.setCategoryOverridden(true);
+        Transactions identified = saveTransaction(accountA1, "identified", "-10.00", "Food", day(3, 4));
+        identified.setCategoryId(UUID.randomUUID());
+        Transactions bill = saveTransaction(accountA1, "bill", "-10.00", "Food", day(3, 5));
+        bill.setCardMovement(CardMovement.BILL_PAYMENT);
+        Transactions own = saveTransaction(accountA1, "own", "-10.00", "Food", day(3, 6));
+        own.setOwnTransfer(true);
+        Transactions removed = saveTransaction(accountA1, "removed", "-10.00", "Food", day(3, 7));
+        removed.setRemovedAt(java.time.Instant.parse("2026-03-10T00:00:00Z"));
+        Transactions manual = saveTransaction(accountA1, "manual", "-10.00", "Food", day(3, 8));
+        manual.setSource(com.example.financas.pluggy.domain.entity.TransactionSource.MANUAL);
+        transactionsRepository.saveAllAndFlush(List.of(overridden, identified, bill, own, removed, manual));
+
+        assertEquals(List.of(newer.getId(), older.getId()), candidateIds(userA));
+        assertEquals("Conta", transactionsRepository
+                .findCategorizationCandidates(userA.getId(), OTHERS, PageRequest.of(0, 1)).get(0).account());
+        assertEquals(Set.of(older.getId()), transactionsRepository.findCategorizationCandidateIds(userA.getId(),
+                List.of(older.getId(), overridden.getId(), manual.getId()), OTHERS));
+    }
+
+    @Test
+    void lockByUserIdAndIds_ignoresRowsOfOtherUsers() {
+        Transactions mine = saveTransaction(accountA1, "a", "-10.00", "Food", day(3, 1));
+        Transactions foreign = saveTransaction(accountB, "b", "-10.00", "Food", day(3, 1));
+
+        assertEquals(List.of(mine.getId()), transactionsRepository
+                .lockByUserIdAndIds(userA.getId(), List.of(mine.getId(), foreign.getId()))
+                .stream().map(Transactions::getId).toList());
+    }
+
+    @Test
+    void findByUserIdAndTransactionIdForUpdate_returnsOnlyOwnNotRemoved() {
+        Transactions mine = saveTransaction(accountA1, "a", "-10.00", "Food", day(3, 1));
+
+        assertTrue(transactionsRepository.findByUserIdAndTransactionIdForUpdate(userA.getId(), mine.getId()).isPresent());
+        assertTrue(transactionsRepository.findByUserIdAndTransactionIdForUpdate(userB.getId(), mine.getId()).isEmpty());
+    }
+
+    @Test
+    void applyCategoryToCandidates_changesOnlyOwnCandidatesAndIsIdempotent() {
+        UUID chosen = UUID.randomUUID();
+        UUID earlier = UUID.randomUUID();
+        saveCategory(chosen, "Lazer");
+        Transactions candidate = saveTransaction(accountA1, "a", "-10.00", "Food", day(3, 1));
+        Transactions corrected = saveTransaction(accountA1, "b", "-10.00", "Food", day(3, 1));
+        corrected.setCategoryId(earlier);
+        corrected.setCategoryOverridden(true);
+        transactionsRepository.saveAndFlush(corrected);
+        Transactions foreign = saveTransaction(accountB, "c", "-10.00", "Food", day(3, 1));
+        List<UUID> ids = List.of(candidate.getId(), corrected.getId(), foreign.getId());
+
+        assertEquals(1, transactionsRepository.applyCategoryToCandidates(userA.getId(), ids, chosen, OTHERS));
+        assertEquals(0, transactionsRepository.applyCategoryToCandidates(userA.getId(), ids, chosen, OTHERS));
+
+        Transactions applied = transactionsRepository.findById(candidate.getId()).orElseThrow();
+        assertEquals(chosen, applied.getCategoryId());
+        assertTrue(applied.isCategoryOverridden());
+        assertEquals(earlier, transactionsRepository.findById(corrected.getId()).orElseThrow().getCategoryId());
+        assertEquals(OTHERS, transactionsRepository.findById(foreign.getId()).orElseThrow().getCategoryId());
+    }
 }
