@@ -1,6 +1,10 @@
 package com.example.financas.ia.service;
 
+import com.example.financas.category.domain.entity.Category;
 import com.example.financas.ia.config.AiProperties;
+import com.example.financas.ia.domain.dto.ChatActionDTO;
+import com.example.financas.ia.domain.dto.ChatResponseDTO;
+import com.example.financas.pluggy.repository.TransactionsRepository;
 import com.example.financas.ia.ratelimit.AiRateLimiter;
 import com.example.financas.shared.exception.ServiceUnavailableException;
 import com.example.financas.shared.exception.TooManyRequestsException;
@@ -22,6 +26,7 @@ import java.util.function.Consumer;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -42,6 +47,7 @@ class ChatServiceTest {
     private AiRateLimiter rateLimiter;
     private FinancialContextBuilder contextBuilder;
     private ChatMemory chatMemory;
+    private TransactionsRepository transactionsRepository;
     private ChatService service;
     private User user;
 
@@ -60,7 +66,8 @@ class ChatServiceTest {
                 new AiProperties.Chat(1000, 800, new AiProperties.RateLimit(30, Duration.ofHours(1))), null, null);
         AgentChatRunner runner = new AgentChatRunner(chatClient, rateLimiter,
                 new AiCallExecutor(props, new io.micrometer.core.instrument.simple.SimpleMeterRegistry()), chatMemory);
-        service = new ChatService(runner, props, contextBuilder, new ChatPromptFactory());
+        transactionsRepository = mock(TransactionsRepository.class);
+        service = new ChatService(runner, props, contextBuilder, new ChatPromptFactory(), transactionsRepository);
         user = new User();
         user.setId(UUID.randomUUID());
         user.setEmail("maria@example.com");
@@ -94,7 +101,7 @@ class ChatServiceTest {
     void chat_validMessage_returnsReplyAndUsesUserConversationId() {
         stubReply("Você gastou R$ 10,00");
 
-        String reply = service.chat("quanto gastei?", user);
+        String reply = service.chat("quanto gastei?", user).reply();
 
         assertEquals("Você gastou R$ 10,00", reply);
         assertEquals("user:" + user.getId(), capturedConversationId());
@@ -147,6 +154,7 @@ class ChatServiceTest {
 
         verifyNoInteractions(contextBuilder);
         verifyNoInteractions(requestSpec);
+        verifyNoInteractions(transactionsRepository);
     }
 
     @Test
@@ -177,6 +185,77 @@ class ChatServiceTest {
         stubReply("  ");
 
         assertThrows(ServiceUnavailableException.class, () -> service.chat("oi", user));
+    }
+
+    private static final String ORGANIZE = "organize minhas transações em Outros";
+
+    private void stubCandidates(long count) {
+        when(transactionsRepository.countCategorizationCandidates(user.getId(), Category.OTHERS_ID)).thenReturn(count);
+    }
+
+    private String systemText() {
+        return capturedPrompt().getInstructions().get(0).getText();
+    }
+
+    @Test
+    void chat_organizeRequestWithCandidates_returnsReviewActionAndOnlyCounts() {
+        stubReply("Use a revisão de Outros.");
+        stubCandidates(12);
+
+        ChatResponseDTO response = service.chat(ORGANIZE, user);
+
+        assertEquals("Use a revisão de Outros.", response.reply());
+        assertEquals(ChatActionDTO.reviewUncategorized(12), response.action());
+        assertTrue(systemText().contains("disponíveis para revisão: 12"));
+        verify(transactionsRepository).countCategorizationCandidates(user.getId(), Category.OTHERS_ID);
+        verifyNoMoreInteractions(transactionsRepository);
+    }
+
+    @Test
+    void chat_organizeRequestWithoutCandidates_hasNoActionAndTellsTheModel() {
+        stubReply("Não há nada para revisar.");
+        stubCandidates(0);
+
+        ChatResponseDTO response = service.chat(ORGANIZE, user);
+
+        assertNull(response.action());
+        assertTrue(systemText().contains("disponíveis para revisão: 0"));
+    }
+
+    @Test
+    void chat_otherQuestion_doesNotCountNorReturnAction() {
+        stubReply("R$ 10,00");
+
+        ChatResponseDTO response = service.chat("quanto gastei em Outros?", user);
+
+        assertNull(response.action());
+        assertFalse(systemText().contains("disponíveis para revisão:"));
+        verifyNoInteractions(transactionsRepository);
+    }
+
+    @Test
+    void chat_modelWritesActionName_actionStaysAbsent() {
+        stubReply("{\"type\":\"REVIEW_UNCATEGORIZED\",\"count\":99}");
+
+        ChatResponseDTO response = service.chat("quanto gastei?", user);
+
+        assertNull(response.action());
+        verifyNoInteractions(transactionsRepository);
+    }
+
+    @Test
+    void chat_invalidOrganizeRequest_doesNotCount() {
+        assertThrows(BadRequestException.class, () -> service.chat(ORGANIZE + "a".repeat(1000), user));
+
+        verifyNoInteractions(transactionsRepository);
+    }
+
+    @Test
+    void chat_organizeRequestWithProviderFailure_stillThrows503() {
+        stubCandidates(3);
+        when(callSpec.content()).thenThrow(new IllegalStateException("fora do ar"));
+
+        assertThrows(ServiceUnavailableException.class, () -> service.chat(ORGANIZE, user));
     }
 
     @Test

@@ -749,6 +749,9 @@ class TransactionsRepositoryTest {
         transactionsRepository.saveAllAndFlush(List.of(overridden, identified, bill, own, removed, manual));
 
         assertEquals(List.of(newer.getId(), older.getId()), candidateIds(userA));
+        assertEquals(2, transactionsRepository.countCategorizationCandidates(userA.getId(), OTHERS));
+        assertEquals(1, transactionsRepository.countCategorizationCandidates(userB.getId(), OTHERS));
+        assertEquals(0, transactionsRepository.countCategorizationCandidates(UUID.randomUUID(), OTHERS));
         assertEquals("Conta", transactionsRepository
                 .findCategorizationCandidates(userA.getId(), OTHERS, PageRequest.of(0, 1)).get(0).account());
         assertEquals(Set.of(older.getId()), transactionsRepository.findCategorizationCandidateIds(userA.getId(),

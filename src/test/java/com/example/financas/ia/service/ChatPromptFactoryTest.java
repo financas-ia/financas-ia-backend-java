@@ -18,6 +18,13 @@ class ChatPromptFactoryTest {
     }
 
     @Test
+    void systemPrompt_organizeRequests_pointsToReviewWithoutExecuting() {
+        assertTrue(prompt.contains("revisão de \"Outros\""));
+        assertTrue(prompt.contains("você não altera nada"));
+        assertTrue(prompt.contains("Não prometa botão"));
+    }
+
+    @Test
     void systemPrompt_investmentQuestions_pointsToInvestmentAgent() {
         assertTrue(prompt.contains("Agente de Investimentos"));
     }
