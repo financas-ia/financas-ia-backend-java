@@ -53,6 +53,11 @@ public class EconomicIndicatorService {
         return readAll();
     }
 
+    /** So o que esta gravado, sem consultar a fonte: o chat nao pode esperar por ela. */
+    public List<MarketIndicator> stored() {
+        return readAll();
+    }
+
     public void refresh() {
         if (Instant.now(clock).isBefore(retryAfter)) {
             return;

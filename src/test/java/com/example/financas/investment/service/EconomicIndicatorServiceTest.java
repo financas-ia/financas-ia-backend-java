@@ -23,6 +23,7 @@ import static org.mockito.ArgumentMatchers.anyIterable;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class EconomicIndicatorServiceTest {
@@ -51,6 +52,15 @@ class EconomicIndicatorServiceTest {
 
     private static MarketIndicator indicator(IndicatorCode code, Instant fetchedAt) {
         return new MarketIndicator(code, code.series(), new BigDecimal("14.25"), LocalDate.of(2026, 3, 1), fetchedAt);
+    }
+
+    @Test
+    void stored_neverAsksTheSource() {
+        stored.add(indicator(IndicatorCode.SELIC_TARGET, NOW.minusSeconds(200_000)));
+
+        assertThat(service.stored()).extracting(MarketIndicator::getCode).containsExactly(IndicatorCode.SELIC_TARGET);
+
+        verifyNoInteractions(provider);
     }
 
     @Test

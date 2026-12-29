@@ -2,6 +2,7 @@ package com.example.financas.investment.service;
 
 import com.example.financas.investment.domain.dto.PortfolioAnalysisDTO;
 import com.example.financas.investment.domain.entity.InvestmentPosition;
+import com.example.financas.investment.domain.entity.MarketIndicator;
 import com.example.financas.investment.repository.InvestmentPositionRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -37,6 +38,11 @@ public class PortfolioAnalysisService {
     public PortfolioAnalysisDTO analyze(UUID userId) {
         List<InvestmentPosition> positions = readOnly.execute(status ->
                 positionRepository.findByUserIdAndDeletedAtIsNullOrderByBalanceDescIdAsc(userId));
-        return PortfolioAnalyzer.analyze(positions, indicatorService.current(), LocalDate.now(clock.withZone(SAO_PAULO)));
+        return analyze(positions, indicatorService.current());
+    }
+
+    /** Sobre posicoes e indicadores ja lidos: nao consulta o banco nem o Banco Central. */
+    public PortfolioAnalysisDTO analyze(List<InvestmentPosition> positions, List<MarketIndicator> indicators) {
+        return PortfolioAnalyzer.analyze(positions, indicators, LocalDate.now(clock.withZone(SAO_PAULO)));
     }
 }
