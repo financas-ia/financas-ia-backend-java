@@ -160,4 +160,38 @@ class TransactionCategorizationIT extends PluggyPostgresBase {
 
         assertThat(row(pluggyId)).containsEntry("category_id", chosen).containsEntry("category_overridden", true);
     }
+
+    /** Sem o bloqueio do PATCH, "Outros" igual ao lido nao seria gravado e ficaria a categoria da sincronizacao. */
+    @Test
+    void correctionToOthers_duringSyncThatChangesTheCategory_keepsOthers() throws Exception {
+        Person person = seedPerson();
+        UUID fromPluggy = defaultCategoryId("Alimentacao");
+        String pluggyId = "tx-" + UUID.randomUUID();
+        sync(person, pluggyId, Category.OTHERS_ID);
+        UUID id = (UUID) row(pluggyId).get("id");
+
+        duringSync(person, pluggyId, fromPluggy, () -> UserContext.runAs(person.userId(), () -> crudService.update(id,
+                new UpdateTransactionDTO(null, null, null, null, Category.OTHERS_ID), userOf(person.userId()))));
+
+        assertThat(row(pluggyId)).containsEntry("category_id", Category.OTHERS_ID)
+                .containsEntry("category_overridden", true);
+    }
+
+    /** Sem o bloqueio do lote, a linha seria dada como aplicada com base na leitura anterior ao commit. */
+    @Test
+    void categorize_duringSyncThatChangesTheCategory_skipsTheRow() throws Exception {
+        Person person = seedPerson();
+        UUID chosen = defaultCategoryId("Lazer");
+        UUID fromPluggy = defaultCategoryId("Alimentacao");
+        String pluggyId = "tx-" + UUID.randomUUID();
+        sync(person, pluggyId, Category.OTHERS_ID);
+        UUID id = (UUID) row(pluggyId).get("id");
+
+        CategorizeResponseDTO result = duringSync(person, pluggyId, fromPluggy, () -> categorize(person, chosen, id));
+
+        assertThat(result.applied()).isZero();
+        assertThat(result.skipped()).isEqualTo(1);
+        assertThat(result.appliedIds()).isEmpty();
+        assertThat(row(pluggyId)).containsEntry("category_id", fromPluggy).containsEntry("category_overridden", false);
+    }
 }

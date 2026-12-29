@@ -141,6 +141,49 @@ class TransactionCategorizationServiceTest {
     }
 
     @Test
+    void findSimilar_descricaoSoComNumeros_trazNoMaximoAPropriaTransacao() {
+        Transactions t = tx("123456", "-10.00");
+        var own = new CategorizationCandidateDTO(t.getId(), NOW, t.getAmount(), "DEBIT", "123456", "Conta");
+        when(transactionsRepository.findByUserIdAndTransactionId(user.getId(), t.getId())).thenReturn(Optional.of(t));
+        when(transactionsRepository.findCategorizationCandidates(eq(user.getId()), eq(Category.OTHERS_ID),
+                any(Pageable.class))).thenReturn(List.of(candidate("99887766", "-5.00"), own));
+
+        SimilarTransactionsResponseDTO out = service.findSimilar(t.getId(), user);
+
+        assertThat(out.items()).extracting(SimilarTransactionDTO::id).containsExactly(t.getId());
+        assertThat(out.total()).isEqualTo(1);
+        assertThat(out.preselected()).isFalse();
+        assertThat(out.caution()).isEqualTo(CautionReason.VAGUE);
+    }
+
+    @Test
+    void findSimilar_descricaoSoComNumerosQueNaoECandidata_naoTrazNada() {
+        Transactions t = reference("123456", "-10.00", candidate("99887766", "-5.00"));
+
+        assertThat(service.findSimilar(t.getId(), user).items()).isEmpty();
+    }
+
+    @Test
+    void categorize_ensinaEmOrdemDaChaveMantendoAUltimaEscolhaDaMesmaChave() {
+        Category income = category(user.getId(), CategoryKind.INCOME, true);
+        Transactions zoo = tx("zoo", "-1.00");
+        Transactions storeDebit = tx("loja", "-1.00");
+        Transactions storeCredit = tx("loja", "1.00");
+        Transactions bakery = tx("acai", "-1.00");
+        locked(List.of(zoo, storeDebit, storeCredit, bakery), zoo, storeDebit, storeCredit, bakery);
+
+        service.categorize(request(assign(leisure, zoo, storeDebit), assign(income, storeCredit),
+                assign(leisure, bakery)), user);
+
+        var order = org.mockito.Mockito.inOrder(ruleService);
+        order.verify(ruleService).learn(user.getId(), "acai", leisure.getId());
+        order.verify(ruleService).learn(user.getId(), "loja", leisure.getId());
+        order.verify(ruleService).learn(user.getId(), "loja", income.getId());
+        order.verify(ruleService).learn(user.getId(), "zoo", leisure.getId());
+        verifyNoMoreInteractions(ruleService);
+    }
+
+    @Test
     void findSimilar_descricaoComCuidado_naoPreSeleciona() {
         Transactions t = reference("Mercado Livre", "-10.00", candidate("Mercado Livre", "-5.00"));
 

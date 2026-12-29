@@ -22,6 +22,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -57,6 +58,7 @@ public class TransactionCategorizationService {
     /**
      * Candidatas com a mesma descricao normalizada e o mesmo tipo da transacao informada. Sao analisadas as
      * {@value #MAX_CANDIDATES} candidatas mais recentes; a comparacao e em memoria (nao ha coluna normalizada).
+     * Descricao que normaliza para vazio (so numeros) nao tem iguais: no maximo a propria transacao.
      */
     @Transactional(readOnly = true)
     public SimilarTransactionsResponseDTO findSimilar(UUID id, User user) {
@@ -71,7 +73,8 @@ public class TransactionCategorizationService {
         List<CategorizationCandidateDTO> matches = candidates.stream()
                 .limit(MAX_CANDIDATES)
                 .filter(c -> TransactionCategoryRules.typeOf(c.amount(), c.type()) == type)
-                .filter(c -> DescriptionNormalizer.normalize(c.description()).equals(key))
+                .filter(c -> key.isEmpty() ? c.id().equals(reference.getId())
+                        : DescriptionNormalizer.normalize(c.description()).equals(key))
                 .toList();
 
         CautionReason caution = classifier.classify(reference.getDescription()).orElse(null);
@@ -120,7 +123,9 @@ public class TransactionCategorizationService {
                         Category.OTHERS_ID);
             }
         }
-        learn(user.getId(), lessons.values());
+        // Ordem estavel por chave: dois lotes simultaneos bloqueiam as regras na mesma sequencia, sem deadlock.
+        // A ordenacao preserva a ordem do pedido dentro da mesma chave (vale a ultima escolha).
+        learn(user.getId(), lessons.values().stream().sorted(Comparator.comparing(Lesson::key)).toList());
 
         List<UUID> appliedIds = new ArrayList<>(lessons.keySet());
         return new CategorizeResponseDTO(appliedIds.size(), ids.size() - appliedIds.size(), appliedIds);

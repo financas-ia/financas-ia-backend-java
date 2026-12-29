@@ -13,7 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class DescriptionClassifierTest {
 
     private final DescriptionClassifier classifier = new DescriptionClassifier(
-            List.of("mercado livre", "mercadolivre", "mercado pago", "amazon", "paypal"));
+            List.of("mercado livre", "mercadolivre", "mercado pago", "amazon", "paypal", "pag", "mp"));
 
     @ParameterizedTest
     @NullAndEmptySource
@@ -31,14 +31,15 @@ class DescriptionClassifierTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"MERCADOLIVRE*LOJA", "Mercado Livre", "AMAZON.COM.BR", "PayPal *Steam"})
+    @ValueSource(strings = {"MERCADOLIVRE*LOJA", "Mercado Livre", "AMAZON.COM.BR", "PayPal *Steam", "PAG*JoseSilva",
+            "MP *LOJA", "COMPRA AMAZON", "PAGAMENTO MERCADO PAGO", "Compra no debito MP *Loja"})
     void classify_intermediadorNoInicio_devolveMarketplace(String description) {
         assertThat(classifier.classify(description)).contains(CautionReason.MARKETPLACE);
     }
 
     @ParameterizedTest
     @CsvSource({"CONDOMINIO EDIFICIO SOLAR", "NETFLIX.COM", "SMART FIT ACADEMIA", "MERCADO CENTRAL",
-            "LOJA AMAZON", "AMAZONAS PEIXARIA", "PIXAR STORE"})
+            "LOJA AMAZON", "AMAZONAS PEIXARIA", "PIXAR STORE", "PAGUE MENOS", "MPB SHOWS", "COMPRA PAGUE MENOS"})
     void classify_descricaoComum_semMotivo(String description) {
         assertThat(classifier.classify(description)).isEmpty();
     }

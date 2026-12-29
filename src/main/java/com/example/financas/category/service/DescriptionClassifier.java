@@ -7,10 +7,12 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Diz se uma descricao pede cuidado antes de ser categorizada em grupo. Trabalha sobre a descricao normalizada
- * ({@link DescriptionNormalizer}), palavra a palavra. Ordem: vaga, transferencia, intermediador.
+ * ({@link DescriptionNormalizer}), palavra a palavra. Ordem: vaga, transferencia, intermediador. O intermediador e
+ * procurado depois das palavras genericas iniciais ("compra amazon").
  */
 @Component
 public class DescriptionClassifier {
@@ -41,7 +43,8 @@ public class DescriptionClassifier {
         if (words.stream().anyMatch(TRANSFER::contains)) {
             return Optional.of(CautionReason.TRANSFER);
         }
-        if (marketplaces.stream().anyMatch(name -> text.equals(name) || text.startsWith(name + " "))) {
+        String merchant = words.stream().dropWhile(GENERIC::contains).collect(Collectors.joining(" "));
+        if (marketplaces.stream().anyMatch(name -> merchant.equals(name) || merchant.startsWith(name + " "))) {
             return Optional.of(CautionReason.MARKETPLACE);
         }
         return Optional.empty();
