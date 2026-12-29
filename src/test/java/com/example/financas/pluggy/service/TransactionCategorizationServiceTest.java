@@ -367,6 +367,31 @@ class TransactionCategorizationServiceTest {
         assertThat(autoApply.rule().categoryId()).isEqualTo(leisure.getId());
         assertThat(autoApply.rule().active()).isTrue();
         assertThat(autoApply.rule().conflict()).isFalse();
+        assertThat(autoApply.rule().categoryActive()).isTrue();
+    }
+
+    @Test
+    void findSimilar_regraComCategoriaInativa_informaCategoryActiveFalse() {
+        Transactions t = reference("netflix", "-1.00");
+        storedRule(TransactionType.DEBIT, null);
+        leisure.setActive(false);
+
+        var rule = service.findSimilar(t.getId(), user).autoApply().rule();
+
+        assertThat(rule.active()).isTrue();
+        assertThat(rule.categoryActive()).isFalse();
+    }
+
+    @Test
+    void findSimilar_transferenciaEntreContasProprias_naoElegivelComMotivoTransfer() {
+        Transactions t = reference("netflix", "-1.00");
+        t.setOwnTransfer(true);
+        storedRule(null, NOW.toInstant());
+
+        var autoApply = service.findSimilar(t.getId(), user).autoApply();
+
+        assertThat(autoApply.eligible()).isFalse();
+        assertThat(autoApply.reason()).isEqualTo(CautionReason.TRANSFER);
     }
 
     @Test
@@ -390,7 +415,9 @@ class TransactionCategorizationServiceTest {
         refund.setCardMovement(com.example.financas.pluggy.domain.entity.CardMovement.REFUND);
         Transactions market = reference("Mercado Livre", "-1.00");
 
-        assertThat(service.findSimilar(refund.getId(), user).autoApply().eligible()).isFalse();
+        var fromRefund = service.findSimilar(refund.getId(), user).autoApply();
+        assertThat(fromRefund.eligible()).isFalse();
+        assertThat(fromRefund.reason()).isNull();
         assertThat(service.findSimilar(market.getId(), user).autoApply().reason())
                 .isEqualTo(CautionReason.MARKETPLACE);
     }

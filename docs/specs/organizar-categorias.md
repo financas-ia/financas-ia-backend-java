@@ -308,7 +308,7 @@ Caminhos a partir de `src/main/java/com/example/financas/`.
 
 1. Após corrigir uma categoria, chamar `similar`, mostrar os lançamentos com data e valor e permitir desmarcar. Respeitar `preselected`.
 2. Mostrar "aplicar a estas" e "aplicar às próximas" como opções separadas, ambas desligadas por padrão. Esconder a segunda quando `eligible = false`.
-3. Em conflito, perguntar: só esta é diferente, mudei de ideia ou varia.
+3. Em conflito, perguntar: só esta é diferente, mudei de ideia ou varia. Guardar `autoApply.rule.categoryId` antes de aplicar às iguais, porque uma nova escolha com a automação pausada troca a sugestão da regra.
 4. Mostrar um selo "categorizada por regra" com `categoryByRule` e uma tela de regras.
 5. Criar a tela "Organizar Outros": grupos, botão para pedir sugestões, ajuste, confirmação, "manter em Outros" e "desfazer".
 6. Tratar `truncated`, `skipped`, `aiAvailable = false` e 429.

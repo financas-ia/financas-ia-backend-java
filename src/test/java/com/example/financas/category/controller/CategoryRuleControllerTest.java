@@ -65,7 +65,7 @@ class CategoryRuleControllerTest {
 
     private static CategoryRuleResponseDTO dto() {
         return new CategoryRuleResponseDTO(UUID.randomUUID(), "netflix com", UUID.randomUUID(), "Lazer",
-                TransactionType.DEBIT, true, false);
+                TransactionType.DEBIT, true, false, true);
     }
 
     @Test
@@ -94,7 +94,8 @@ class CategoryRuleControllerTest {
                 .thenReturn(new PageImpl<>(List.of(dto()), PageRequest.of(0, 20), 1));
 
         mockMvc.perform(get("/categories/rules")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.content[0].description").value("netflix com"));
+                .andExpect(jsonPath("$.content[0].description").value("netflix com"))
+                .andExpect(jsonPath("$.content[0].categoryActive").value(true));
     }
 
     @Test

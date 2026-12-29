@@ -84,11 +84,25 @@ public class TransactionCategorizationService {
         CautionReason caution = classifier.classify(reference.getDescription())
                 .orElseGet(() -> rule.filter(r -> r.getConflictAt() != null).map(r -> CautionReason.CONFLICT)
                         .orElse(null));
-        AutoApplyDTO autoApply = new AutoApplyDTO(caution == null && reference.getCardMovement() == null, caution,
-                rule.map(AutoApplyDTO.Rule::new).orElse(null));
+        AutoApplyDTO autoApply = autoApply(reference, caution, rule.orElse(null));
         List<SimilarTransactionDTO> items = matches.stream().limit(MAX_IDS).map(SimilarTransactionDTO::new).toList();
         return new SimilarTransactionsResponseDTO(matches.size(), cut || matches.size() > MAX_IDS,
                 caution == null, caution, items, autoApply);
+    }
+
+    /**
+     * Cartao e transferencia entre contas proprias nao viram regra. Neles o conflito nao e devolvido, porque a
+     * autorizacao explicita que ele oferece seria recusada.
+     */
+    private AutoApplyDTO autoApply(Transactions reference, CautionReason caution, CategoryRule rule) {
+        boolean blocked = reference.getCardMovement() != null || reference.isOwnTransfer();
+        CautionReason reason = blocked && caution == CautionReason.CONFLICT ? null : caution;
+        if (reason == null && reference.isOwnTransfer()) {
+            reason = CautionReason.TRANSFER;
+        }
+        AutoApplyDTO.Rule current = rule == null ? null : new AutoApplyDTO.Rule(rule,
+                categoryRepository.findById(rule.getCategoryId()).filter(Category::isActive).isPresent());
+        return new AutoApplyDTO(!blocked && reason == null, reason, current);
     }
 
     /**

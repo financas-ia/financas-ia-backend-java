@@ -33,8 +33,9 @@ public class CategoryRuleController {
             description = "A descrição e o tipo (DEBIT/CREDIT) saem da transação informada. As próximas transações "
                     + "importadas iguais, que cairiam em \"Outros\", recebem a categoria; as já gravadas não mudam. "
                     + "Repetir não duplica; autorizar de novo, com a mesma categoria ou outra, limpa o conflito. "
+                    + "Há uma regra por descrição: autorizar para o outro tipo substitui a anterior. "
                     + "Recusado para descrição genérica, transferência, intermediador de compra, pagamento de "
-                    + "fatura e estorno")
+                    + "fatura, estorno e transferência entre contas próprias")
     @ApiResponse(responseCode = "200", description = "Regra automática gravada")
     @ApiResponse(responseCode = "400", description = "Categoria \"Outros\", inativa ou incompatível, ou transação que não pode ter regra")
     @ApiResponse(responseCode = "401", description = "Usuário não autenticado")

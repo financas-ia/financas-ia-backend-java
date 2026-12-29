@@ -3,6 +3,7 @@ package com.example.financas.pluggy.service;
 import com.example.financas.category.domain.dto.AutoCategoryRuleDTO;
 import com.example.financas.category.domain.entity.Category;
 import com.example.financas.category.repository.CategoryRuleRepository;
+import com.example.financas.category.service.DescriptionClassifier;
 import com.example.financas.category.service.DescriptionNormalizer;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.domain.entity.Item;
@@ -29,10 +30,14 @@ public class PluggyTransactionStoreImpl implements PluggyTransactionStore {
 
     private final CategoryRuleRepository ruleRepository;
 
+    private final DescriptionClassifier classifier;
+
     public PluggyTransactionStoreImpl(TransactionsRepository transactionsRepository,
-                                      CategoryRuleRepository ruleRepository) {
+                                      CategoryRuleRepository ruleRepository,
+                                      DescriptionClassifier classifier) {
         this.transactionsRepository = transactionsRepository;
         this.ruleRepository = ruleRepository;
+        this.classifier = classifier;
     }
 
     @Override
@@ -119,7 +124,8 @@ public class PluggyTransactionStoreImpl implements PluggyTransactionStore {
         }
         for (Transactions t : targets) {
             AutoCategoryRuleDTO rule = rules.get(ownerId(t) + "|" + DescriptionNormalizer.normalize(t.getDescription()));
-            if (rule == null) {
+            // Regra autorizada antes de a descricao passar a pedir cuidado (ex.: intermediador novo na lista).
+            if (rule == null || classifier.classify(t.getDescription()).isPresent()) {
                 continue;
             }
             TransactionType type = TransactionCategoryRules.typeOf(t);

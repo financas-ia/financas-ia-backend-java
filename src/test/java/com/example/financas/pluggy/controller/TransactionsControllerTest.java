@@ -73,7 +73,7 @@ class TransactionsControllerTest {
     private TransactionDetailDTO detail() {
         return new TransactionDetailDTO(UUID.randomUUID(), "Mercado", new BigDecimal("-10.00"), "DEBIT",
                 OffsetDateTime.parse("2026-12-01T00:00:00Z"), "12/2026", TransactionSource.MANUAL, cat, "Cat", false, null,
-                com.example.financas.pluggy.domain.dto.TransactionCountsAs.EXPENSE);
+                com.example.financas.pluggy.domain.dto.TransactionCountsAs.EXPENSE, false);
     }
 
     private String body(String amount) {

@@ -4,6 +4,7 @@ import com.example.financas.category.domain.dto.AutoCategoryRuleDTO;
 import com.example.financas.category.domain.entity.Category;
 import com.example.financas.category.domain.entity.CategoryKind;
 import com.example.financas.category.repository.CategoryRuleRepository;
+import com.example.financas.category.service.DescriptionClassifier;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.domain.entity.CardMovement;
 import com.example.financas.pluggy.domain.entity.TransactionType;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
@@ -39,6 +41,8 @@ class PluggyTransactionStoreTest {
     private TransactionsRepository repository;
     @Mock
     private CategoryRuleRepository ruleRepository;
+    @Spy
+    private DescriptionClassifier classifier = new DescriptionClassifier(List.of("loja parceira"));
     @InjectMocks
     private PluggyTransactionStoreImpl store;
 
@@ -233,6 +237,19 @@ class PluggyTransactionStoreTest {
 
         assertThat(known.getCategoryId()).isEqualTo(fromPluggy);
         verifyNoInteractions(ruleRepository);
+    }
+
+    @Test
+    void upsert_descricaoQuePassouAPedirCuidado_naoAplicaARegra() {
+        AccountEntity acc = account();
+        when(ruleRepository.findAutomaticByUserIds(Set.of(OWNER))).thenReturn(List.of(new AutoCategoryRuleDTO(
+                OWNER, "loja parceira", TransactionType.DEBIT, UUID.randomUUID(), CategoryKind.EXPENSE)));
+        Transactions in = imported(acc, "p1", "LOJA PARCEIRA", "-10.00", Category.OTHERS_ID);
+
+        store.upsert(List.of(in));
+
+        assertThat(in.getCategoryId()).isEqualTo(Category.OTHERS_ID);
+        assertThat(in.isCategoryByRule()).isFalse();
     }
 
     @Test

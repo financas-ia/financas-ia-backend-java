@@ -22,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /** Regras de categorizacao vistas pelo usuario: autorizar a automacao, listar e remover. */
@@ -58,14 +59,15 @@ public class CategoryRuleManagementService {
         }
         TransactionType type = TransactionCategoryRules.typeOf(transaction);
         TransactionCategoryRules.validateKind(category, type);
-        if (transaction.getCardMovement() != null) {
-            throw new BadRequestException("Pagamento de fatura e estorno nao podem virar regra automatica.");
+        if (transaction.getCardMovement() != null || transaction.isOwnTransfer()) {
+            throw new BadRequestException("Pagamento de fatura, estorno e transferencia entre contas proprias "
+                    + "nao podem virar regra automatica.");
         }
         classifier.classify(transaction.getDescription()).ifPresent(reason -> {
             throw new BadRequestException(refusal(reason));
         });
         CategoryRule rule = ruleService.authorize(user.getId(), transaction.getDescription(), type, category.getId());
-        return new CategoryRuleResponseDTO(rule, category.getName());
+        return new CategoryRuleResponseDTO(rule, category);
     }
 
     /** Regras do usuario em ordem de descricao; {@code auto} filtra automaticas (true) ou sugestoes (false). */
@@ -76,10 +78,10 @@ public class CategoryRuleManagementService {
         Page<CategoryRule> page = auto == null ? ruleRepository.findByUserId(user.getId(), ordered)
                 : auto ? ruleRepository.findByUserIdAndAutoTypeIsNotNull(user.getId(), ordered)
                 : ruleRepository.findByUserIdAndAutoTypeIsNull(user.getId(), ordered);
-        Map<UUID, String> names = categoryRepository
+        Map<UUID, Category> categories = categoryRepository
                 .findAllById(page.getContent().stream().map(CategoryRule::getCategoryId).distinct().toList())
-                .stream().collect(Collectors.toMap(Category::getId, Category::getName));
-        return page.map(rule -> new CategoryRuleResponseDTO(rule, names.get(rule.getCategoryId())));
+                .stream().collect(Collectors.toMap(Category::getId, Function.identity()));
+        return page.map(rule -> new CategoryRuleResponseDTO(rule, categories.get(rule.getCategoryId())));
     }
 
     /** Apaga a automacao e a sugestao; o que ja foi categorizado nao muda. */

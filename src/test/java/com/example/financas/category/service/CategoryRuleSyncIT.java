@@ -100,8 +100,30 @@ class CategoryRuleSyncIT extends PluggyPostgresBase {
 
         UserContext.runAs(person.userId(), () -> managementService.delete(ruleId, userOf(person.userId())));
         sync(person, next);
+        String afterRemoval = newId();
+        sync(person, afterRemoval);
 
         assertThat(row(next)).containsEntry("category_id", leisure).containsEntry("category_by_rule", true);
+        assertThat(row(afterRemoval)).containsEntry("category_id", Category.OTHERS_ID)
+                .containsEntry("category_by_rule", false);
+    }
+
+    @Test
+    void sync_regraComCategoriaPropriaInativada_ficaEmOutros() {
+        Person person = seedPerson();
+        UUID own = UUID.randomUUID();
+        owner().update("INSERT INTO category (id, owner_id, name, kind) VALUES (?, ?, 'Streaming', 'EXPENSE')",
+                own, person.userId());
+        String first = newId();
+        sync(person, first);
+        authorize(person, first, own);
+        owner().update("UPDATE category SET active = false WHERE id = ?", own);
+
+        String next = newId();
+        sync(person, next);
+
+        assertThat(row(next)).containsEntry("category_id", Category.OTHERS_ID)
+                .containsEntry("category_by_rule", false);
     }
 
     @Test

@@ -31,6 +31,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -99,10 +100,11 @@ class CategoryRuleManagementServiceTest {
         assertThat(out.type()).isEqualTo(TransactionType.DEBIT);
         assertThat(out.categoryName()).isEqualTo("Cat");
         assertThat(out.conflict()).isFalse();
+        assertThat(out.categoryActive()).isTrue();
     }
 
     @Test
-    void authorize_descricaoComCuidadoOuMovimentoDeCartao_lancaBadRequest() {
+    void authorize_descricaoComCuidadoCartaoOuTransferenciaPropria_lancaBadRequest() {
         for (String description : new String[]{"Pagamento", "PIX ENVIADO MARIA SOUZA", "MERCADO LIVRE*LOJA"}) {
             Transactions t = transaction(description, "-10.00");
             assertThatThrownBy(() -> authorize(t, leisure)).isInstanceOf(BadRequestException.class);
@@ -110,6 +112,9 @@ class CategoryRuleManagementServiceTest {
         Transactions refund = transaction("LOJA", "-10.00");
         refund.setCardMovement(CardMovement.BILL_PAYMENT);
         assertThatThrownBy(() -> authorize(refund, leisure)).isInstanceOf(BadRequestException.class);
+        Transactions ownTransfer = transaction("APLICACAO", "-10.00");
+        ownTransfer.setOwnTransfer(true);
+        assertThatThrownBy(() -> authorize(ownTransfer, leisure)).isInstanceOf(BadRequestException.class);
 
         verifyNoInteractions(ruleService);
     }
@@ -157,6 +162,24 @@ class CategoryRuleManagementServiceTest {
         verify(ruleRepository).findByUserIdAndAutoTypeIsNull(eq(user.getId()), pageable.capture());
         assertThat(pageable.getValue().getSort().getOrderFor("descriptionKey")).isNotNull();
         assertThat(pageable.getValue().getSort().getOrderFor("x")).isNull();
+    }
+
+    @Test
+    void list_regraComCategoriaInativa_informaCategoryActiveFalse() {
+        Category inactive = category(UUID.randomUUID(), user.getId(), CategoryKind.EXPENSE, false);
+        CategoryRule rule = new CategoryRule();
+        rule.setCategoryId(inactive.getId());
+        rule.setAutoType(TransactionType.DEBIT);
+        when(ruleRepository.findByUserId(eq(user.getId()), any())).thenReturn(new PageImpl<>(List.of(rule)));
+        when(categoryRepository.findAllById(List.of(inactive.getId()))).thenReturn(List.of(inactive));
+
+        var page = service.list(null, PageRequest.of(0, 10), user);
+
+        assertThat(page.getContent()).singleElement().satisfies(r -> {
+            assertThat(r.auto()).isTrue();
+            assertThat(r.categoryActive()).isFalse();
+        });
+        verify(categoryRepository, never()).findById(any());
     }
 
     @Test
