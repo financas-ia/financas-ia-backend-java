@@ -1,5 +1,6 @@
 package com.example.financas.pluggy.repository;
 
+import com.example.financas.pluggy.domain.dto.CategorizationCandidateDTO;
 import com.example.financas.pluggy.domain.dto.CreateBudgetDTO;
 import com.example.financas.pluggy.domain.dto.MonthlyExpenseDTO;
 import com.example.financas.pluggy.domain.dto.TransactionalCategoryAmountDTO;
@@ -11,9 +12,12 @@ import com.example.financas.user.domain.entity.User;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import jakarta.persistence.LockModeType;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -49,6 +53,16 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
              AND (a.id IS NULL OR UPPER(a.type) <> 'CREDIT'))
             """;
 
+    /**
+     * Candidata a organizacao: importada, em "Outros" sem escolha do usuario, sem movimento de cartao, fora de
+     * transferencia propria e nao removida. Exige o parametro {@code othersId}.
+     */
+    String CATEGORIZATION_CANDIDATE = """
+            (t.source = com.example.financas.pluggy.domain.entity.TransactionSource.PLUGGY
+             AND t.categoryId = :othersId AND t.categoryOverridden = false AND t.cardMovement IS NULL
+             AND t.ownTransfer = false AND t.removedAt IS NULL)
+            """;
+
     boolean existsByCategoryId(UUID categoryId);
 
     /** Dos lancamentos informados, os que entram na despesa. */
@@ -66,9 +80,53 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
     @Query("SELECT t.pluggyTransactionsId FROM Transactions t WHERE t.account IN :accounts")
     Set<String> findByAccount(@Param("accounts") List<AccountEntity> accounts);
 
-    /** Inclui os removidos: o upsert precisa acha-los para nao duplicar. */
-    List<Transactions> findByAccountInAndPluggyTransactionsIdIn(Collection<AccountEntity> accounts,
-                                                                Collection<String> pluggyTransactionsIds);
+    /**
+     * Inclui os removidos: o upsert precisa acha-los para nao duplicar. Bloqueia as linhas ate o fim da transacao
+     * ({@code FOR UPDATE}) para que uma correcao do usuario nao caia entre a leitura e a gravacao da sincronizacao.
+     * A ordem por id e a mesma do lote de categorizacao, para os dois nao se travarem mutuamente.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT t FROM Transactions t
+            WHERE t.account IN :accounts
+            AND t.pluggyTransactionsId IN :pluggyTransactionsIds
+            ORDER BY t.id
+            """)
+    List<Transactions> findByAccountInAndPluggyTransactionsIdIn(
+            @Param("accounts") Collection<AccountEntity> accounts,
+            @Param("pluggyTransactionsIds") Collection<String> pluggyTransactionsIds);
+
+    /** Candidatas do usuario (ver {@link #CATEGORIZATION_CANDIDATE}), da mais recente para a mais antiga. */
+    @Query("""
+            SELECT new com.example.financas.pluggy.domain.dto.CategorizationCandidateDTO(
+             t.id, t.date, t.amount, t.type, t.description, a.name)
+            FROM Transactions t
+            LEFT JOIN t.account a
+            WHERE t.user.id = :userId
+            AND """ + CATEGORIZATION_CANDIDATE + """
+            ORDER BY t.date DESC, t.id DESC
+            """)
+    List<CategorizationCandidateDTO> findCategorizationCandidates(@Param("userId") UUID userId,
+                                                                  @Param("othersId") UUID othersId,
+                                                                  Pageable pageable);
+
+    /** Lancamentos do usuario entre os ids, bloqueados ate o fim da transacao; ids de outro usuario nao voltam. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT t FROM Transactions t WHERE t.user.id = :userId AND t.id IN :ids ORDER BY t.id")
+    List<Transactions> lockByUserIdAndIds(@Param("userId") UUID userId, @Param("ids") Collection<UUID> ids);
+
+    /** Dos ids informados, os que ainda sao candidatos. */
+    @Query("SELECT t.id FROM Transactions t WHERE t.user.id = :userId AND t.id IN :ids AND "
+            + CATEGORIZATION_CANDIDATE)
+    Set<UUID> findCategorizationCandidateIds(@Param("userId") UUID userId, @Param("ids") Collection<UUID> ids,
+                                             @Param("othersId") UUID othersId);
+
+    /** Aplica a categoria so no que continua candidato; marca como escolha do usuario. Devolve quantos mudaram. */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE Transactions t SET t.categoryId = :categoryId, t.categoryOverridden = true "
+            + "WHERE t.user.id = :userId AND t.id IN :ids AND " + CATEGORIZATION_CANDIDATE)
+    int applyCategoryToCandidates(@Param("userId") UUID userId, @Param("ids") Collection<UUID> ids,
+                                  @Param("categoryId") UUID categoryId, @Param("othersId") UUID othersId);
 
     /**
      * Marca como removidos os lancamentos importados das contas do item cujos ids da Pluggy foram informados. Manuais e
@@ -149,6 +207,18 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
             AND t.removedAt IS NULL
             """)
     Optional<Transactions> findByUserIdAndTransactionId(@Param("userId") UUID userId, @Param("transactionsId") UUID transactionsId);
+
+    /** Como {@link #findByUserIdAndTransactionId}, bloqueando a linha para editar. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            SELECT t
+            FROM Transactions t
+            WHERE t.user.id = :userId
+            AND t.id = :transactionsId
+            AND t.removedAt IS NULL
+            """)
+    Optional<Transactions> findByUserIdAndTransactionIdForUpdate(@Param("userId") UUID userId,
+                                                                 @Param("transactionsId") UUID transactionsId);
 
     @Query("""
             SELECT t

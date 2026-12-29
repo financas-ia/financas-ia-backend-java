@@ -1,9 +1,13 @@
 package com.example.financas.pluggy.controller;
 
+import com.example.financas.pluggy.domain.dto.CategorizeRequestDTO;
+import com.example.financas.pluggy.domain.dto.CategorizeResponseDTO;
 import com.example.financas.pluggy.domain.dto.CreateTransactionDTO;
+import com.example.financas.pluggy.domain.dto.SimilarTransactionsResponseDTO;
 import com.example.financas.pluggy.domain.dto.TransactionDetailDTO;
 import com.example.financas.pluggy.domain.dto.TransactionListFilterDTO;
 import com.example.financas.pluggy.domain.dto.UpdateTransactionDTO;
+import com.example.financas.pluggy.service.TransactionCategorizationService;
 import com.example.financas.pluggy.service.TransactionCrudService;
 import com.example.financas.user.domain.entity.User;
 import io.swagger.v3.oas.annotations.Operation;
@@ -28,8 +32,12 @@ public class TransactionsController {
 
     private final TransactionCrudService transactionCrudService;
 
-    public TransactionsController(TransactionCrudService transactionCrudService) {
+    private final TransactionCategorizationService categorizationService;
+
+    public TransactionsController(TransactionCrudService transactionCrudService,
+                                  TransactionCategorizationService categorizationService) {
         this.transactionCrudService = transactionCrudService;
+        this.categorizationService = categorizationService;
     }
 
     @GetMapping
@@ -58,6 +66,37 @@ public class TransactionsController {
     @ApiResponse(responseCode = "404", description = "Transacao nao encontrada para o usuario")
     public ResponseEntity<TransactionDetailDTO> findById(@PathVariable UUID id, @AuthenticationPrincipal User user) {
         return ResponseEntity.ok(transactionCrudService.findById(id, user));
+    }
+
+    @GetMapping("/{id}/similar")
+    @Operation(summary = "Lista as transacoes iguais que ainda estao em Outros",
+            description = "Iguais: importadas, em \"Outros\" sem escolha do usuario, com a mesma descricao normalizada e o mesmo "
+                    + "tipo (DEBIT ou CREDIT) da transacao informada, que entra na lista se ainda for candidata. Ficam de fora "
+                    + "lancamentos manuais, pagamentos de fatura, estornos, transferencias proprias e removidos. Do mais recente "
+                    + "ao mais antigo, ate 500 itens; total traz o numero real e truncated indica corte. preselected = false "
+                    + "quando caution informa VAGUE, TRANSFER ou MARKETPLACE. Nada e alterado")
+    @ApiResponse(responseCode = "200", description = "Transacoes iguais")
+    @ApiResponse(responseCode = "400", description = "Id invalido")
+    @ApiResponse(responseCode = "401", description = "Usuario nao autenticado")
+    @ApiResponse(responseCode = "404", description = "Transacao nao encontrada para o usuario")
+    public ResponseEntity<SimilarTransactionsResponseDTO> similar(@PathVariable UUID id,
+                                                                  @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(categorizationService.findSimilar(id, user));
+    }
+
+    @PostMapping("/categorize")
+    @Operation(summary = "Aplica categorias as transacoes escolhidas",
+            description = "Recebe os ids escolhidos por categoria (ate 500 por chamada). Operacao atomica: id inexistente ou "
+                    + "categoria invalida recusa tudo. So muda o que continua em \"Outros\" sem escolha do usuario; o resto "
+                    + "e contado em skipped. As alteradas ficam com categoryOverridden e voltam em appliedIds. A escolha e "
+                    + "lembrada como sugestao para a mesma descricao")
+    @ApiResponse(responseCode = "200", description = "Resultado da aplicacao")
+    @ApiResponse(responseCode = "400", description = "Lista vazia, mais de 500 ids, id repetido, categoria inativa ou incompativel")
+    @ApiResponse(responseCode = "401", description = "Usuario nao autenticado")
+    @ApiResponse(responseCode = "404", description = "Transacao ou categoria nao encontrada para o usuario")
+    public ResponseEntity<CategorizeResponseDTO> categorize(@RequestBody @Valid CategorizeRequestDTO dto,
+                                                            @AuthenticationPrincipal User user) {
+        return ResponseEntity.ok(categorizationService.categorize(dto, user));
     }
 
     @PostMapping

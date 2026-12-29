@@ -1,0 +1,163 @@
+package com.example.financas.pluggy.service;
+
+import com.example.financas.category.domain.entity.Category;
+import com.example.financas.config.db.UserContext;
+import com.example.financas.pluggy.PluggyPostgresBase;
+import com.example.financas.pluggy.domain.dto.CategorizeRequestDTO;
+import com.example.financas.pluggy.domain.dto.CategorizeResponseDTO;
+import com.example.financas.pluggy.domain.dto.UpdateTransactionDTO;
+import com.example.financas.pluggy.domain.entity.AccountEntity;
+import com.example.financas.pluggy.domain.entity.Transactions;
+import com.example.financas.user.domain.entity.User;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Supplier;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/** Aplicacao em lote e correcao concorrendo com a sincronizacao, em PostgreSQL real com RLS. */
+class TransactionCategorizationIT extends PluggyPostgresBase {
+
+    @Autowired
+    private PluggyTransactionStore store;
+    @Autowired
+    private TransactionCategorizationService categorizationService;
+    @Autowired
+    private TransactionCrudService crudService;
+
+    @AfterEach
+    void clean() {
+        owner().update("DELETE FROM category_rule");
+        cleanSeed();
+    }
+
+    private static User userOf(UUID id) {
+        User user = new User();
+        user.setId(id);
+        return user;
+    }
+
+    private static Transactions incoming(Person person, String pluggyId, UUID categoryId) {
+        AccountEntity account = new AccountEntity();
+        account.setId(person.account1());
+        Transactions t = new Transactions();
+        t.setAccount(account);
+        t.setUser(userOf(person.userId()));
+        t.setPluggyTransactionsId(pluggyId);
+        t.setDescription("NETFLIX.COM");
+        t.setAmount(new BigDecimal("-55.90"));
+        t.setType("DEBIT");
+        t.setDate(OffsetDateTime.parse("2026-12-01T10:00:00Z"));
+        t.setMonthYear("12/2026");
+        t.setCategoryId(categoryId);
+        return t;
+    }
+
+    private void sync(Person person, String pluggyId, UUID categoryId) {
+        UserContext.runAs(person.userId(), () -> inTx(() -> store.upsert(List.of(incoming(person, pluggyId, categoryId)))));
+    }
+
+    private Map<String, Object> row(String pluggyId) {
+        return owner().queryForMap("SELECT id, category_id, category_overridden FROM tb_transactions "
+                + "WHERE pluggy_transactions_id = ?", pluggyId);
+    }
+
+    private CategorizeResponseDTO categorize(Person person, UUID categoryId, UUID id) {
+        return UserContext.runAs(person.userId(), () -> categorizationService.categorize(
+                new CategorizeRequestDTO(List.of(new CategorizeRequestDTO.Assignment(categoryId, List.of(id)))),
+                userOf(person.userId())));
+    }
+
+    /**
+     * Executa {@code correction} enquanto a sincronizacao ja leu a linha e ainda nao confirmou: a correcao precisa
+     * esperar o commit.
+     */
+    private <T> T duringSync(Person person, String pluggyId, UUID syncCategory, Supplier<T> correction) throws Exception {
+        CountDownLatch read = new CountDownLatch(1);
+        CountDownLatch finish = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            CompletableFuture<Void> sync = CompletableFuture.runAsync(() -> UserContext.runAs(person.userId(), () -> inTx(() -> {
+                store.upsert(List.of(incoming(person, pluggyId, syncCategory)));
+                read.countDown();
+                await(finish);
+                return null;
+            })), executor);
+            assertThat(read.await(10, TimeUnit.SECONDS)).isTrue();
+            CompletableFuture<T> corrected = CompletableFuture.supplyAsync(correction, executor);
+            assertThatThrownBy(() -> corrected.get(1, TimeUnit.SECONDS)).isInstanceOf(TimeoutException.class);
+            finish.countDown();
+            sync.get(10, TimeUnit.SECONDS);
+            return corrected.get(10, TimeUnit.SECONDS);
+        } finally {
+            finish.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            latch.await(20, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    @Test
+    void categorize_thenSyncedAgainWithoutCategory_keepsChosenOne() {
+        Person person = seedPerson();
+        UUID chosen = defaultCategoryId("Lazer");
+        String pluggyId = "tx-" + UUID.randomUUID();
+        sync(person, pluggyId, Category.OTHERS_ID);
+
+        CategorizeResponseDTO result = categorize(person, chosen, (UUID) row(pluggyId).get("id"));
+        sync(person, pluggyId, Category.OTHERS_ID);
+
+        assertThat(result.applied()).isEqualTo(1);
+        assertThat(row(pluggyId)).containsEntry("category_id", chosen).containsEntry("category_overridden", true);
+    }
+
+    @Test
+    void categorize_duringSync_isNotLost() throws Exception {
+        Person person = seedPerson();
+        UUID chosen = defaultCategoryId("Lazer");
+        String pluggyId = "tx-" + UUID.randomUUID();
+        sync(person, pluggyId, Category.OTHERS_ID);
+        UUID id = (UUID) row(pluggyId).get("id");
+
+        CategorizeResponseDTO result = duringSync(person, pluggyId, Category.OTHERS_ID,
+                () -> categorize(person, chosen, id));
+
+        assertThat(result.appliedIds()).containsExactly(id);
+        assertThat(row(pluggyId)).containsEntry("category_id", chosen).containsEntry("category_overridden", true);
+    }
+
+    @Test
+    void correction_duringSyncThatChangesTheCategory_isNotLost() throws Exception {
+        Person person = seedPerson();
+        UUID chosen = defaultCategoryId("Lazer");
+        UUID fromPluggy = defaultCategoryId("Alimentacao");
+        String pluggyId = "tx-" + UUID.randomUUID();
+        sync(person, pluggyId, Category.OTHERS_ID);
+        UUID id = (UUID) row(pluggyId).get("id");
+
+        duringSync(person, pluggyId, fromPluggy, () -> UserContext.runAs(person.userId(), () -> crudService.update(id,
+                new UpdateTransactionDTO(null, null, null, null, chosen), userOf(person.userId()))));
+
+        assertThat(row(pluggyId)).containsEntry("category_id", chosen).containsEntry("category_overridden", true);
+    }
+}

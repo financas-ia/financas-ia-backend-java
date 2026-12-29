@@ -87,6 +87,8 @@ class TransactionCrudServiceTest {
         t.setCategoryId(cat);
         t.setUser(user);
         when(transactionsRepository.findByUserIdAndTransactionId(user.getId(), t.getId())).thenReturn(Optional.of(t));
+        when(transactionsRepository.findByUserIdAndTransactionIdForUpdate(user.getId(), t.getId()))
+                .thenReturn(Optional.of(t));
         return t;
     }
 
@@ -233,7 +235,7 @@ class TransactionCrudServiceTest {
     @Test
     void update_deOutroUsuario_lancaNotFound() {
         UUID id = UUID.randomUUID();
-        when(transactionsRepository.findByUserIdAndTransactionId(user.getId(), id)).thenReturn(Optional.empty());
+        when(transactionsRepository.findByUserIdAndTransactionIdForUpdate(user.getId(), id)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.update(id, new UpdateTransactionDTO("x", null, null, null, null), user))
                 .isInstanceOf(NotFoundException.class);
@@ -421,10 +423,24 @@ class TransactionCrudServiceTest {
     }
 
     @Test
-    void update_pluggyTrocaCategoria_naoAprende() {
+    void update_pluggyTrocaCategoria_aprendeSugestao() {
         Transactions t = existing(TransactionSource.PLUGGY, "-10.00", Category.OTHERS_ID);
 
         service.update(t.getId(), new UpdateTransactionDTO(null, null, null, null, food.getId()), user);
+
+        verify(ruleService).learn(user.getId(), "Orig", food.getId());
+    }
+
+    @Test
+    void update_pluggyEstornoOuPagamentoDeFatura_naoAprende() {
+        for (com.example.financas.pluggy.domain.entity.CardMovement movement
+                : com.example.financas.pluggy.domain.entity.CardMovement.values()) {
+            Transactions t = existing(TransactionSource.PLUGGY, "-10.00", Category.OTHERS_ID);
+            t.setCardMovement(movement);
+
+            assertThat(service.update(t.getId(), new UpdateTransactionDTO(null, null, null, null, food.getId()), user)
+                    .categoryId()).isEqualTo(food.getId());
+        }
 
         verify(ruleService, never()).learn(any(), any(), any());
     }

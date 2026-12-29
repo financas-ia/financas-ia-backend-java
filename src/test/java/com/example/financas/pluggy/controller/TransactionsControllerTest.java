@@ -42,6 +42,8 @@ class TransactionsControllerTest {
 
     @Mock
     private TransactionCrudService service;
+    @Mock
+    private com.example.financas.pluggy.service.TransactionCategorizationService categorizationService;
     @InjectMocks
     private TransactionsController controller;
 
@@ -210,5 +212,68 @@ class TransactionsControllerTest {
         when(service.list(any(), any(), any())).thenThrow(new NotFoundException("Categoria nao encontrada."));
 
         mockMvc.perform(get("/transactions").param("categoryId", cat.toString())).andExpect(status().isNotFound());
+    }
+
+    private String categorizeBody(String ids) {
+        return "{\"assignments\":[{\"categoryId\":\"" + cat + "\",\"transactionIds\":[" + ids + "]}]}";
+    }
+
+    @Test
+    void similar_ok_retorna200ComCautionEItens() throws Exception {
+        UUID id = UUID.randomUUID();
+        when(categorizationService.findSimilar(org.mockito.ArgumentMatchers.eq(id), any())).thenReturn(
+                new com.example.financas.pluggy.domain.dto.SimilarTransactionsResponseDTO(1, false, false,
+                        com.example.financas.category.service.CautionReason.MARKETPLACE,
+                        java.util.List.of(new com.example.financas.pluggy.domain.dto.SimilarTransactionDTO(id,
+                                OffsetDateTime.parse("2026-12-01T00:00:00Z"), new BigDecimal("-10.00"), "Amazon", "Conta"))));
+
+        mockMvc.perform(get("/transactions/" + id + "/similar"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.preselected").value(false))
+                .andExpect(jsonPath("$.caution").value("MARKETPLACE"))
+                .andExpect(jsonPath("$.items[0].account").value("Conta"));
+    }
+
+    @Test
+    void similar_deOutroUsuario_retorna404() throws Exception {
+        when(categorizationService.findSimilar(any(), any())).thenThrow(new NotFoundException("nf"));
+
+        mockMvc.perform(get("/transactions/" + UUID.randomUUID() + "/similar")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void categorize_ok_retorna200() throws Exception {
+        UUID id = UUID.randomUUID();
+        when(categorizationService.categorize(any(), any())).thenReturn(
+                new com.example.financas.pluggy.domain.dto.CategorizeResponseDTO(1, 0, java.util.List.of(id)));
+
+        mockMvc.perform(post("/transactions/categorize").contentType(MediaType.APPLICATION_JSON)
+                        .content(categorizeBody("\"" + id + "\"")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.applied").value(1))
+                .andExpect(jsonPath("$.appliedIds[0]").value(id.toString()));
+    }
+
+    @Test
+    void categorize_entradaInvalida_retorna400() throws Exception {
+        String tooMany = java.util.stream.Stream.generate(() -> "\"" + UUID.randomUUID() + "\"")
+                .limit(501).collect(java.util.stream.Collectors.joining(","));
+        String[] bodies = {"{}", "{\"assignments\":[]}", "{\"assignments\":[null]}", categorizeBody(""),
+                categorizeBody("null"), categorizeBody(tooMany),
+                "{\"assignments\":[{\"transactionIds\":[\"" + UUID.randomUUID() + "\"]}]}"};
+        for (String content : bodies) {
+            mockMvc.perform(post("/transactions/categorize").contentType(MediaType.APPLICATION_JSON).content(content))
+                    .andExpect(status().isBadRequest());
+        }
+        verify(categorizationService, never()).categorize(any(), any());
+    }
+
+    @Test
+    void categorize_idDeOutroUsuario_retorna404() throws Exception {
+        when(categorizationService.categorize(any(), any())).thenThrow(new NotFoundException("nf"));
+
+        mockMvc.perform(post("/transactions/categorize").contentType(MediaType.APPLICATION_JSON)
+                .content(categorizeBody("\"" + UUID.randomUUID() + "\""))).andExpect(status().isNotFound());
     }
 }

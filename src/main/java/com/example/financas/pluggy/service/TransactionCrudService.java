@@ -2,7 +2,6 @@ package com.example.financas.pluggy.service;
 
 import com.example.financas.shared.money.MoneyUtil;
 import com.example.financas.category.domain.entity.Category;
-import com.example.financas.category.domain.entity.CategoryKind;
 import com.example.financas.category.repository.CategoryRepository;
 import com.example.financas.category.service.CategoryRuleService;
 import com.example.financas.pluggy.domain.dto.CreateTransactionDTO;
@@ -139,7 +138,7 @@ public class TransactionCrudService {
         }
         validateDate(dto.date());
         Category category = resolveCategory(dto.categoryId(), user);
-        validateKind(category, dto.type());
+        TransactionCategoryRules.validateKind(category, dto.type());
 
         Transactions t = new Transactions();
         t.setSource(TransactionSource.MANUAL);
@@ -149,20 +148,22 @@ public class TransactionCrudService {
         t.setCategoryId(category.getId());
         t.setCategoryOverridden(false);
         Transactions saved = transactionsRepository.saveAndFlush(t);
-        // Escolha explicita em lancamento MANUAL ensina a regra (mesma transacao; Pluggy nao ensina).
+        // Escolha explicita de categoria ensina a sugestao (mesma transacao).
         categoryRuleService.learn(user.getId(), saved.getDescription(), category.getId());
         return toDetail(saved, category.getName());
     }
 
     @Transactional
     public TransactionDetailDTO update(UUID id, UpdateTransactionDTO dto, User user) {
-        Transactions t = findOwned(id, user);
+        // Bloqueia a linha: a correcao espera uma sincronizacao em andamento e e aplicada por cima dela.
+        Transactions t = transactionsRepository.findByUserIdAndTransactionIdForUpdate(user.getId(), id)
+                .orElseThrow(() -> new NotFoundException(TX_NOT_FOUND));
 
         if (t.getSource() == TransactionSource.PLUGGY) {
             return updatePluggyCategory(t, dto, user);
         }
 
-        TransactionType type = dto.type() != null ? dto.type() : typeOf(t);
+        TransactionType type = dto.type() != null ? dto.type() : TransactionCategoryRules.typeOf(t);
         BigDecimal amount = dto.amount() != null ? dto.amount() : t.getAmount().abs();
         OffsetDateTime date = dto.date() != null ? dto.date() : t.getDate();
         if (dto.date() != null) {
@@ -181,7 +182,7 @@ public class TransactionCrudService {
                 ? resolveCategory(dto.categoryId(), user)
                 : categoryRepository.findById(t.getCategoryId()).orElseThrow(() -> new NotFoundException(CATEGORY_NOT_FOUND));
         if (categoryChanged || dto.type() != null) {
-            validateKind(category, type);
+            TransactionCategoryRules.validateKind(category, type);
         }
         apply(t, amount, type, date);
         t.setCategoryId(category.getId());
@@ -210,10 +211,15 @@ public class TransactionCrudService {
             throw new BadRequestException("Informe a categoria.");
         }
         Category category = resolveCategory(dto.categoryId(), user);
-        validateKind(category, typeOf(t));
+        TransactionCategoryRules.validateKind(category, TransactionCategoryRules.typeOf(t));
         t.setCategoryId(category.getId());
         t.setCategoryOverridden(true);
-        return toDetail(transactionsRepository.saveAndFlush(t), category.getName());
+        Transactions saved = transactionsRepository.saveAndFlush(t);
+        // Pagamento de fatura e estorno nao ensinam; a transacao muda do mesmo jeito.
+        if (saved.getCardMovement() == null) {
+            categoryRuleService.learn(user.getId(), saved.getDescription(), category.getId());
+        }
+        return toDetail(saved, category.getName());
     }
 
     private Transactions findOwned(UUID id, User user) {
@@ -246,22 +252,8 @@ public class TransactionCrudService {
         return result;
     }
 
-    /** Padrao ou propria e ativa; categoria de outro usuario e tratada como inexistente (404). */
     private Category resolveCategory(UUID categoryId, User user) {
-        Category category = categoryRepository.findById(categoryId)
-                .filter(c -> c.getOwnerId() == null || c.getOwnerId().equals(user.getId()))
-                .orElseThrow(() -> new NotFoundException(CATEGORY_NOT_FOUND));
-        if (!category.isActive()) {
-            throw new BadRequestException("A categoria esta inativa.");
-        }
-        return category;
-    }
-
-    private void validateKind(Category category, TransactionType type) {
-        CategoryKind required = type == TransactionType.CREDIT ? CategoryKind.INCOME : CategoryKind.EXPENSE;
-        if (category.getKind() != CategoryKind.BOTH && category.getKind() != required) {
-            throw new BadRequestException("A categoria nao e compativel com o tipo do lancamento.");
-        }
+        return TransactionCategoryRules.resolveCategory(categoryRepository, categoryId, user.getId());
     }
 
     /** Ate 1 ano a frente (Q8); passado sem limite. */
@@ -278,9 +270,5 @@ public class TransactionCrudService {
         t.setType(type.name());
         t.setDate(date);
         t.setMonthYear(date.atZoneSameInstant(SAO_PAULO).format(MONTH_YEAR));
-    }
-
-    private TransactionType typeOf(Transactions t) {
-        return t.getAmount().signum() < 0 || "DEBIT".equals(t.getType()) ? TransactionType.DEBIT : TransactionType.CREDIT;
     }
 }

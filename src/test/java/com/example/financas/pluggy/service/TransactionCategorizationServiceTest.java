@@ -1,0 +1,289 @@
+package com.example.financas.pluggy.service;
+
+import com.example.financas.category.domain.entity.Category;
+import com.example.financas.category.domain.entity.CategoryKind;
+import com.example.financas.category.repository.CategoryRepository;
+import com.example.financas.category.service.CategoryRuleService;
+import com.example.financas.category.service.CautionReason;
+import com.example.financas.category.service.DescriptionClassifier;
+import com.example.financas.pluggy.domain.dto.CategorizationCandidateDTO;
+import com.example.financas.pluggy.domain.dto.CategorizeRequestDTO;
+import com.example.financas.pluggy.domain.dto.CategorizeResponseDTO;
+import com.example.financas.pluggy.domain.dto.SimilarTransactionDTO;
+import com.example.financas.pluggy.domain.dto.SimilarTransactionsResponseDTO;
+import com.example.financas.pluggy.domain.entity.Transactions;
+import com.example.financas.pluggy.repository.TransactionsRepository;
+import com.example.financas.shared.exception.NotFoundException;
+import com.example.financas.shared.exception.dto.BadRequestException;
+import com.example.financas.user.domain.entity.User;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.Pageable;
+
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.IntStream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
+
+class TransactionCategorizationServiceTest {
+
+    private static final OffsetDateTime NOW = OffsetDateTime.parse("2026-12-20T12:00:00Z");
+
+    private TransactionsRepository transactionsRepository;
+    private CategoryRepository categoryRepository;
+    private CategoryRuleService ruleService;
+    private TransactionCategorizationService service;
+    private User user;
+    private Category leisure;
+
+    @BeforeEach
+    void setup() {
+        transactionsRepository = mock(TransactionsRepository.class);
+        categoryRepository = mock(CategoryRepository.class);
+        ruleService = mock(CategoryRuleService.class);
+        service = new TransactionCategorizationService(transactionsRepository, categoryRepository, ruleService,
+                new DescriptionClassifier(List.of("mercado livre")));
+        user = new User();
+        user.setId(UUID.randomUUID());
+        leisure = category(null, CategoryKind.EXPENSE, true);
+    }
+
+    private Category category(UUID owner, CategoryKind kind, boolean active) {
+        Category c = new Category();
+        c.setId(UUID.randomUUID());
+        c.setOwnerId(owner);
+        c.setKind(kind);
+        c.setActive(active);
+        when(categoryRepository.findById(c.getId())).thenReturn(Optional.of(c));
+        return c;
+    }
+
+    private Transactions tx(String description, String amount) {
+        Transactions t = new Transactions();
+        t.setId(UUID.randomUUID());
+        t.setDescription(description);
+        t.setAmount(new BigDecimal(amount));
+        t.setType(new BigDecimal(amount).signum() < 0 ? "DEBIT" : "CREDIT");
+        t.setUser(user);
+        return t;
+    }
+
+    private static CategorizationCandidateDTO candidate(String description, String amount) {
+        return new CategorizationCandidateDTO(UUID.randomUUID(), NOW, new BigDecimal(amount),
+                new BigDecimal(amount).signum() < 0 ? "DEBIT" : "CREDIT", description, "Conta");
+    }
+
+    private Transactions reference(String description, String amount, CategorizationCandidateDTO... candidates) {
+        Transactions t = tx(description, amount);
+        when(transactionsRepository.findByUserIdAndTransactionId(user.getId(), t.getId())).thenReturn(Optional.of(t));
+        when(transactionsRepository.findCategorizationCandidates(eq(user.getId()), eq(Category.OTHERS_ID),
+                any(Pageable.class))).thenReturn(Arrays.asList(candidates));
+        return t;
+    }
+
+    /** As linhas sao do usuario; {@code candidates} sao as que continuam candidatas. */
+    private void locked(List<Transactions> owned, Transactions... candidates) {
+        when(transactionsRepository.lockByUserIdAndIds(eq(user.getId()), anyCollection())).thenReturn(owned);
+        Set<UUID> ids = Arrays.stream(candidates).map(Transactions::getId)
+                .collect(java.util.stream.Collectors.toSet());
+        when(transactionsRepository.findCategorizationCandidateIds(eq(user.getId()), anyCollection(),
+                eq(Category.OTHERS_ID))).thenReturn(ids);
+    }
+
+    private static CategorizeRequestDTO.Assignment assign(Category c, Transactions... transactions) {
+        return new CategorizeRequestDTO.Assignment(c.getId(),
+                Arrays.stream(transactions).map(Transactions::getId).toList());
+    }
+
+    private static CategorizeRequestDTO request(CategorizeRequestDTO.Assignment... assignments) {
+        return new CategorizeRequestDTO(List.of(assignments));
+    }
+
+    private void verifyNothingApplied() {
+        verify(transactionsRepository, never()).applyCategoryToCandidates(any(), anyCollection(), any(), any());
+        verifyNoInteractions(ruleService);
+    }
+
+    @Test
+    void findSimilar_mesmaDescricaoNormalizadaEMesmoTipo_listaNaOrdemRecebida() {
+        var first = candidate("uber trip 9876", "-10.00");
+        var second = candidate("UBER *TRIP 1234", "-20.00");
+        Transactions t = reference("UBER *TRIP 1234", "-10.00", first, candidate("uber trip 1111", "10.00"),
+                candidate("NETFLIX.COM", "-30.00"), second);
+
+        SimilarTransactionsResponseDTO out = service.findSimilar(t.getId(), user);
+
+        assertThat(out.items()).extracting(SimilarTransactionDTO::id).containsExactly(first.id(), second.id());
+        assertThat(out.total()).isEqualTo(2);
+        assertThat(out.truncated()).isFalse();
+        assertThat(out.preselected()).isTrue();
+        assertThat(out.caution()).isNull();
+        assertThat(out.items().get(0).date()).isEqualTo(NOW);
+        assertThat(out.items().get(0).amount()).isEqualByComparingTo("-10.00");
+    }
+
+    @Test
+    void findSimilar_descricaoComCuidado_naoPreSeleciona() {
+        Transactions t = reference("Mercado Livre", "-10.00", candidate("Mercado Livre", "-5.00"));
+
+        SimilarTransactionsResponseDTO out = service.findSimilar(t.getId(), user);
+
+        assertThat(out.preselected()).isFalse();
+        assertThat(out.caution()).isEqualTo(CautionReason.MARKETPLACE);
+        assertThat(out.items()).hasSize(1);
+    }
+
+    @Test
+    void findSimilar_maisDe500Iguais_trazTotalRealE500Itens() {
+        var candidates = IntStream.range(0, 501).mapToObj(i -> candidate("netflix", "-1.00"))
+                .toArray(CategorizationCandidateDTO[]::new);
+        Transactions t = reference("netflix", "-1.00", candidates);
+
+        SimilarTransactionsResponseDTO out = service.findSimilar(t.getId(), user);
+
+        assertThat(out.total()).isEqualTo(501);
+        assertThat(out.items()).hasSize(500);
+        assertThat(out.truncated()).isTrue();
+    }
+
+    @Test
+    void findSimilar_maisDe5000Candidatas_analisaAs5000MaisRecentesEMarcaTruncado() {
+        List<CategorizationCandidateDTO> candidates = new ArrayList<>();
+        for (int i = 0; i < 5000; i++) {
+            candidates.add(candidate("outra", "-1.00"));
+        }
+        candidates.add(candidate("netflix", "-1.00"));
+        Transactions t = reference("netflix", "-1.00", candidates.toArray(CategorizationCandidateDTO[]::new));
+
+        SimilarTransactionsResponseDTO out = service.findSimilar(t.getId(), user);
+
+        assertThat(out.total()).isZero();
+        assertThat(out.truncated()).isTrue();
+    }
+
+    @Test
+    void findSimilar_transacaoDeOutroUsuario_lancaNotFound() {
+        UUID id = UUID.randomUUID();
+        when(transactionsRepository.findByUserIdAndTransactionId(user.getId(), id)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.findSimilar(id, user)).isInstanceOf(NotFoundException.class);
+        verify(transactionsRepository, never()).findCategorizationCandidates(any(), any(), any());
+    }
+
+    @Test
+    void categorize_aplicaSoAsCandidatasEContaAsIgnoradas() {
+        Transactions a = tx("NETFLIX.COM", "-10.00");
+        Transactions b = tx("NETFLIX.COM", "-10.00");
+        Transactions corrected = tx("NETFLIX.COM", "-10.00");
+        locked(List.of(a, b, corrected), a, b);
+
+        CategorizeResponseDTO out = service.categorize(request(assign(leisure, a, corrected, b)), user);
+
+        assertThat(out.applied()).isEqualTo(2);
+        assertThat(out.skipped()).isEqualTo(1);
+        assertThat(out.appliedIds()).containsExactly(a.getId(), b.getId());
+        verify(transactionsRepository).applyCategoryToCandidates(user.getId(), List.of(a.getId(), b.getId()),
+                leisure.getId(), Category.OTHERS_ID);
+        verify(ruleService).learn(user.getId(), "NETFLIX.COM", leisure.getId());
+        verifyNoMoreInteractions(ruleService);
+    }
+
+    @Test
+    void categorize_repetido_naoAplicaNemAprende() {
+        Transactions a = tx("NETFLIX.COM", "-10.00");
+        locked(List.of(a));
+
+        CategorizeResponseDTO out = service.categorize(request(assign(leisure, a)), user);
+
+        assertThat(out.applied()).isZero();
+        assertThat(out.skipped()).isEqualTo(1);
+        assertThat(out.appliedIds()).isEmpty();
+        verifyNothingApplied();
+    }
+
+    @Test
+    void categorize_mesmaDescricaoETipoComCategoriasDiferentes_naoAprendeEssaDescricao() {
+        Category health = category(user.getId(), CategoryKind.EXPENSE, true);
+        Transactions a = tx("LOJA 12", "-10.00");
+        Transactions b = tx("LOJA 34", "-10.00");
+        Transactions c = tx("ACADEMIA", "-10.00");
+        locked(List.of(a, b, c), a, b, c);
+
+        service.categorize(request(assign(leisure, a), assign(health, b, c)), user);
+
+        verify(transactionsRepository, times(2)).applyCategoryToCandidates(eq(user.getId()), anyCollection(), any(),
+                eq(Category.OTHERS_ID));
+        verify(ruleService).learn(user.getId(), "ACADEMIA", health.getId());
+        verifyNoMoreInteractions(ruleService);
+    }
+
+    @Test
+    void categorize_idDeOutroUsuarioNoMeio_lancaNotFoundSemAplicar() {
+        Transactions mine = tx("a", "-1.00");
+        Transactions foreign = tx("a", "-1.00");
+        locked(List.of(mine), mine);
+
+        assertThatThrownBy(() -> service.categorize(request(assign(leisure, mine, foreign)), user))
+                .isInstanceOf(NotFoundException.class);
+        verifyNothingApplied();
+    }
+
+    @Test
+    void categorize_categoriaDeOutroUsuarioNaSegundaAtribuicao_lancaNotFoundSemAplicar() {
+        Category foreign = category(UUID.randomUUID(), CategoryKind.EXPENSE, true);
+        Transactions a = tx("a", "-1.00");
+        Transactions b = tx("b", "-1.00");
+        locked(List.of(a, b), a, b);
+
+        assertThatThrownBy(() -> service.categorize(request(assign(leisure, a), assign(foreign, b)), user))
+                .isInstanceOf(NotFoundException.class);
+        verifyNothingApplied();
+    }
+
+    @Test
+    void categorize_categoriaInativaOuIncompativel_lancaBadRequestSemAplicar() {
+        Category inactive = category(user.getId(), CategoryKind.EXPENSE, false);
+        Transactions debit = tx("a", "-1.00");
+        Transactions credit = tx("a", "1.00");
+        locked(List.of(debit, credit), debit, credit);
+
+        assertThatThrownBy(() -> service.categorize(request(assign(inactive, debit, credit)), user))
+                .isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> service.categorize(request(assign(leisure, debit, credit)), user))
+                .isInstanceOf(BadRequestException.class);
+        verifyNothingApplied();
+    }
+
+    @Test
+    void categorize_idRepetidoOuMaisDe500_lancaBadRequestSemConsultar() {
+        Transactions a = tx("a", "-1.00");
+        var many = new CategorizeRequestDTO.Assignment(leisure.getId(),
+                IntStream.range(0, 300).mapToObj(i -> UUID.randomUUID()).toList());
+        var more = new CategorizeRequestDTO.Assignment(leisure.getId(),
+                IntStream.range(0, 201).mapToObj(i -> UUID.randomUUID()).toList());
+
+        assertThatThrownBy(() -> service.categorize(request(assign(leisure, a), assign(leisure, a)), user))
+                .isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> service.categorize(request(many, more), user))
+                .isInstanceOf(BadRequestException.class);
+        verifyNoInteractions(transactionsRepository);
+    }
+}

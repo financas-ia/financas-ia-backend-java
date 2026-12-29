@@ -36,7 +36,8 @@ class CategoryRuleServiceTest {
     void setup() {
         ruleRepository = mock(CategoryRuleRepository.class);
         categoryRepository = mock(CategoryRepository.class);
-        service = new CategoryRuleService(ruleRepository, categoryRepository, Clock.fixed(NOW, ZoneOffset.UTC));
+        service = new CategoryRuleService(ruleRepository, categoryRepository,
+                new DescriptionClassifier(java.util.List.of("mercado livre")), Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private Category category(UUID owner, boolean active) {
@@ -128,5 +129,45 @@ class CategoryRuleServiceTest {
         rule("padaria", c);
 
         assertThat(service.find(userId, "padaria")).isEmpty();
+    }
+
+    @Test
+    void learn_descricaoVaga_naoAprende() {
+        Category c = category(null, true);
+
+        for (String description : new String[]{"PIX enviado", "Pagamento", "Boleto", "Sem descri\u00e7\u00e3o"}) {
+            service.learn(userId, description, c.getId());
+        }
+
+        verify(ruleRepository, never()).upsert(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void learn_categoriaOutros_naoAprende() {
+        Category others = category(null, true);
+        others.setId(Category.OTHERS_ID);
+        when(categoryRepository.findById(Category.OTHERS_ID)).thenReturn(Optional.of(others));
+
+        service.learn(userId, "netflix.com", Category.OTHERS_ID);
+
+        verify(ruleRepository, never()).upsert(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void find_regraAntigaComOutros_devolveVazio() {
+        Category others = category(null, true);
+        others.setId(Category.OTHERS_ID);
+        when(categoryRepository.findById(Category.OTHERS_ID)).thenReturn(Optional.of(others));
+        rule("padaria", others);
+
+        assertThat(service.find(userId, "padaria")).isEmpty();
+    }
+
+    @Test
+    void find_regraAntigaDeDescricaoVaga_devolveVazioSemConsultar() {
+        rule("pagamento", category(null, true));
+
+        assertThat(service.find(userId, "Pagamento")).isEmpty();
+        verify(ruleRepository, never()).findByUserIdAndDescriptionKey(any(), any());
     }
 }
