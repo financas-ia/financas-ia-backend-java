@@ -33,7 +33,9 @@ import java.util.UUID;
  * <p>Cache Redis {@code ai:cat:<userId>:<hash(descricao sanitizada|tipo)>}, por usuario (as categorias variam),
  * guarda o id da categoria ou {@value #NONE} ("sem sugestao", TTL curto). Redis fora do ar e cache miss. Falha do
  * Gemini (ou do Redis do rate limit) nao e cacheada e vira "sem sugestao" (sugestao e opcional); limite excedido
- * propaga 429. Regra e cache nao consomem cota.
+ * propaga 429. Regra e cache nao consomem cota. Texto sanitizado vago (ex.: transferencia reduzida a "pix") nao vai a
+ * IA nem ao cache. O "sem sugestao" do lote fica em chave propria ({@code ai:cat:batch:...}) e nao afeta a sugestao
+ * individual; os positivos sao compartilhados.
  */
 @Service
 public class CategorizationService {
@@ -51,19 +53,22 @@ public class CategorizationService {
     private final AiRateLimiter rateLimiter;
     private final StringRedisTemplate redis;
     private final AiProperties properties;
+    private final DescriptionClassifier classifier;
 
     public CategorizationService(RuleBasedCategorizationProvider ruleProvider,
                                  GeminiCategorizationProvider geminiProvider,
                                  CategoryCandidates candidates,
                                  AiRateLimiter rateLimiter,
                                  StringRedisTemplate redis,
-                                 AiProperties properties) {
+                                 AiProperties properties,
+                                 DescriptionClassifier classifier) {
         this.ruleProvider = ruleProvider;
         this.geminiProvider = geminiProvider;
         this.candidates = candidates;
         this.rateLimiter = rateLimiter;
         this.redis = redis;
         this.properties = properties;
+        this.classifier = classifier;
     }
 
     public Optional<CategorySuggestion> suggest(UUID userId, String description, TransactionType type) {
@@ -72,7 +77,7 @@ public class CategorizationService {
             return rule;
         }
         String key = DescriptionSanitizer.sanitize(description);
-        if (key.isEmpty()) {
+        if (saysNothing(key)) {
             return Optional.empty();
         }
         String cacheKey = cacheKey(userId, key, type);
@@ -133,7 +138,7 @@ public class CategorizationService {
                 continue;
             }
             String text = DescriptionSanitizer.sanitize(query.description());
-            if (text.isEmpty()) {
+            if (saysNothing(text)) {
                 continue;
             }
             String cached = readCache(cacheKey(userId, text, type));
@@ -149,7 +154,7 @@ public class CategorizationService {
                     .map(CategorizationService::fromAi);
             if (hit.isPresent()) {
                 suggestions.set(i, hit);
-            } else if (!list.isEmpty()) {
+            } else if (!list.isEmpty() && readCache(batchNoneKey(userId, text, type)) == null) {
                 pending.computeIfAbsent(type, t -> new LinkedHashMap<>())
                         .computeIfAbsent(text, t -> new ArrayList<>())
                         .add(i);
@@ -177,9 +182,13 @@ public class CategorizationService {
                 Map<Integer, Optional<Category>> answers = geminiProvider.chooseBatch(texts, categories.get(type));
                 answers.forEach((index, category) -> {
                     String text = texts.get(index);
-                    writeCache(cacheKey(userId, text, type), category.map(c -> c.getId().toString()).orElse(NONE),
-                            category.isPresent() ? config.cacheTtl() : NONE_TTL);
-                    category.ifPresent(c -> group.get(text).forEach(i -> suggestions.set(i, Optional.of(fromAi(c)))));
+                    if (category.isEmpty()) {
+                        writeCache(batchNoneKey(userId, text, type), NONE, NONE_TTL);
+                        return;
+                    }
+                    Category c = category.get();
+                    writeCache(cacheKey(userId, text, type), c.getId().toString(), config.cacheTtl());
+                    group.get(text).forEach(i -> suggestions.set(i, Optional.of(fromAi(c))));
                 });
             } catch (TooManyRequestsException ex) {
                 if (!called) {
@@ -192,6 +201,15 @@ public class CategorizationService {
             }
         }
         return true;
+    }
+
+    /** Vazio ou so palavras genericas: a IA nao teria como distinguir um gasto do outro. */
+    private boolean saysNothing(String sanitized) {
+        return classifier.classify(sanitized).filter(CautionReason.VAGUE::equals).isPresent();
+    }
+
+    private static String batchNoneKey(UUID userId, String text, TransactionType type) {
+        return "ai:cat:batch:" + userId + ":" + hash(text + "|" + type);
     }
 
     private static CategorySuggestion fromAi(Category category) {

@@ -477,4 +477,24 @@ class TransactionCategorizationServiceTest {
                 .isInstanceOf(NotFoundException.class);
         verify(transactionsRepository, never()).revertToOthers(any(), anyCollection(), any(), any());
     }
+
+    @Test
+    void categorize_manterEmOutros_naoEnsinaRegra() {
+        Category others = category(null, CategoryKind.BOTH, true);
+        others.setId(Category.OTHERS_ID);
+        when(categoryRepository.findById(Category.OTHERS_ID)).thenReturn(Optional.of(others));
+        var ruleRepository = mock(com.example.financas.category.repository.CategoryRuleRepository.class);
+        var classifier = new DescriptionClassifier(List.of());
+        var withRules = new TransactionCategorizationService(transactionsRepository, categoryRepository,
+                new CategoryRuleService(ruleRepository, categoryRepository, classifier,
+                        java.time.Clock.systemUTC()), classifier);
+        Transactions a = tx("netflix", "-1.00");
+        locked(List.of(a), a);
+        when(ruleRepository.lockByUserIdAndDescriptionKey(user.getId(), "netflix")).thenReturn(Optional.empty());
+
+        withRules.categorize(request(assign(others, a)), user);
+
+        verify(ruleRepository).lockByUserIdAndDescriptionKey(user.getId(), "netflix");
+        verifyNoMoreInteractions(ruleRepository);
+    }
 }

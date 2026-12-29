@@ -12,6 +12,7 @@ import com.example.financas.user.domain.entity.User;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
@@ -38,6 +39,8 @@ class TransactionCategorizationIT extends PluggyPostgresBase {
     private TransactionCategorizationService categorizationService;
     @Autowired
     private TransactionCrudService crudService;
+    @Autowired
+    private UncategorizedReviewService reviewService;
 
     @AfterEach
     void clean() {
@@ -211,6 +214,8 @@ class TransactionCategorizationIT extends PluggyPostgresBase {
         CategorizeResponseDTO result = UserContext.runAs(person.userId(),
                 () -> categorizationService.undo(requestFor(chosen, id), userOf(person.userId())));
 
+        sync(person, pluggyId, Category.OTHERS_ID);
+
         assertThat(result.appliedIds()).containsExactly(id);
         assertThat(row(pluggyId)).containsEntry("category_id", Category.OTHERS_ID)
                 .containsEntry("category_overridden", false);
@@ -250,5 +255,45 @@ class TransactionCategorizationIT extends PluggyPostgresBase {
         assertThat(result.appliedIds()).containsExactly(id);
         assertThat(row(pluggyId)).containsEntry("category_id", Category.OTHERS_ID)
                 .containsEntry("category_overridden", false);
+    }
+
+    /** Sem Redis nem Gemini: a amostra do dono e resolvida pela regra aprendida. */
+    @Test
+    void review_underRls_showsOnlyOwnGroupsAndRejectsForeignSample() {
+        Person person = seedPerson();
+        Person other = seedPerson();
+        UUID chosen = defaultCategoryId("Lazer");
+        String corrected = "tx-" + UUID.randomUUID();
+        String pending = "tx-" + UUID.randomUUID();
+        String foreign = "tx-" + UUID.randomUUID();
+        sync(person, corrected, Category.OTHERS_ID);
+        sync(person, pending, Category.OTHERS_ID);
+        sync(other, foreign, Category.OTHERS_ID);
+        UserContext.runAs(person.userId(), () -> crudService.update((UUID) row(corrected).get("id"),
+                new UpdateTransactionDTO(null, null, null, null, chosen), userOf(person.userId())));
+        UUID pendingId = (UUID) row(pending).get("id");
+        UUID foreignId = (UUID) row(foreign).get("id");
+
+        var mine = UserContext.runAs(person.userId(),
+                () -> reviewService.groups(PageRequest.of(0, 20), userOf(person.userId())));
+        var theirs = UserContext.runAs(other.userId(),
+                () -> reviewService.groups(PageRequest.of(0, 20), userOf(other.userId())));
+        var suggestions = UserContext.runAs(person.userId(),
+                () -> reviewService.suggest(List.of(pendingId), userOf(person.userId())));
+
+        assertThat(mine.content()).singleElement().satisfies(g -> {
+            assertThat(g.sampleTransactionId()).isEqualTo(pendingId);
+            assertThat(g.count()).isEqualTo(1);
+            assertThat(g.suggestion().categoryId()).isEqualTo(chosen);
+        });
+        assertThat(theirs.content()).singleElement().satisfies(g -> {
+            assertThat(g.sampleTransactionId()).isEqualTo(foreignId);
+            assertThat(g.suggestion()).isNull();
+        });
+        assertThat(suggestions.suggestions()).singleElement()
+                .satisfies(s -> assertThat(s.suggestion().categoryId()).isEqualTo(chosen));
+        assertThatThrownBy(() -> UserContext.runAs(person.userId(),
+                () -> reviewService.suggest(List.of(pendingId, foreignId), userOf(person.userId()))))
+                .isInstanceOf(com.example.financas.shared.exception.NotFoundException.class);
     }
 }
