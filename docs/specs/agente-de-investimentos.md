@@ -18,10 +18,10 @@ O agente deixou de recomendar investimentos e passou a ajudar a pessoa a **enten
 | `GET /investments/market/assets/{code}/history` | Fechamentos dos últimos 3 meses, buscados sob demanda |
 
 Regras:
-1. O Java calcula os números; o Gemini só explica. Texto do modelo que diga o que fazer, ou que traga número ou código fora do contexto, é descartado. No chat, também é descartado o texto que elogie, critique ou compare como melhor ou pior um ativo, uma classe, uma instituição ou a carteira, e o conselho brando sobre comprar, vender, manter ou mudar a carteira, como "considere diversificar" (`filtro-de-recomendacao-no-chat.md`). O filtro usa padrões de texto, então reduz o risco, mas não o elimina.
+1. O Java calcula os números; o Gemini só explica. Texto do modelo que diga o que fazer é descartado. Na explicação da análise, também o que traga número ou código fora do contexto. No chat, só o código de ativo é conferido (vale o que está no contexto ou nas mensagens da pessoa): os números **não são conferidos** (ADR-015; `dados-no-chat-de-investimentos.md`, decisão 5). No chat, também é descartado o texto que elogie, critique ou compare como melhor ou pior um ativo, uma classe, uma instituição ou a carteira, e o conselho brando sobre comprar, vender, manter ou mudar a carteira, como "considere diversificar" (`filtro-de-recomendacao-no-chat.md`). O filtro usa padrões de texto, então reduz o risco, mas não o elimina.
 2. Nome de ativo, emissor e instituição não vai ao Gemini na explicação da análise.
 3. O perfil continua disponível, mas só o nível de experiência é usado, para adaptar a linguagem.
-4. São cotados só os códigos das carteiras ativas, uma vez por dia cada. A consulta com cotação faltando ou com mais de 5 dias pede atualização em segundo plano, no máximo 5 vezes por dia no sistema todo. O teto de 900 consultas por mês continua.
+4. No Explorar ativos e no chat, o histórico de um ativo é buscado sob demanda e usa a mesma cota: no máximo 2 tentativas por ativo e 40 por dia, 500 por mês no sistema todo. Uma pergunta no chat inicia no máximo 3 buscas, uma por ativo, sem esperar a resposta da brapi (`dados-no-chat-de-investimentos.md`). São cotados só os códigos das carteiras ativas, uma vez por dia cada. A consulta com cotação faltando ou com mais de 5 dias pede atualização em segundo plano, no máximo 5 vezes por dia no sistema todo. O teto de 900 consultas por mês continua.
 5. `POST` e `GET /ia/investments/recommendations` e a variável `INVESTMENT_RECOMMENDATION_ENABLED` deixaram de existir.
 6. V32: as recomendações gravadas ficam anônimas, com `deleted_at`, e a aplicação perde o acesso a elas; nada é apagado. V33: `investment_asset`, que só tinha a lista fixa, é removida.
 
@@ -166,7 +166,7 @@ O agente de contas continua vendo o total da categoria "Investimentos", porque �
 
 ### Dados e LGPD
 - Não gravar o que a Pluggy manda e não será usado: `owner`, `number` e `issuerCNPJ`.
-- Ao Gemini vão só: total da carteira, percentual por classe e por posição, nome do ativo tratado, tipo, taxa e vencimento. Nunca vão nome do titular, CPF, número, instituição ou qualquer id.
+- Ao Gemini vão só: total da carteira, percentual por classe e por posição, nome do ativo tratado, tipo, taxa e vencimento. Nunca vão nome do titular, CPF, número, instituição, emissor ou qualquer id. No chat vão também os fatos da análise (só percentuais), os indicadores gravados e, para até 3 ativos citados na pergunta, código, nome, tipo, setor, preço, variação e o resumo do histórico.
 - No máximo 20 posições, por saldo; o restante vira "Outros".
 - O nome do ativo é texto externo. Remover controle, quebras de linha e `<>{}`, mascarar CPF e e-mail e limitar a 60 caracteres. O contexto vai entre delimitadores e é tratado como dado.
 - Os termos do Gemini dizem que, nos serviços **não pagos**, o conteúdo pode ser usado para melhorar produtos e lido por revisores, e pedem que não se envie informação sensível, confidencial ou pessoal. Com dados fictícios do sandbox, isso é aceitável. **Com carteira real, não.**
