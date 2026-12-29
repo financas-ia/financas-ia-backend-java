@@ -123,7 +123,8 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
 
     /** Aplica a categoria so no que continua candidato; marca como escolha do usuario. Devolve quantos mudaram. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("UPDATE Transactions t SET t.categoryId = :categoryId, t.categoryOverridden = true "
+    @Query("UPDATE Transactions t SET t.categoryId = :categoryId, t.categoryOverridden = true, "
+            + "t.categoryByRule = false "
             + "WHERE t.user.id = :userId AND t.id IN :ids AND " + CATEGORIZATION_CANDIDATE)
     int applyCategoryToCandidates(@Param("userId") UUID userId, @Param("ids") Collection<UUID> ids,
                                   @Param("categoryId") UUID categoryId, @Param("othersId") UUID othersId);

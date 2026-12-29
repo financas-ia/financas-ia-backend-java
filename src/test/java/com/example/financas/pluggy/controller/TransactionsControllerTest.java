@@ -73,7 +73,7 @@ class TransactionsControllerTest {
     private TransactionDetailDTO detail() {
         return new TransactionDetailDTO(UUID.randomUUID(), "Mercado", new BigDecimal("-10.00"), "DEBIT",
                 OffsetDateTime.parse("2026-12-01T00:00:00Z"), "12/2026", TransactionSource.MANUAL, cat, "Cat", false, null,
-                com.example.financas.pluggy.domain.dto.TransactionCountsAs.EXPENSE);
+                com.example.financas.pluggy.domain.dto.TransactionCountsAs.EXPENSE, false);
     }
 
     private String body(String amount) {
@@ -225,13 +225,16 @@ class TransactionsControllerTest {
                 new com.example.financas.pluggy.domain.dto.SimilarTransactionsResponseDTO(1, false, false,
                         com.example.financas.category.service.CautionReason.MARKETPLACE,
                         java.util.List.of(new com.example.financas.pluggy.domain.dto.SimilarTransactionDTO(id,
-                                OffsetDateTime.parse("2026-12-01T00:00:00Z"), new BigDecimal("-10.00"), "Amazon", "Conta"))));
+                                OffsetDateTime.parse("2026-12-01T00:00:00Z"), new BigDecimal("-10.00"), "Amazon", "Conta")),
+                        new com.example.financas.pluggy.domain.dto.AutoApplyDTO(false,
+                                com.example.financas.category.service.CautionReason.MARKETPLACE, null)));
 
         mockMvc.perform(get("/transactions/" + id + "/similar"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.total").value(1))
                 .andExpect(jsonPath("$.preselected").value(false))
                 .andExpect(jsonPath("$.caution").value("MARKETPLACE"))
+                .andExpect(jsonPath("$.autoApply.eligible").value(false))
                 .andExpect(jsonPath("$.items[0].account").value("Conta"));
     }
 

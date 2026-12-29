@@ -293,15 +293,17 @@ class RlsIsolationIT extends PostgresIT {
     }
 
     @Test
-    void categoryRule_upsertDuasVezes_mantemUmaLinhaComUltimaCategoriaEHitsSomados() {
+    void categoryRule_insertIfAbsentDuasVezes_mantemUmaLinhaComAPrimeiraCategoria() {
         UUID alimentacao = UUID.fromString("a0000000-0000-7000-8000-000000000002");
         UUID outros = com.example.financas.category.domain.entity.Category.OTHERS_ID;
-        asUser(a, () -> categoryRuleRepository.upsert(UUID.randomUUID(), a.userId(), "padaria", outros, Instant.now()));
-        asUser(a, () -> categoryRuleRepository.upsert(UUID.randomUUID(), a.userId(), "padaria", alimentacao, Instant.now()));
+        assertThat(asUser(a, () -> categoryRuleRepository.insertIfAbsent(UUID.randomUUID(), a.userId(), "padaria",
+                alimentacao, Instant.now()))).isEqualTo(1);
+        assertThat(asUser(a, () -> categoryRuleRepository.insertIfAbsent(UUID.randomUUID(), a.userId(), "padaria",
+                outros, Instant.now()))).isZero();
 
         var rule = asUser(a, () -> categoryRuleRepository.findByUserIdAndDescriptionKey(a.userId(), "padaria")).orElseThrow();
         assertThat(rule.getCategoryId()).isEqualTo(alimentacao);
-        assertThat(rule.getHits()).isEqualTo(2);
+        assertThat(rule.getHits()).isEqualTo(1);
         assertThat(asUser(a, () -> jdbc.queryForObject(
                 "SELECT count(*) FROM category_rule WHERE description_key = 'padaria'", Integer.class))).isEqualTo(1);
         // B com a mesma descricao tem regra propria e nao ve a de A
@@ -313,7 +315,7 @@ class RlsIsolationIT extends PostgresIT {
         UUID cat = UUID.randomUUID();
         asUser(a, () -> jdbc.update("INSERT INTO category (id, owner_id, name, kind, active, created_at, updated_at) "
                 + "VALUES (?, ?, 'Minha', 'EXPENSE', true, now(), now())", cat, a.userId()));
-        asUser(a, () -> categoryRuleRepository.upsert(UUID.randomUUID(), a.userId(), "minha loja", cat, Instant.now()));
+        asUser(a, () -> categoryRuleRepository.insertIfAbsent(UUID.randomUUID(), a.userId(), "minha loja", cat, Instant.now()));
 
         asUser(a, () -> jdbc.update("DELETE FROM category WHERE id = ?", cat));
 
