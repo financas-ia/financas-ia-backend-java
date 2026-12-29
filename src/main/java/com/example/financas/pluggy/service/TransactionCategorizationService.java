@@ -1,11 +1,13 @@
 package com.example.financas.pluggy.service;
 
 import com.example.financas.category.domain.entity.Category;
+import com.example.financas.category.domain.entity.CategoryRule;
 import com.example.financas.category.repository.CategoryRepository;
 import com.example.financas.category.service.CategoryRuleService;
 import com.example.financas.category.service.CautionReason;
 import com.example.financas.category.service.DescriptionClassifier;
 import com.example.financas.category.service.DescriptionNormalizer;
+import com.example.financas.pluggy.domain.dto.AutoApplyDTO;
 import com.example.financas.pluggy.domain.dto.CategorizationCandidateDTO;
 import com.example.financas.pluggy.domain.dto.CategorizeRequestDTO;
 import com.example.financas.pluggy.domain.dto.CategorizeResponseDTO;
@@ -27,6 +29,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -77,10 +80,15 @@ public class TransactionCategorizationService {
                         : DescriptionNormalizer.normalize(c.description()).equals(key))
                 .toList();
 
-        CautionReason caution = classifier.classify(reference.getDescription()).orElse(null);
+        Optional<CategoryRule> rule = categoryRuleService.current(user.getId(), reference.getDescription());
+        CautionReason caution = classifier.classify(reference.getDescription())
+                .orElseGet(() -> rule.filter(r -> r.getConflictAt() != null).map(r -> CautionReason.CONFLICT)
+                        .orElse(null));
+        AutoApplyDTO autoApply = new AutoApplyDTO(caution == null && reference.getCardMovement() == null, caution,
+                rule.map(AutoApplyDTO.Rule::new).orElse(null));
         List<SimilarTransactionDTO> items = matches.stream().limit(MAX_IDS).map(SimilarTransactionDTO::new).toList();
         return new SimilarTransactionsResponseDTO(matches.size(), cut || matches.size() > MAX_IDS,
-                caution == null, caution, items);
+                caution == null, caution, items, autoApply);
     }
 
     /**
@@ -149,18 +157,24 @@ public class TransactionCategorizationService {
     }
 
     /**
-     * Ensina uma sugestao por descricao e categoria. Se o mesmo pedido der categorias diferentes a mesma descricao e
-     * tipo, essa combinacao nao ensina. Descricao vaga e "Outros" sao descartadas pelo {@link CategoryRuleService}.
+     * Registra uma escolha por descricao, tipo e categoria. Se o mesmo pedido der categorias diferentes a mesma
+     * descricao e tipo, essa combinacao nao ensina, mas pausa a regra automatica. Descricao vaga e "Outros" sao
+     * tratados pelo {@link CategoryRuleService}.
      */
     private void learn(UUID userId, Iterable<Lesson> lessons) {
         Map<String, Set<UUID>> categories = new LinkedHashMap<>();
         for (Lesson l : lessons) {
             categories.computeIfAbsent(l.type() + "|" + l.key(), k -> new LinkedHashSet<>()).add(l.categoryId());
         }
-        Set<String> learned = new LinkedHashSet<>();
+        Set<String> done = new LinkedHashSet<>();
         for (Lesson l : lessons) {
-            if (categories.get(l.type() + "|" + l.key()).size() == 1 && learned.add(l.categoryId() + "|" + l.key())) {
-                categoryRuleService.learn(userId, l.description(), l.categoryId());
+            String group = l.type() + "|" + l.key();
+            if (categories.get(group).size() > 1) {
+                if (done.add(group)) {
+                    categoryRuleService.pause(userId, l.description(), l.type());
+                }
+            } else if (done.add(group)) {
+                categoryRuleService.learn(userId, l.description(), l.type(), l.categoryId());
             }
         }
     }

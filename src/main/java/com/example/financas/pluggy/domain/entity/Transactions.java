@@ -83,6 +83,10 @@ public class Transactions {
     @Column(nullable = false)
     private boolean categoryOverridden;
 
+    /** Categoria posta por regra automatica do usuario na importacao; a sincronizacao a preserva. */
+    @Column(nullable = false)
+    private boolean categoryByRule;
+
     /** Nulo quando o lancamento nao tem classificacao; definido so pela importacao. */
     @Enumerated(EnumType.STRING)
     @Column(length = 20)

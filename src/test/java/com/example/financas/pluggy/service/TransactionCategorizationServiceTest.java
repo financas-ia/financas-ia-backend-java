@@ -2,6 +2,7 @@ package com.example.financas.pluggy.service;
 
 import com.example.financas.category.domain.entity.Category;
 import com.example.financas.category.domain.entity.CategoryKind;
+import com.example.financas.category.domain.entity.CategoryRule;
 import com.example.financas.category.repository.CategoryRepository;
 import com.example.financas.category.service.CategoryRuleService;
 import com.example.financas.category.service.CautionReason;
@@ -11,6 +12,7 @@ import com.example.financas.pluggy.domain.dto.CategorizeRequestDTO;
 import com.example.financas.pluggy.domain.dto.CategorizeResponseDTO;
 import com.example.financas.pluggy.domain.dto.SimilarTransactionDTO;
 import com.example.financas.pluggy.domain.dto.SimilarTransactionsResponseDTO;
+import com.example.financas.pluggy.domain.entity.TransactionType;
 import com.example.financas.pluggy.domain.entity.Transactions;
 import com.example.financas.pluggy.repository.TransactionsRepository;
 import com.example.financas.shared.exception.NotFoundException;
@@ -176,10 +178,10 @@ class TransactionCategorizationServiceTest {
                 assign(leisure, bakery)), user);
 
         var order = org.mockito.Mockito.inOrder(ruleService);
-        order.verify(ruleService).learn(user.getId(), "acai", leisure.getId());
-        order.verify(ruleService).learn(user.getId(), "loja", leisure.getId());
-        order.verify(ruleService).learn(user.getId(), "loja", income.getId());
-        order.verify(ruleService).learn(user.getId(), "zoo", leisure.getId());
+        order.verify(ruleService).learn(user.getId(), "acai", TransactionType.DEBIT, leisure.getId());
+        order.verify(ruleService).learn(user.getId(), "loja", TransactionType.DEBIT, leisure.getId());
+        order.verify(ruleService).learn(user.getId(), "loja", TransactionType.CREDIT, income.getId());
+        order.verify(ruleService).learn(user.getId(), "zoo", TransactionType.DEBIT, leisure.getId());
         verifyNoMoreInteractions(ruleService);
     }
 
@@ -245,7 +247,7 @@ class TransactionCategorizationServiceTest {
         assertThat(out.appliedIds()).containsExactly(a.getId(), b.getId());
         verify(transactionsRepository).applyCategoryToCandidates(user.getId(), List.of(a.getId(), b.getId()),
                 leisure.getId(), Category.OTHERS_ID);
-        verify(ruleService).learn(user.getId(), "NETFLIX.COM", leisure.getId());
+        verify(ruleService).learn(user.getId(), "NETFLIX.COM", TransactionType.DEBIT, leisure.getId());
         verifyNoMoreInteractions(ruleService);
     }
 
@@ -274,7 +276,9 @@ class TransactionCategorizationServiceTest {
 
         verify(transactionsRepository, times(2)).applyCategoryToCandidates(eq(user.getId()), anyCollection(), any(),
                 eq(Category.OTHERS_ID));
-        verify(ruleService).learn(user.getId(), "ACADEMIA", health.getId());
+        verify(ruleService).learn(user.getId(), "ACADEMIA", TransactionType.DEBIT, health.getId());
+        // Categorias diferentes para a mesma descricao nao ensinam, mas pausam a regra automatica.
+        verify(ruleService).pause(user.getId(), "LOJA 12", TransactionType.DEBIT);
         verifyNoMoreInteractions(ruleService);
     }
 
@@ -328,5 +332,66 @@ class TransactionCategorizationServiceTest {
         assertThatThrownBy(() -> service.categorize(request(many, more), user))
                 .isInstanceOf(BadRequestException.class);
         verifyNoInteractions(transactionsRepository);
+    }
+
+    private CategoryRule storedRule(TransactionType autoType, java.time.Instant conflictAt) {
+        CategoryRule rule = new CategoryRule();
+        rule.setId(UUID.randomUUID());
+        rule.setCategoryId(leisure.getId());
+        rule.setAutoType(autoType);
+        rule.setConflictAt(conflictAt);
+        when(ruleService.current(user.getId(), "netflix")).thenReturn(Optional.of(rule));
+        return rule;
+    }
+
+    @Test
+    void findSimilar_semRegra_autoApplyElegivel() {
+        Transactions t = reference("netflix", "-1.00");
+
+        var autoApply = service.findSimilar(t.getId(), user).autoApply();
+
+        assertThat(autoApply.eligible()).isTrue();
+        assertThat(autoApply.reason()).isNull();
+        assertThat(autoApply.rule()).isNull();
+    }
+
+    @Test
+    void findSimilar_regraAutomatica_devolveRegraAtiva() {
+        Transactions t = reference("netflix", "-1.00");
+        CategoryRule rule = storedRule(TransactionType.DEBIT, null);
+
+        var autoApply = service.findSimilar(t.getId(), user).autoApply();
+
+        assertThat(autoApply.eligible()).isTrue();
+        assertThat(autoApply.rule().id()).isEqualTo(rule.getId());
+        assertThat(autoApply.rule().categoryId()).isEqualTo(leisure.getId());
+        assertThat(autoApply.rule().active()).isTrue();
+        assertThat(autoApply.rule().conflict()).isFalse();
+    }
+
+    @Test
+    void findSimilar_regraEmConflito_informaConflictSemPreSelecionar() {
+        Transactions t = reference("netflix", "-1.00");
+        storedRule(null, NOW.toInstant());
+
+        SimilarTransactionsResponseDTO out = service.findSimilar(t.getId(), user);
+
+        assertThat(out.caution()).isEqualTo(CautionReason.CONFLICT);
+        assertThat(out.preselected()).isFalse();
+        assertThat(out.autoApply().eligible()).isFalse();
+        assertThat(out.autoApply().reason()).isEqualTo(CautionReason.CONFLICT);
+        assertThat(out.autoApply().rule().active()).isFalse();
+        assertThat(out.autoApply().rule().conflict()).isTrue();
+    }
+
+    @Test
+    void findSimilar_estornoOuIntermediador_naoElegivel() {
+        Transactions refund = reference("netflix", "1.00");
+        refund.setCardMovement(com.example.financas.pluggy.domain.entity.CardMovement.REFUND);
+        Transactions market = reference("Mercado Livre", "-1.00");
+
+        assertThat(service.findSimilar(refund.getId(), user).autoApply().eligible()).isFalse();
+        assertThat(service.findSimilar(market.getId(), user).autoApply().reason())
+                .isEqualTo(CautionReason.MARKETPLACE);
     }
 }

@@ -148,8 +148,8 @@ public class TransactionCrudService {
         t.setCategoryId(category.getId());
         t.setCategoryOverridden(false);
         Transactions saved = transactionsRepository.saveAndFlush(t);
-        // Escolha explicita de categoria ensina a sugestao (mesma transacao).
-        categoryRuleService.learn(user.getId(), saved.getDescription(), category.getId());
+        // Escolha explicita de categoria ensina a sugestao e pode pausar a regra automatica (mesma transacao).
+        categoryRuleService.learn(user.getId(), saved.getDescription(), dto.type(), category.getId());
         return toDetail(saved, category.getName());
     }
 
@@ -188,7 +188,7 @@ public class TransactionCrudService {
         t.setCategoryId(category.getId());
         Transactions saved = transactionsRepository.saveAndFlush(t);
         if (categoryChanged) {
-            categoryRuleService.learn(user.getId(), saved.getDescription(), category.getId());
+            categoryRuleService.learn(user.getId(), saved.getDescription(), type, category.getId());
         }
         return toDetail(saved, category.getName());
     }
@@ -214,10 +214,12 @@ public class TransactionCrudService {
         TransactionCategoryRules.validateKind(category, TransactionCategoryRules.typeOf(t));
         t.setCategoryId(category.getId());
         t.setCategoryOverridden(true);
+        t.setCategoryByRule(false);
         Transactions saved = transactionsRepository.saveAndFlush(t);
         // Pagamento de fatura e estorno nao ensinam; a transacao muda do mesmo jeito.
         if (saved.getCardMovement() == null) {
-            categoryRuleService.learn(user.getId(), saved.getDescription(), category.getId());
+            categoryRuleService.learn(user.getId(), saved.getDescription(),
+                    TransactionCategoryRules.typeOf(saved), category.getId());
         }
         return toDetail(saved, category.getName());
     }

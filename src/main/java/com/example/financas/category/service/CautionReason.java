@@ -4,5 +4,7 @@ package com.example.financas.category.service;
 public enum CautionReason {
     VAGUE,
     TRANSFER,
-    MARKETPLACE
+    MARKETPLACE,
+    /** O usuario divergiu da regra da descricao; vem da regra, nao do classificador. */
+    CONFLICT
 }

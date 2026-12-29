@@ -20,12 +20,20 @@ public record TransactionDetailDTO(
         String categoryName,
         boolean categoryOverridden,
         UUID accountId,
-        TransactionCountsAs countsAs
+        TransactionCountsAs countsAs,
+        boolean categoryByRule
 ) {
+
+    public TransactionDetailDTO(UUID id, String description, BigDecimal amount, String type, OffsetDateTime date,
+                                String monthYear, TransactionSource source, UUID categoryId, String categoryName,
+                                boolean categoryOverridden, UUID accountId, TransactionCountsAs countsAs) {
+        this(id, description, amount, type, date, monthYear, source, categoryId, categoryName, categoryOverridden,
+                accountId, countsAs, false);
+    }
 
     public TransactionDetailDTO(Transactions t, String categoryName, TransactionCountsAs countsAs) {
         this(t.getId(), t.getDescription(), t.getAmount(), t.getType(), t.getDate(), t.getMonthYear(), t.getSource(),
                 t.getCategoryId(), categoryName, t.isCategoryOverridden(),
-                t.getAccount() != null ? t.getAccount().getId() : null, countsAs);
+                t.getAccount() != null ? t.getAccount().getId() : null, countsAs, t.isCategoryByRule());
     }
 }

@@ -74,7 +74,8 @@ public class TransactionsController {
                     + "tipo (DEBIT ou CREDIT) da transacao informada, que entra na lista se ainda for candidata. Ficam de fora "
                     + "lancamentos manuais, pagamentos de fatura, estornos, transferencias proprias e removidos. Do mais recente "
                     + "ao mais antigo, ate 500 itens; total traz o numero real e truncated indica corte. preselected = false "
-                    + "quando caution informa VAGUE, TRANSFER ou MARKETPLACE. Nada e alterado")
+                    + "quando caution informa VAGUE, TRANSFER, MARKETPLACE ou CONFLICT. autoApply diz se a descricao pode virar regra "
+                    + "automatica (eligible), o motivo (reason) e a regra atual, se houver. Nada e alterado")
     @ApiResponse(responseCode = "200", description = "Transacoes iguais")
     @ApiResponse(responseCode = "400", description = "Id invalido")
     @ApiResponse(responseCode = "401", description = "Usuario nao autenticado")

@@ -1,9 +1,15 @@
 package com.example.financas.pluggy.service;
 
+import com.example.financas.category.domain.dto.AutoCategoryRuleDTO;
+import com.example.financas.category.domain.entity.Category;
+import com.example.financas.category.domain.entity.CategoryKind;
+import com.example.financas.category.repository.CategoryRuleRepository;
 import com.example.financas.pluggy.domain.entity.AccountEntity;
 import com.example.financas.pluggy.domain.entity.CardMovement;
+import com.example.financas.pluggy.domain.entity.TransactionType;
 import com.example.financas.pluggy.domain.entity.Transactions;
 import com.example.financas.pluggy.repository.TransactionsRepository;
+import com.example.financas.user.domain.entity.User;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -19,14 +25,20 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class PluggyTransactionStoreTest {
 
+    private static final UUID OWNER = UUID.randomUUID();
+
     @Mock
     private TransactionsRepository repository;
+    @Mock
+    private CategoryRuleRepository ruleRepository;
     @InjectMocks
     private PluggyTransactionStoreImpl store;
 
@@ -145,5 +157,107 @@ class PluggyTransactionStoreTest {
         AccountEntity acc = account();
         when(repository.findByAccount(List.of(acc))).thenReturn(Set.of("p1"));
         assertThat(store.findKnownPluggyIds(List.of(acc))).containsExactly("p1");
+    }
+
+    private static Transactions imported(AccountEntity account, String pluggyId, String description, String amount,
+                                         UUID categoryId) {
+        Transactions t = tx(account, pluggyId, amount, "x", categoryId);
+        User user = new User();
+        user.setId(OWNER);
+        t.setUser(user);
+        t.setDescription(description);
+        t.setType(amount.startsWith("-") ? "DEBIT" : "CREDIT");
+        return t;
+    }
+
+    private UUID automaticRule(TransactionType type, CategoryKind kind) {
+        UUID category = UUID.randomUUID();
+        when(ruleRepository.findAutomaticByUserIds(Set.of(OWNER)))
+                .thenReturn(List.of(new AutoCategoryRuleDTO(OWNER, "netflix com", type, category, kind)));
+        return category;
+    }
+
+    @Test
+    void upsert_novaEmOutrosComRegraAutomatica_recebeCategoriaDaRegra() {
+        AccountEntity acc = account();
+        UUID category = automaticRule(TransactionType.DEBIT, CategoryKind.EXPENSE);
+        Transactions in = imported(acc, "p1", "NETFLIX.COM", "-10.00", Category.OTHERS_ID);
+
+        store.upsert(List.of(in));
+
+        assertThat(in.getCategoryId()).isEqualTo(category);
+        assertThat(in.isCategoryByRule()).isTrue();
+        assertThat(in.isCategoryOverridden()).isFalse();
+    }
+
+    @Test
+    void upsert_500Novas_consultaAsRegrasUmaUnicaVez() {
+        AccountEntity acc = account();
+        automaticRule(TransactionType.DEBIT, CategoryKind.BOTH);
+        List<Transactions> batch = java.util.stream.IntStream.range(0, 500)
+                .mapToObj(i -> imported(acc, "p" + i, "NETFLIX.COM", "-10.00", Category.OTHERS_ID))
+                .toList();
+
+        store.upsert(batch);
+
+        assertThat(batch).allMatch(Transactions::isCategoryByRule);
+        verify(ruleRepository, times(1)).findAutomaticByUserIds(any());
+    }
+
+    @Test
+    void upsert_tipoDiferenteOuCategoriaIncompativel_ficaEmOutros() {
+        AccountEntity acc = account();
+        automaticRule(TransactionType.DEBIT, CategoryKind.BOTH);
+        Transactions credit = imported(acc, "p1", "NETFLIX.COM", "10.00", Category.OTHERS_ID);
+        store.upsert(List.of(credit));
+        assertThat(credit.getCategoryId()).isEqualTo(Category.OTHERS_ID);
+
+        automaticRule(TransactionType.DEBIT, CategoryKind.INCOME);
+        Transactions debit = imported(acc, "p2", "NETFLIX.COM", "-10.00", Category.OTHERS_ID);
+        store.upsert(List.of(debit));
+        assertThat(debit.getCategoryId()).isEqualTo(Category.OTHERS_ID);
+        assertThat(debit.isCategoryByRule()).isFalse();
+    }
+
+    @Test
+    void upsert_identificadaPelaPluggyEstornoOuTransferencia_naoConsultaRegras() {
+        AccountEntity acc = account();
+        UUID fromPluggy = UUID.randomUUID();
+        Transactions known = imported(acc, "p1", "NETFLIX.COM", "-10.00", fromPluggy);
+        Transactions refund = imported(acc, "p2", "NETFLIX.COM", "10.00", Category.OTHERS_ID);
+        refund.setCardMovement(CardMovement.REFUND);
+        Transactions transfer = imported(acc, "p3", "NETFLIX.COM", "-10.00", Category.OTHERS_ID);
+        transfer.setOwnTransfer(true);
+
+        store.upsert(List.of(known, refund, transfer));
+
+        assertThat(known.getCategoryId()).isEqualTo(fromPluggy);
+        verifyNoInteractions(ruleRepository);
+    }
+
+    @Test
+    void upsert_existenteEmOutros_naoAplicaRegra() {
+        AccountEntity acc = account();
+        Transactions existing = imported(acc, "p1", "NETFLIX.COM", "-10.00", Category.OTHERS_ID);
+        when(repository.findByAccountInAndPluggyTransactionsIdIn(any(), any())).thenReturn(List.of(existing));
+
+        store.upsert(List.of(imported(acc, "p1", "NETFLIX.COM", "-10.00", Category.OTHERS_ID)));
+
+        assertThat(existing.getCategoryId()).isEqualTo(Category.OTHERS_ID);
+        verifyNoInteractions(ruleRepository);
+    }
+
+    @Test
+    void upsert_categorizadaPorRegra_mantemACategoriaMesmoComOutraDaPluggy() {
+        AccountEntity acc = account();
+        UUID fromRule = UUID.randomUUID();
+        Transactions existing = imported(acc, "p1", "NETFLIX.COM", "-10.00", fromRule);
+        existing.setCategoryByRule(true);
+        when(repository.findByAccountInAndPluggyTransactionsIdIn(any(), any())).thenReturn(List.of(existing));
+
+        store.upsert(List.of(imported(acc, "p1", "NETFLIX.COM", "-10.00", UUID.randomUUID())));
+
+        assertThat(existing.getCategoryId()).isEqualTo(fromRule);
+        assertThat(existing.isCategoryByRule()).isTrue();
     }
 }
