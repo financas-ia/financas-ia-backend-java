@@ -18,6 +18,7 @@ import com.example.financas.investment.service.EconomicIndicatorService;
 import com.example.financas.investment.service.MarketCatalogService;
 import com.example.financas.investment.service.MentionedAssetService;
 import com.example.financas.investment.service.PortfolioAnalysisService;
+import com.example.financas.pluggy.repository.TransactionsRepository;
 import com.example.financas.shared.exception.TooManyRequestsException;
 import com.example.financas.shared.exception.dto.BadRequestException;
 import com.example.financas.user.domain.entity.User;
@@ -181,7 +182,8 @@ class InvestmentChatServiceTest {
     void chat_assetCitedOnlyInAccountsChat_isNotBroughtAndAccountsGetNoMarketData() {
         FinancialContextBuilder financial = mock(FinancialContextBuilder.class);
         when(financial.build(user.getId())).thenReturn("Despesas: R$ 10,00");
-        ChatService accounts = new ChatService(runner(memory), properties, financial, new ChatPromptFactory());
+        ChatService accounts = new ChatService(runner(memory), properties, financial, new ChatPromptFactory(),
+                mock(TransactionsRepository.class));
 
         accounts.chat("como está a petrobras", user);
         assertThat(lastPrompt).doesNotContain("brapi.dev", "Ativo PETR4", "R$ 41,14");

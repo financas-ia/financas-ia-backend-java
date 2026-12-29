@@ -275,13 +275,17 @@ class CategorizationServiceTest {
         others.setKind(CategoryKind.BOTH);
         others.setActive(true);
         when(candidates.list(userId, TransactionType.DEBIT)).thenReturn(List.of(category, others));
-        when(geminiProvider.chooseBatch(List.of("alfa"), List.of(category))).thenReturn(Map.of(0, Optional.empty()));
-        service.suggestBatch(userId, List.of(debit("alfa")));
-        store.replaceAll((k, v) -> Category.OTHERS_ID.toString());
+        // a sugestao individual grava "Outros" na chave compartilhada com o lote
+        when(geminiProvider.suggest(userId, "alfa", TransactionType.DEBIT)).thenReturn(Optional.of(
+                new CategorySuggestion(Category.OTHERS_ID, "Outros", CategorySuggestion.Source.AI)));
+        service.suggest(userId, "alfa", TransactionType.DEBIT);
+        when(geminiProvider.chooseBatch(List.of("beta"), List.of(category))).thenReturn(Map.of(0, Optional.empty()));
 
-        var result = service.suggestBatch(userId, List.of(debit("alfa")));
+        var result = service.suggestBatch(userId, List.of(debit("alfa"), debit("beta")));
 
-        assertThat(result.suggestions()).containsExactly(Optional.empty());
+        assertThat(store).containsValue(Category.OTHERS_ID.toString());
+        assertThat(result.suggestions()).containsExactly(Optional.empty(), Optional.empty());
+        verify(geminiProvider).chooseBatch(List.of("beta"), List.of(category));
         verify(geminiProvider, times(1)).chooseBatch(any(), any());
     }
 

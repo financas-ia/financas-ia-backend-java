@@ -16,6 +16,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import jakarta.persistence.LockModeType;
 import java.math.BigDecimal;
@@ -109,6 +110,14 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
     List<CategorizationCandidateDTO> findCategorizationCandidates(@Param("userId") UUID userId,
                                                                   @Param("othersId") UUID othersId,
                                                                   Pageable pageable);
+
+    /**
+     * Total de candidatas do usuario (ver {@link #CATEGORIZATION_CANDIDATE}), sem carregar as linhas. Transacao propria
+     * para quem chama fora de uma.
+     */
+    @Transactional(readOnly = true)
+    @Query("SELECT COUNT(t) FROM Transactions t WHERE t.user.id = :userId AND " + CATEGORIZATION_CANDIDATE)
+    long countCategorizationCandidates(@Param("userId") UUID userId, @Param("othersId") UUID othersId);
 
     /** Lancamentos do usuario entre os ids, candidatos ou nao; ids de outro usuario nao voltam. */
     @Query("""

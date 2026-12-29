@@ -1,5 +1,7 @@
 package com.example.financas.ia.controller;
 
+import com.example.financas.ia.domain.dto.ChatActionDTO;
+import com.example.financas.ia.domain.dto.ChatResponseDTO;
 import com.example.financas.ia.service.ChatService;
 import com.example.financas.shared.exception.RestExceptionHandle;
 import com.example.financas.shared.exception.ServiceUnavailableException;
@@ -72,16 +74,29 @@ class ChatControllerTest {
 
     @Test
     void chat_validMessage_returnsOkWithReply() throws Exception {
-        when(chatService.chat("quanto gastei?", user)).thenReturn("Você gastou R$ 10,00");
+        when(chatService.chat("quanto gastei?", user)).thenReturn(new ChatResponseDTO("Você gastou R$ 10,00"));
 
         send("{\"message\":\"quanto gastei?\"}")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.reply").value("Você gastou R$ 10,00"));
+                .andExpect(jsonPath("$.reply").value("Você gastou R$ 10,00"))
+                .andExpect(jsonPath("$.action").doesNotHaveJsonPath());
+    }
+
+    @Test
+    void chat_withReviewAction_returnsTypeAndCount() throws Exception {
+        when(chatService.chat("organize outros", user))
+                .thenReturn(new ChatResponseDTO("ok", ChatActionDTO.reviewUncategorized(12)));
+
+        send("{\"message\":\"organize outros\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reply").value("ok"))
+                .andExpect(jsonPath("$.action.type").value("REVIEW_UNCATEGORIZED"))
+                .andExpect(jsonPath("$.action.count").value(12));
     }
 
     @Test
     void chat_conversationIdInBody_isIgnored() throws Exception {
-        when(chatService.chat(eq("oi"), eq(user))).thenReturn("ola");
+        when(chatService.chat(eq("oi"), eq(user))).thenReturn(new ChatResponseDTO("ola"));
 
         send("{\"message\":\"oi\",\"conversationId\":\"user:outro\"}")
                 .andExpect(status().isOk());

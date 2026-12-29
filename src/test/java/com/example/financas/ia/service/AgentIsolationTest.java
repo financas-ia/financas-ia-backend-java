@@ -7,6 +7,7 @@ import com.example.financas.shared.exception.TooManyRequestsException;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import com.example.financas.investment.domain.dto.MentionedAssetsDTO;
 import com.example.financas.investment.domain.dto.PortfolioAnalysisDTO;
+import com.example.financas.pluggy.repository.TransactionsRepository;
 import com.example.financas.user.domain.entity.User;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -89,7 +90,8 @@ class AgentIsolationTest {
 
         financialContext = mock(FinancialContextBuilder.class);
         when(financialContext.build(any(UUID.class))).thenReturn(ACCOUNTS_DATA);
-        accounts = new ChatService(runner, props, financialContext, new ChatPromptFactory());
+        accounts = new ChatService(runner, props, financialContext, new ChatPromptFactory(),
+                mock(TransactionsRepository.class));
         investmentContext = mock(InvestmentContextBuilder.class);
         givenInvestmentContext(PORTFOLIO_DATA);
         investments = new InvestmentChatService(runner,
@@ -218,14 +220,14 @@ class AgentIsolationTest {
     void chat_accountsReplyWithJudgement_isNotFiltered() {
         modelReply = "Vale a pena rever essa assinatura";
 
-        assertThat(accounts.chat("e essa assinatura?", user)).isEqualTo(modelReply);
+        assertThat(accounts.chat("e essa assinatura?", user).reply()).isEqualTo(modelReply);
     }
 
     @Test
     void chat_accountsReplyWithTicker_isNotFiltered() {
         modelReply = "Compra PETR4 na fatura";
 
-        assertThat(accounts.chat("e essa compra?", user)).isEqualTo(modelReply);
+        assertThat(accounts.chat("e essa compra?", user).reply()).isEqualTo(modelReply);
     }
 
     @Test
@@ -267,7 +269,7 @@ class AgentIsolationTest {
         }
 
         assertThatThrownBy(() -> investments.chat("e LCI?", user)).isInstanceOf(TooManyRequestsException.class);
-        assertThat(accounts.chat("oi", user)).isEqualTo("resposta");
+        assertThat(accounts.chat("oi", user).reply()).isEqualTo("resposta");
     }
 
     @Test
