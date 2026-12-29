@@ -12,8 +12,12 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * Regras aprendidas de categorizacao (ADR-007): a escolha explicita do usuario vira sugestao por descricao
@@ -124,6 +128,20 @@ public class CategoryRuleService {
         }
         return ruleRepository.findByUserIdAndDescriptionKey(userId, DescriptionNormalizer.normalize(description))
                 .filter(rule -> !Category.OTHERS_ID.equals(rule.getCategoryId()));
+    }
+
+    /**
+     * Como {@link #current}, para varias descricoes ja normalizadas e em uma unica consulta, indexado pela chave. Quem
+     * chama deixa de fora as descricoes vagas.
+     */
+    @Transactional(readOnly = true)
+    public Map<String, CategoryRule> currentByKeys(UUID userId, Collection<String> descriptionKeys) {
+        if (descriptionKeys.isEmpty()) {
+            return Map.of();
+        }
+        return ruleRepository.findByUserIdAndDescriptionKeyIn(userId, descriptionKeys).stream()
+                .filter(rule -> !Category.OTHERS_ID.equals(rule.getCategoryId()))
+                .collect(Collectors.toMap(CategoryRule::getDescriptionKey, Function.identity()));
     }
 
     private boolean insert(UUID userId, String key, UUID categoryId) {

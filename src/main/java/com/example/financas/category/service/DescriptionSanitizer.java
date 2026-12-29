@@ -15,6 +15,9 @@ import java.util.regex.Pattern;
  */
 public final class DescriptionSanitizer {
 
+    /** Tamanho maximo do texto que vai ao modelo; a chave das regras (normalizacao) nao e afetada. */
+    public static final int MAX_LENGTH = 80;
+
     private static final Pattern EMAIL = Pattern.compile("[\\p{L}\\p{N}_.+%-]+@[\\p{L}\\p{N}-]+(?:\\.[\\p{L}\\p{N}-]+)+");
     private static final Pattern URL = Pattern.compile("(?i)(?:https?://|www\\.)\\S+");
     private static final Pattern CNPJ = Pattern.compile("\\d{2}\\.?\\d{3}\\.?\\d{3}/?\\d{4}-?\\d{2}");
@@ -26,7 +29,7 @@ public final class DescriptionSanitizer {
     private DescriptionSanitizer() {
     }
 
-    /** Descricao normalizada e sem dado pessoal detectavel; vazio se nao sobra nada util. */
+    /** Descricao normalizada, sem dado pessoal detectavel e cortada em {@value #MAX_LENGTH}; vazio se nada sobra. */
     public static String sanitize(String description) {
         if (description == null) {
             return "";
@@ -50,6 +53,15 @@ public final class DescriptionSanitizer {
                 break;
             }
         }
-        return out.toString();
+        return truncate(out.toString());
+    }
+
+    /** Corta no limite de palavra; uma palavra maior que o limite e cortada no meio. */
+    private static String truncate(String text) {
+        if (text.length() <= MAX_LENGTH) {
+            return text;
+        }
+        int space = text.lastIndexOf(' ', MAX_LENGTH);
+        return text.substring(0, space > 0 ? space : MAX_LENGTH);
     }
 }

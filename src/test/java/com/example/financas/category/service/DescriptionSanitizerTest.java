@@ -46,4 +46,14 @@ class DescriptionSanitizerTest {
         assertThat(DescriptionSanitizer.sanitize(null)).isEmpty();
         assertThat(DescriptionSanitizer.sanitize("a@b.com 123.456.789-09")).isEmpty();
     }
+
+    @Test
+    void sanitize_descricaoLonga_cortaEm80NoLimiteDaPalavra() {
+        String out = DescriptionSanitizer.sanitize("mercado ".repeat(20));
+
+        assertThat(out).isEqualTo("mercado ".repeat(9) + "mercado");
+        assertThat(out.length()).isLessThanOrEqualTo(80);
+        assertThat(DescriptionSanitizer.sanitize("a".repeat(120))).hasSize(80);
+        assertThat(DescriptionNormalizer.normalize("mercado ".repeat(20)).length()).isGreaterThan(80);
+    }
 }

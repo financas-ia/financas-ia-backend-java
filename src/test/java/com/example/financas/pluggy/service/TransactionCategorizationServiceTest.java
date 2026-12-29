@@ -421,4 +421,80 @@ class TransactionCategorizationServiceTest {
         assertThat(service.findSimilar(market.getId(), user).autoApply().reason())
                 .isEqualTo(CautionReason.MARKETPLACE);
     }
+
+    private Transactions applied(Category category) {
+        Transactions t = tx("netflix", "-1.00");
+        t.setCategoryId(category.getId());
+        t.setCategoryOverridden(true);
+        return t;
+    }
+
+    @Test
+    void categorize_manterEmOutros_aplicaEDevolveOId() {
+        Category others = category(null, CategoryKind.BOTH, true);
+        others.setId(Category.OTHERS_ID);
+        when(categoryRepository.findById(Category.OTHERS_ID)).thenReturn(Optional.of(others));
+        Transactions a = tx("netflix", "-1.00");
+        locked(List.of(a), a);
+
+        CategorizeResponseDTO out = service.categorize(request(assign(others, a)), user);
+
+        assertThat(out.appliedIds()).containsExactly(a.getId());
+        verify(transactionsRepository).applyCategoryToCandidates(user.getId(), List.of(a.getId()),
+                Category.OTHERS_ID, Category.OTHERS_ID);
+    }
+
+    @Test
+    void undo_devolveSoOQueContinuaNaCategoriaImportadoEEscolhido() {
+        Transactions ok = applied(leisure);
+        Transactions changed = applied(category(null, CategoryKind.EXPENSE, true));
+        Transactions notChosen = applied(leisure);
+        notChosen.setCategoryOverridden(false);
+        Transactions manual = applied(leisure);
+        manual.setSource(com.example.financas.pluggy.domain.entity.TransactionSource.MANUAL);
+        leisure.setActive(false);
+        locked(List.of(ok, changed, notChosen, manual));
+
+        CategorizeResponseDTO out = service.undo(request(assign(leisure, ok, changed, notChosen, manual)), user);
+
+        assertThat(out.appliedIds()).containsExactly(ok.getId());
+        assertThat(out.skipped()).isEqualTo(3);
+        verify(transactionsRepository).revertToOthers(user.getId(), List.of(ok.getId()), leisure.getId(),
+                Category.OTHERS_ID);
+        verifyNoInteractions(ruleService);
+    }
+
+    @Test
+    void undo_idOuCategoriaDeOutroUsuario_lancaNotFoundSemAlterar() {
+        Category foreign = category(UUID.randomUUID(), CategoryKind.EXPENSE, true);
+        Transactions mine = applied(leisure);
+        Transactions other = applied(leisure);
+        locked(List.of(mine));
+
+        assertThatThrownBy(() -> service.undo(request(assign(leisure, mine, other)), user))
+                .isInstanceOf(NotFoundException.class);
+        assertThatThrownBy(() -> service.undo(request(assign(foreign, mine)), user))
+                .isInstanceOf(NotFoundException.class);
+        verify(transactionsRepository, never()).revertToOthers(any(), anyCollection(), any(), any());
+    }
+
+    @Test
+    void categorize_manterEmOutros_naoEnsinaRegra() {
+        Category others = category(null, CategoryKind.BOTH, true);
+        others.setId(Category.OTHERS_ID);
+        when(categoryRepository.findById(Category.OTHERS_ID)).thenReturn(Optional.of(others));
+        var ruleRepository = mock(com.example.financas.category.repository.CategoryRuleRepository.class);
+        var classifier = new DescriptionClassifier(List.of());
+        var withRules = new TransactionCategorizationService(transactionsRepository, categoryRepository,
+                new CategoryRuleService(ruleRepository, categoryRepository, classifier,
+                        java.time.Clock.systemUTC()), classifier);
+        Transactions a = tx("netflix", "-1.00");
+        locked(List.of(a), a);
+        when(ruleRepository.lockByUserIdAndDescriptionKey(user.getId(), "netflix")).thenReturn(Optional.empty());
+
+        withRules.categorize(request(assign(others, a)), user);
+
+        verify(ruleRepository).lockByUserIdAndDescriptionKey(user.getId(), "netflix");
+        verifyNoMoreInteractions(ruleRepository);
+    }
 }

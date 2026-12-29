@@ -21,6 +21,9 @@ public interface CategoryRuleRepository extends JpaRepository<CategoryRule, UUID
 
     Optional<CategoryRule> findByUserIdAndDescriptionKey(UUID userId, String descriptionKey);
 
+    /** As regras das descricoes informadas, em uma unica consulta. */
+    List<CategoryRule> findByUserIdAndDescriptionKeyIn(UUID userId, Collection<String> descriptionKeys);
+
     /** A regra da descricao, bloqueada ate o fim da transacao para decidir e gravar sem corrida. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT r FROM CategoryRule r WHERE r.userId = :userId AND r.descriptionKey = :descriptionKey")

@@ -110,6 +110,30 @@ public interface TransactionsRepository extends JpaRepository<Transactions, UUID
                                                                   @Param("othersId") UUID othersId,
                                                                   Pageable pageable);
 
+    /** Lancamentos do usuario entre os ids, candidatos ou nao; ids de outro usuario nao voltam. */
+    @Query("""
+            SELECT new com.example.financas.pluggy.domain.dto.CategorizationCandidateDTO(
+             t.id, t.date, t.amount, t.type, t.description, a.name)
+            FROM Transactions t
+            LEFT JOIN t.account a
+            WHERE t.user.id = :userId AND t.id IN :ids
+            """)
+    List<CategorizationCandidateDTO> findCategorizationSummaries(@Param("userId") UUID userId,
+                                                                 @Param("ids") Collection<UUID> ids);
+
+    /**
+     * Desfaz uma aplicacao: devolve a "Outros", sem escolha do usuario, so o importado que continua na categoria
+     * informada e marcado como escolha. Devolve quantos mudaram.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE Transactions t SET t.categoryId = :othersId, t.categoryOverridden = false, "
+            + "t.categoryByRule = false "
+            + "WHERE t.user.id = :userId AND t.id IN :ids "
+            + "AND t.source = com.example.financas.pluggy.domain.entity.TransactionSource.PLUGGY "
+            + "AND t.categoryId = :categoryId AND t.categoryOverridden = true")
+    int revertToOthers(@Param("userId") UUID userId, @Param("ids") Collection<UUID> ids,
+                       @Param("categoryId") UUID categoryId, @Param("othersId") UUID othersId);
+
     /** Lancamentos do usuario entre os ids, bloqueados ate o fim da transacao; ids de outro usuario nao voltam. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT t FROM Transactions t WHERE t.user.id = :userId AND t.id IN :ids ORDER BY t.id")

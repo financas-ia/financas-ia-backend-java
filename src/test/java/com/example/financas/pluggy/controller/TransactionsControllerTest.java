@@ -279,4 +279,26 @@ class TransactionsControllerTest {
         mockMvc.perform(post("/transactions/categorize").contentType(MediaType.APPLICATION_JSON)
                 .content(categorizeBody("\"" + UUID.randomUUID() + "\""))).andExpect(status().isNotFound());
     }
+
+    @Test
+    void undo_ok_retorna200() throws Exception {
+        UUID id = UUID.randomUUID();
+        when(categorizationService.undo(any(), any())).thenReturn(
+                new com.example.financas.pluggy.domain.dto.CategorizeResponseDTO(1, 0, java.util.List.of(id)));
+
+        mockMvc.perform(post("/transactions/categorize/undo").contentType(MediaType.APPLICATION_JSON)
+                        .content(categorizeBody("\"" + id + "\"")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.applied").value(1));
+    }
+
+    @Test
+    void undo_entradaInvalida400_eDeOutroUsuario404() throws Exception {
+        mockMvc.perform(post("/transactions/categorize/undo").contentType(MediaType.APPLICATION_JSON)
+                .content(categorizeBody(""))).andExpect(status().isBadRequest());
+        when(categorizationService.undo(any(), any())).thenThrow(new NotFoundException("nf"));
+
+        mockMvc.perform(post("/transactions/categorize/undo").contentType(MediaType.APPLICATION_JSON)
+                .content(categorizeBody("\"" + UUID.randomUUID() + "\""))).andExpect(status().isNotFound());
+    }
 }
