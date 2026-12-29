@@ -53,6 +53,16 @@ class MarketAssetRepositoryTest {
         save("ZZZZ3", "ZZZZ3 PETROLEO ANTIGO", MarketAssetType.STOCK, false, OLD.minusSeconds(60));
     }
 
+    @Test
+    void findByCodeStartingWithAndTypeAndActiveTrue_returnsOnlyActiveAssetsOfTheRootAndType() {
+        save("PETR3", "PETR3 PETROLEO", MarketAssetType.STOCK, true, NEW);
+        save("PETR34", "PETR34 RECIBO", MarketAssetType.BDR, true, NEW);
+        save("PETR11", "PETR11 ANTIGO", MarketAssetType.STOCK, false, OLD);
+
+        assertThat(assets.findByCodeStartingWithAndTypeAndActiveTrue("PETR", MarketAssetType.STOCK))
+                .extracting(MarketAsset::getCode).containsExactlyInAnyOrder("PETR3", "PETR4");
+    }
+
     private void save(String code, String searchText, MarketAssetType type, boolean active, Instant syncedAt) {
         assets.saveAndFlush(new MarketAsset(code, searchText, searchText, type, null, BigDecimal.TEN, null, active, syncedAt, null));
     }

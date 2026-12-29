@@ -20,6 +20,19 @@ class InvestmentPromptFactoryTest {
     }
 
     @Test
+    void systemPrompt_always_tellsHowToUseMarketData() {
+        assertThat(prompt).contains("informe a data e a fonte", "está sendo buscado ou está desatualizado",
+                "sem julgar, projetar nem explicar a causa", "mostre todos, sem escolher",
+                "só os números do contexto atual", "código de negociação na B3, sem citar",
+                "diga que não indica mudanças", "concentração, vencimentos e classes", "dados do usuário e de mercado");
+    }
+
+    @Test
+    void systemPrompt_always_citesNoAssetCode() {
+        assertThat(InvestmentTextRules.tickers(prompt)).isEmpty();
+    }
+
+    @Test
     void systemPrompt_accountsQuestions_pointsToAccountsAssistant() {
         assertThat(prompt).contains("assistente de contas");
     }

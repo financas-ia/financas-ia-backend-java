@@ -35,6 +35,8 @@ import static org.mockito.Mockito.when;
 
 class InvestmentReplyGuardTest {
 
+    private static final String REPLACEMENT = "texto fixo deste pedido";
+
     private final Logger logger = (Logger) LoggerFactory.getLogger(InvestmentReplyGuard.class);
     private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
 
@@ -53,7 +55,7 @@ class InvestmentReplyGuardTest {
         ChatClientRequest request = new ChatClientRequest(new Prompt(new UserMessage("pergunta sigilosa")), Map.of());
         CallAdvisorChain chain = mock(CallAdvisorChain.class);
         when(chain.nextCall(request)).thenReturn(response);
-        return new InvestmentReplyGuard().adviseCall(request, chain);
+        return new InvestmentReplyGuard(() -> REPLACEMENT).adviseCall(request, chain);
     }
 
     private static ChatClientResponse reply(String text) {
@@ -70,7 +72,7 @@ class InvestmentReplyGuardTest {
     void adviseCall_replacedReply_logsOnlyTheReason(String text, String reason) {
         ChatClientResponse result = advise(reply(text));
 
-        assertThat(result.chatResponse().getResult().getOutput().getText()).isEqualTo(InvestmentReplyGuard.REPLACEMENT);
+        assertThat(result.chatResponse().getResult().getOutput().getText()).isEqualTo(REPLACEMENT);
         assertThat(logs.list).extracting(ILoggingEvent::getFormattedMessage)
                 .containsExactly("Resposta do agente de investimentos trocada: " + reason);
     }
@@ -81,14 +83,14 @@ class InvestmentReplyGuardTest {
         ChatMemory memory = MessageWindowChatMemory.builder().chatMemoryRepository(new InMemoryChatMemoryRepository()).build();
         ChatModel model = prompt -> reply("Considere diversificar a carteira").chatResponse();
         ChatClient client = ChatClient.builder(model)
-                .defaultAdvisors(MessageChatMemoryAdvisor.builder(memory).build(), new InvestmentReplyGuard()).build();
+                .defaultAdvisors(MessageChatMemoryAdvisor.builder(memory).build(), new InvestmentReplyGuard(() -> REPLACEMENT)).build();
 
         String answer = client.prompt().user("o que faço?")
                 .advisors(a -> a.param(ChatMemory.CONVERSATION_ID, "invest:teste")).call().content();
 
-        assertThat(answer).isEqualTo(InvestmentReplyGuard.REPLACEMENT);
+        assertThat(answer).isEqualTo(REPLACEMENT);
         assertThat(memory.get("invest:teste")).extracting(Message::getText)
-                .containsExactly("o que faço?", InvestmentReplyGuard.REPLACEMENT);
+                .containsExactly("o que faço?", REPLACEMENT);
     }
 
     @Test

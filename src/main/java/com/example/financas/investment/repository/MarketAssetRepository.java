@@ -10,11 +10,15 @@ import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 public interface MarketAssetRepository extends JpaRepository<MarketAsset, String> {
 
     Optional<MarketAsset> findByCodeAndActiveTrue(String code);
+
+    /** Ativos de uma empresa pela raiz do codigo (PETR: PETR3 e PETR4). */
+    List<MarketAsset> findByCodeStartingWithAndTypeAndActiveTrue(String root, MarketAssetType type);
 
     /** {@code pattern}: ver {@code SearchText.likePattern}, que escapa os curingas com {@code !}. */
     @Query("select a from MarketAsset a where a.active = true and a.type in :types and a.searchText like :pattern escape '!'")

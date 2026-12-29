@@ -132,7 +132,7 @@ Caminhos a partir de `src/main/java/com/example/financas/`.
 25. Vão ao modelo apenas descrições sanitizadas (`DescriptionSanitizer`, até 80 caracteres cada) e nomes de categorias. Não vão valor, data, conta nem ids.
 26. A resposta é só o número do item e o da categoria. Item desconhecido ou repetido, número fora da lista e "Outros" viram "sem sugestão". Texto malicioso na descrição pode, no pior caso, gerar uma sugestão errada, que o usuário revisa.
 27. Até 30 grupos por chamada, com no máximo uma chamada ao Gemini por tipo. Cada chamada ao Gemini consome uma unidade de uma cota própria, sugerida em 20 por hora. Regra e cache não consomem.
-28. IA indisponível: 200 com as sugestões de regra e cache e `aiAvailable = false`. Cota excedida: 429 com `Retry-After`. A revisão manual funciona nos dois casos.
+28. IA indisponível: 200 com as sugestões de regra e cache e `aiAvailable = false`. Cota excedida antes da primeira chamada: 429 com `Retry-After`; se ela acabar entre um tipo e outro, 200 com o que foi obtido e `aiAvailable = false`. A revisão manual funciona nos dois casos.
 
 ### Efeito em números já calculados
 
@@ -294,7 +294,7 @@ Caminhos a partir de `src/main/java/com/example/financas/`.
 #### Tarefa 11 — Ação estruturada
 
 - `ChatResponseDTO` ganha `action`, omitido do JSON quando nulo: `{ "type": "REVIEW_UNCATEGORIZED", "count": 12 }`. `reply` não muda, e o chat de investimentos nunca envia `action`.
-- O **backend** reconhece o pedido pela mensagem do usuário, combinando um verbo (organizar, categorizar, classificar, arrumar) e um alvo (outros, categorias, transações sem categoria). O modelo não decide a ação, o que torna o resultado testável e imune a texto injetado.
+- O **backend** reconhece o pedido pela mensagem do usuário, combinando um verbo (organizar, categorizar, classificar, arrumar) e um alvo (outros, categorias, transações sem categoria). "Categorizar" e "recategorizar" dispensam o alvo. O modelo não decide a ação, o que torna o resultado testável e imune a texto injetado.
 - O prompt passa a orientar o usuário para a revisão de "Outros", em vez de só recusar, e mantém a proibição de dizer que executou algo.
 - Arquivos/camadas prováveis: `ChatService`, `ChatController`, `ChatPromptFactory`, `ChatResponseDTO`, novo detector em `ia/service/`.
 - Critérios de aceite:
@@ -313,6 +313,14 @@ Caminhos a partir de `src/main/java/com/example/financas/`.
 5. Criar a tela "Organizar Outros": grupos, botão para pedir sugestões, ajuste, confirmação, "manter em Outros" e "desfazer".
 6. Tratar `truncated`, `skipped`, `aiAvailable = false` e 429.
 7. No chat, mostrar um botão para a revisão quando vier `action`, ignorando tipos desconhecidos.
+
+### Detalhes dos contratos
+
+- **Automação:** decidir por `autoApply.eligible`, não por `reason`, que pode vir nulo em fatura e estorno. Há uma regra por descrição: autorizar para o outro tipo substitui a anterior. Com `categoryActive = false` (em `autoApply.rule` e em `GET /categories/rules`), mostrar a regra como sem efeito.
+- **Grupos:** cada grupo traz só `sampleTransactionId`. Os ids para confirmar vêm de `similar`, que devolve até 500.
+- **Sugestões:** até 30 amostras por chamada, e `suggestion` pode ser nulo. `aiAvailable = false` pode ser parcial: manter as sugestões recebidas e avisar que faltou parte. O 429 só ocorre quando a cota acaba antes da primeira chamada à IA.
+- **Aplicar e desfazer:** até 500 ids por chamada, somando as atribuições; grupos maiores exigem mais de uma rodada. `appliedIds` é uma lista única: para desfazer, reagrupar pela categoria enviada. O desfazer também vale para "manter em Outros" e não reativa uma regra pausada pela aplicação.
+- **Chat:** `action` tem o formato `{type, count}`, fica ausente quando não se aplica e nunca vem do chat de investimentos. `count` é o total real e pode passar das 5.000 transações que a revisão analisa.
 
 ## Riscos e decisões
 

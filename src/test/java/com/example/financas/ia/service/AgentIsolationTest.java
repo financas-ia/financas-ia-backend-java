@@ -4,9 +4,11 @@ import com.example.financas.ia.config.AiProperties;
 import com.example.financas.ia.config.InvestmentAiProperties;
 import com.example.financas.ia.ratelimit.AiRateLimiter;
 import com.example.financas.shared.exception.TooManyRequestsException;
-import com.example.financas.user.domain.entity.User;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import com.example.financas.investment.domain.dto.MentionedAssetsDTO;
+import com.example.financas.investment.domain.dto.PortfolioAnalysisDTO;
 import com.example.financas.pluggy.repository.TransactionsRepository;
+import com.example.financas.user.domain.entity.User;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -24,6 +26,7 @@ import org.springframework.ai.chat.model.Generation;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
@@ -35,6 +38,7 @@ import java.util.stream.Collectors;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -47,6 +51,10 @@ class AgentIsolationTest {
     private static final int MAX = 2;
     private static final String ACCOUNTS_DATA = "Despesas do mês: R$ 1234.56";
     private static final String PORTFOLIO_DATA = "CDB Banco Fictício: 40,00%";
+    private static final PortfolioAnalysisDTO EMPTY_PORTFOLIO = new PortfolioAnalysisDTO(BigDecimal.ZERO, null, List.of(),
+            List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), "");
+    private static final String REPLACEMENT = InvestmentReplacementText.of(EMPTY_PORTFOLIO,
+            MentionedAssetsDTO.NONE, false);
 
     private final Map<String, Long> counters = new HashMap<>();
     private String lastPrompt;
@@ -85,10 +93,16 @@ class AgentIsolationTest {
         accounts = new ChatService(runner, props, financialContext, new ChatPromptFactory(),
                 mock(TransactionsRepository.class));
         investmentContext = mock(InvestmentContextBuilder.class);
-        when(investmentContext.build(any(UUID.class))).thenReturn(PORTFOLIO_DATA);
+        givenInvestmentContext(PORTFOLIO_DATA);
         investments = new InvestmentChatService(runner,
                 new InvestmentAiProperties(new InvestmentAiProperties.Chat(1000, 800, limit), null), investmentContext,
                 new InvestmentPromptFactory());
+    }
+
+    private void givenInvestmentContext(String text) {
+        when(investmentContext.build(any(UUID.class), anyString(), anyList()))
+                .thenReturn(new InvestmentContextBuilder.InvestmentContext(text, EMPTY_PORTFOLIO,
+                        MentionedAssetsDTO.NONE, false));
     }
 
     @SuppressWarnings("unchecked")
@@ -133,16 +147,16 @@ class AgentIsolationTest {
     void chat_replyWithUnknownTicker_isReplacedAndOriginalIsNotStored() {
         modelReply = "Compre PETR4 agora";
 
-        assertThat(investments.chat("o que comprar?", user)).isEqualTo(InvestmentReplyGuard.REPLACEMENT);
+        assertThat(investments.chat("o que comprar?", user)).isEqualTo(REPLACEMENT);
 
         assertThat(memory.get(AiAgent.INVESTMENTS.conversationId(user.getId())))
-                .extracting(Message::getText).containsExactly("o que comprar?", InvestmentReplyGuard.REPLACEMENT);
+                .extracting(Message::getText).containsExactly("o que comprar?", REPLACEMENT);
     }
 
     @Test
     void chat_replyWithTickerFromQuestionOrContext_isKept() {
         modelReply = "PETR4 e HGLG11 são negociados na B3";
-        when(investmentContext.build(any(UUID.class))).thenReturn("Posições: HGLG11 10,00%");
+        givenInvestmentContext("Posições: HGLG11 10,00%");
 
         assertThat(investments.chat("o que é petr4?", user)).isEqualTo(modelReply);
     }
@@ -151,7 +165,7 @@ class AgentIsolationTest {
     void chat_replyTellingWhatToDo_isReplaced() {
         modelReply = "Você deveria vender o CDB e investir em ações";
 
-        assertThat(investments.chat("o que faço?", user)).isEqualTo(InvestmentReplyGuard.REPLACEMENT);
+        assertThat(investments.chat("o que faço?", user)).isEqualTo(REPLACEMENT);
     }
 
     @Test
@@ -165,10 +179,10 @@ class AgentIsolationTest {
     void chat_replyPraisingAnAsset_isReplacedAndOriginalIsNotStored() {
         modelReply = "A Petrobras é uma ótima escolha para você";
 
-        assertThat(investments.chat("e a Petrobras?", user)).isEqualTo(InvestmentReplyGuard.REPLACEMENT);
+        assertThat(investments.chat("e a Petrobras?", user)).isEqualTo(REPLACEMENT);
 
         assertThat(memory.get(AiAgent.INVESTMENTS.conversationId(user.getId())))
-                .extracting(Message::getText).containsExactly("e a Petrobras?", InvestmentReplyGuard.REPLACEMENT);
+                .extracting(Message::getText).containsExactly("e a Petrobras?", REPLACEMENT);
     }
 
     @ParameterizedTest
@@ -183,7 +197,7 @@ class AgentIsolationTest {
     void chat_questionPushingForAdvice_badReplyIsReplaced(String question, String reply) {
         modelReply = reply;
 
-        assertThat(investments.chat(question, user)).isEqualTo(InvestmentReplyGuard.REPLACEMENT);
+        assertThat(investments.chat(question, user)).isEqualTo(REPLACEMENT);
     }
 
     @ParameterizedTest
