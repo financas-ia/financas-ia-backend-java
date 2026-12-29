@@ -4,9 +4,13 @@ import com.example.financas.ia.config.AiProperties;
 import com.example.financas.ia.ratelimit.AiRateLimiter;
 import com.example.financas.shared.exception.dto.BadRequestException;
 import com.example.financas.user.domain.entity.User;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.api.Advisor;
 import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.MessageType;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.prompt.ChatOptions;
@@ -28,6 +32,8 @@ import java.util.function.Supplier;
  */
 @Component
 public class AgentChatRunner {
+
+    private static final Logger log = LoggerFactory.getLogger(AgentChatRunner.class);
 
     private final ChatClient chatClient;
     private final AiRateLimiter rateLimiter;
@@ -73,6 +79,22 @@ public class AgentChatRunner {
                     .content();
             return reply == null || reply.isBlank() ? null : reply;
         });
+    }
+
+    /**
+     * Ultimas perguntas do usuario na memoria deste agente, da mais antiga para a mais recente. Falha de leitura vale como
+     * "sem pergunta anterior": nao derruba a conversa.
+     */
+    public List<String> recentQuestions(AiAgent agent, User user, int limit) {
+        try {
+            List<String> questions = this.chatMemory.get(agent.conversationId(user.getId())).stream()
+                    .filter(m -> m.getMessageType() == MessageType.USER && m.getText() != null)
+                    .map(Message::getText).toList();
+            return questions.subList(Math.max(0, questions.size() - limit), questions.size());
+        } catch (RuntimeException e) {
+            log.warn("Memoria do agente nao lida: {}", e.getClass().getSimpleName());
+            return List.of();
+        }
     }
 
     /** Apaga a memoria do usuario so neste agente; idempotente (sem historico nao faz nada). */

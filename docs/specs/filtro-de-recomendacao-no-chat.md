@@ -14,7 +14,7 @@ O filtro compara texto com padrões. Ele **reduz o risco, mas não garante** que
 Duas barreiras, as duas em `src/main/java/com/example/financas/ia/service/`:
 
 1. **Instrução ao modelo** (`InvestmentPromptFactory`): proíbe recomendar e dizer se a carteira é boa ou adequada. Não proíbe com clareza elogiar um ativo ou uma classe. Depende de o modelo obedecer.
-2. **Filtro da resposta** (`InvestmentReplyGuard` + `InvestmentTextRules`): se a resposta falha na conferência, é trocada inteira pelo texto fixo `REPLACEMENT`, antes de ser gravada na memória.
+2. **Filtro da resposta** (`InvestmentReplyGuard` + `InvestmentTextRules`): se a resposta falha na conferência, é trocada inteira por um texto montado em Java, antes de ser gravada na memória. Desde `dados-no-chat-de-investimentos.md`, esse texto traz preço e variação dos ativos citados na última pergunta, quando houver, e números da carteira da pessoa (`InvestmentReplacementText`); antes era a constante `REPLACEMENT`, citada no restante deste documento.
 
 | O filtro de hoje | Situação |
 |---|---|
@@ -51,18 +51,18 @@ As duas últimas linhas são defeitos que já existem. Entram aqui porque a regr
 ### Fora
 - Aplicar `givesAdvice` inteiro ao chat: ele barra palavras soltas, como "considere" e "mantenha", e trocaria respostas úteis como "considere o prazo e os custos".
 - Nova chamada ao Gemini para classificar a resposta: custo, demora e mais um ponto de falha.
-- Mudança de contrato da API. Rota, campos, códigos HTTP e o texto de `REPLACEMENT` ficam iguais.
+- Mudança de contrato da API. Rota, campos e códigos HTTP ficam iguais. O texto de troca mudou depois, em `dados-no-chat-de-investimentos.md`; as regras de texto são as mesmas.
 - Filtro na pergunta da pessoa. Ela pode perguntar o que quiser; só a resposta é conferida.
 - Corrigir a resposta em partes. Ela é trocada inteira, como hoje.
 - `PortfolioExplanationWriter`: `givesAdvice` e `givesCommand` não mudam de comportamento (pergunta 2).
-- Uso do catálogo `market_asset`.
+- Uso do catálogo `market_asset` pelo filtro.
 - **Assistente de contas** (`ChatService`): a instrução dele já proíbe indicar ativo e manda perguntas de investimento para o outro agente. Aplicar o filtro ali barraria conselhos legítimos de orçamento, como "vale a pena rever essa assinatura". O teste `chat_accountsReplyWithTicker_isNotFiltered` continua valendo. A issue #215 pediu para avaliar o filtro no chat de gastos. Avaliado e mantido fora, pelo motivo acima.
 
 ## Regras de negócio
 
 ### 1. Barrar pelo juízo de valor, não pelo nome
 O filtro não tenta reconhecer nomes de empresa. Motivos:
-- `explorar-ativos.md` deixa fora do escopo qualquer uso do catálogo pelo agente de IA.
+- O filtro não consulta o catálogo; quem o usa é o contexto do chat (`dados-no-chat-de-investimentos.md`).
 - Nomes como "Vale", "Oi" e "Natura" são palavras comuns ou fáceis de confundir ("vale lembrar").
 - Citar a empresa não é o problema: "a Petrobras é uma empresa do setor de petróleo" é explicação. O problema é o julgamento, e ele vale também para classe ("FIIs são uma boa opção") e para carteira, que não têm nome no catálogo.
 
@@ -499,5 +499,5 @@ Localmente, só as classes de teste novas ou alteradas, pela skill `/testar`; a 
 **Decisões** (aprovadas em 28/12/2026)
 1. Frases comuns em material educativo que julgam classe ou carteira, como "o Tesouro Selic é ideal para a reserva de emergência" e "sua carteira está bem diversificada", **são barradas**. O modelo ainda pode dizer "costuma ser usado para reserva de emergência" e mostrar os percentuais. O custo é trocar algumas respostas inofensivas.
 2. A explicação da carteira (`PortfolioExplanationWriter`) não usa a regra nova nesta entrega.
-3. O texto fixo não muda.
+3. O texto fixo não mudava nesta entrega. Depois passou a trazer os ativos citados na pergunta e os números da carteira (`dados-no-chat-de-investimentos.md`).
 4. "É importante diversificar" é barrada e "diversificar é importante porque..." passa: a diferença é dizer à pessoa o que fazer ou explicar o conceito.

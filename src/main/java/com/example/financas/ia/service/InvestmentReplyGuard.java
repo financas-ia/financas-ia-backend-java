@@ -14,21 +14,25 @@ import org.springframework.ai.chat.model.Generation;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
  * O agente explica, mas nao recomenda. Resposta que mande comprar ou vender, que de conselho brando sobre a carteira ("considere
  * diversificar"), que elogie, critique ou compare como melhor ou pior, ou com codigo de ativo que nao esta no contexto nem nas
- * perguntas do usuario, e trocada por um texto fixo. O filtro usa padroes de texto: reduz o risco, mas nao o elimina. Roda por
+ * perguntas do usuario, e trocada por um texto montado em Java ({@link InvestmentReplacementText}). Um por pedido: o texto tem
+ * numeros do usuario. O filtro usa padroes de texto: reduz o risco, mas nao o elimina. Roda por
  * dentro do advisor de memoria (que tem ordem menor), entao a original nao e gravada.
  */
 class InvestmentReplyGuard implements CallAdvisor {
 
-    static final String REPLACEMENT = "Não indico investimentos nem digo o que comprar ou vender. Posso explicar conceitos e o que "
-            + "os números da sua carteira mostram, como concentração, vencimentos e riscos. Veja também a opção \"Analisar minha "
-            + "carteira\".";
-
     private static final Logger log = LoggerFactory.getLogger(InvestmentReplyGuard.class);
+
+    private final Supplier<String> replacement;
+
+    InvestmentReplyGuard(Supplier<String> replacement) {
+        this.replacement = replacement;
+    }
 
     @Override
     public ChatClientResponse adviseCall(ChatClientRequest request, CallAdvisorChain chain) {
@@ -52,7 +56,7 @@ class InvestmentReplyGuard implements CallAdvisor {
         // So o motivo: nem a resposta nem a pergunta entram no log.
         log.info("Resposta do agente de investimentos trocada: {}", reason.get());
         return response.mutate().chatResponse(ChatResponse.builder().from(chatResponse)
-                .generations(List.of(new Generation(new AssistantMessage(REPLACEMENT)))).build()).build();
+                .generations(List.of(new Generation(new AssistantMessage(this.replacement.get())))).build()).build();
     }
 
     @Override

@@ -87,6 +87,8 @@ class TransactionCrudServiceTest {
         t.setCategoryId(cat);
         t.setUser(user);
         when(transactionsRepository.findByUserIdAndTransactionId(user.getId(), t.getId())).thenReturn(Optional.of(t));
+        when(transactionsRepository.findByUserIdAndTransactionIdForUpdate(user.getId(), t.getId()))
+                .thenReturn(Optional.of(t));
         return t;
     }
 
@@ -233,7 +235,7 @@ class TransactionCrudServiceTest {
     @Test
     void update_deOutroUsuario_lancaNotFound() {
         UUID id = UUID.randomUUID();
-        when(transactionsRepository.findByUserIdAndTransactionId(user.getId(), id)).thenReturn(Optional.empty());
+        when(transactionsRepository.findByUserIdAndTransactionIdForUpdate(user.getId(), id)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.update(id, new UpdateTransactionDTO("x", null, null, null, null), user))
                 .isInstanceOf(NotFoundException.class);
@@ -389,7 +391,7 @@ class TransactionCrudServiceTest {
     void create_manual_aprendeRegraDaDescricaoComACategoria() {
         service.create(create("10", TransactionType.DEBIT, NOW, food.getId()), user);
 
-        verify(ruleService).learn(user.getId(), "Mercado", food.getId());
+        verify(ruleService).learn(user.getId(), "Mercado", TransactionType.DEBIT, food.getId());
     }
 
     @Test
@@ -398,7 +400,7 @@ class TransactionCrudServiceTest {
 
         assertThatThrownBy(() -> service.create(create("10", TransactionType.DEBIT, NOW, other.getId()), user))
                 .isInstanceOf(NotFoundException.class);
-        verify(ruleService, never()).learn(any(), any(), any());
+        verify(ruleService, never()).learn(any(), any(), any(), any());
     }
 
     @Test
@@ -408,7 +410,7 @@ class TransactionCrudServiceTest {
 
         service.update(t.getId(), new UpdateTransactionDTO("Padaria", null, null, null, other.getId()), user);
 
-        verify(ruleService).learn(user.getId(), "Padaria", other.getId());
+        verify(ruleService).learn(user.getId(), "Padaria", TransactionType.DEBIT, other.getId());
     }
 
     @Test
@@ -417,15 +419,41 @@ class TransactionCrudServiceTest {
 
         service.update(t.getId(), new UpdateTransactionDTO(null, new BigDecimal("7"), null, null, food.getId()), user);
 
-        verify(ruleService, never()).learn(any(), any(), any());
+        verify(ruleService, never()).learn(any(), any(), any(), any());
     }
 
     @Test
-    void update_pluggyTrocaCategoria_naoAprende() {
+    void update_pluggyTrocaCategoria_aprendeSugestao() {
         Transactions t = existing(TransactionSource.PLUGGY, "-10.00", Category.OTHERS_ID);
 
         service.update(t.getId(), new UpdateTransactionDTO(null, null, null, null, food.getId()), user);
 
-        verify(ruleService, never()).learn(any(), any(), any());
+        verify(ruleService).learn(user.getId(), "Orig", TransactionType.DEBIT, food.getId());
+    }
+
+    @Test
+    void update_pluggyEstornoOuPagamentoDeFatura_naoAprende() {
+        for (com.example.financas.pluggy.domain.entity.CardMovement movement
+                : com.example.financas.pluggy.domain.entity.CardMovement.values()) {
+            Transactions t = existing(TransactionSource.PLUGGY, "-10.00", Category.OTHERS_ID);
+            t.setCardMovement(movement);
+
+            assertThat(service.update(t.getId(), new UpdateTransactionDTO(null, null, null, null, food.getId()), user)
+                    .categoryId()).isEqualTo(food.getId());
+        }
+
+        verify(ruleService, never()).learn(any(), any(), any(), any());
+    }
+
+    @Test
+    void update_pluggyCategorizadaPorRegra_correcaoZeraCategoryByRule() {
+        Transactions t = existing(TransactionSource.PLUGGY, "-10.00", UUID.randomUUID());
+        t.setCategoryByRule(true);
+
+        TransactionDetailDTO out = service.update(t.getId(),
+                new UpdateTransactionDTO(null, null, null, null, food.getId()), user);
+
+        assertThat(out.categoryByRule()).isFalse();
+        assertThat(out.categoryOverridden()).isTrue();
     }
 }

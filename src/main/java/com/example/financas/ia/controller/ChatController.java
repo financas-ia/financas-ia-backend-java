@@ -33,7 +33,10 @@ public class ChatController {
                     + "(valores agregados e nomes de categoria; nunca dados pessoais). A conversa é sempre a do "
                     + "usuário autenticado; um identificador de conversa enviado pelo cliente é ignorado. "
                     + "O assistente não executa ações nem responde sobre investimentos, que ficam em "
-                    + "/ia/investments/chat")
+                    + "/ia/investments/chat. Quando a mensagem pede para organizar o que está em \"Outros\" e há "
+                    + "transações disponíveis, a resposta traz action = {\"type\":\"REVIEW_UNCATEGORIZED\",\"count\":N}, "
+                    + "para o aplicativo abrir a revisão; nos demais casos o campo não é enviado. O chat não altera "
+                    + "nenhuma transação")
     @ApiResponse(responseCode = "200", description = "Resposta do assistente")
     @ApiResponse(responseCode = "400", description = "Mensagem vazia ou maior que o limite")
     @ApiResponse(responseCode = "401", description = "Usuário não autenticado")
@@ -41,7 +44,7 @@ public class ChatController {
     @ApiResponse(responseCode = "503", description = "Assistente indisponível no momento")
     public ResponseEntity<ChatResponseDTO> chat(@RequestBody @Valid ChatRequestDTO request,
                                                 @AuthenticationPrincipal User user) {
-        return ResponseEntity.ok(new ChatResponseDTO(this.chatService.chat(request.message(), user)));
+        return ResponseEntity.ok(this.chatService.chat(request.message(), user));
     }
 
     @DeleteMapping("/chat")

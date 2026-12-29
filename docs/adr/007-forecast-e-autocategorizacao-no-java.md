@@ -47,3 +47,12 @@ A autocategorização (RF-06) e o forecasting (RF-07) serão implementados no pr
 - **ADR-003:** substituída parcialmente por esta ADR nos itens RF-06 e RF-07 (decisões 2 e 3 da ADR-003, relativas ao microsserviço Python). A decisão 1 (chatbot RF-09 no back-end Java via Spring AI) permanece válida. Com a aceitação desta ADR, o status da ADR-003 passou a: "Aceito, parcialmente substituído pela ADR-007 nos itens RF-06 (autocategorização) e RF-07 (forecast): as decisões 2 e 3 deste ADR (microsserviço Python) deixam de valer. A decisão 1 (chatbot RF-09 no back-end Java via Spring AI) permanece vigente."
 - **ADR-006:** define as categorias nativas (padrão do sistema e customizadas por usuário) que restringem a saída da autocategorização e viabilizam o forecast por categoria.
 - **ADR-001:** a decisão reforça a adoção de Java/Spring Boot como back-end principal e a familiaridade da equipe com o ecossistema Spring.
+
+## Adendo: regra automática autorizada por descrição
+A autorização prévia por descrição conta como a confirmação exigida pela decisão 2. Só é automática a regra que o usuário autorizou em ação própria, para um tipo (DEBIT ou CREDIT); as demais continuam apenas como sugestão, e a IA nunca aplica categoria.
+
+- Age somente na inserção de transação importada que cairia em "Outros"; a transação fica marcada com `categoryByRule` e mantém a categoria nas sincronizações seguintes, mesmo que a Pluggy passe a identificar outra ou que a regra seja removida.
+- Uma escolha divergente do usuário desliga a automação (conflito) até nova autorização.
+- Descrições genéricas, transferências e intermediadores de compra não podem ter automação.
+
+Especificação: `docs/specs/organizar-categorias.md`.

@@ -161,7 +161,9 @@ Catálogo: 2 consultas por carga, cerca de 44 por mês só com o job e no máxim
 
 ## Fora do escopo
 
-Comparação entre ativos, favoritos, alertas, tempo real, dividendos e indicadores (não estão no plano gratuito), Tesouro Direto e renda fixa, logotipos (viriam de um servidor externo) e qualquer uso do catálogo pelo agente de IA.
+Comparação entre ativos, favoritos, alertas, tempo real, dividendos e indicadores (não estão no plano gratuito), Tesouro Direto e renda fixa, e logotipos (viriam de um servidor externo).
+
+O chat do agente de investimentos usa o catálogo e o histórico dos ativos que a pessoa citar (`dados-no-chat-de-investimentos.md`).
 
 ## Condições para abrir a usuários reais
 

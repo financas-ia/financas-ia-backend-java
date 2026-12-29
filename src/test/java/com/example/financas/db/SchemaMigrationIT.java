@@ -165,6 +165,28 @@ class SchemaMigrationIT extends PostgresIT {
     }
 
     @Test
+    void categoryRule_v39_regraAutomaticaNascePorOpcaoESemNovasPermissoes() {
+        String column = "SELECT is_nullable || ':' || coalesce(column_default, '') FROM information_schema.columns "
+                + "WHERE table_name = ? AND column_name = ?";
+        assertThat(jdbc.queryForObject(column, String.class, "category_rule", "auto_type")).isEqualTo("YES:");
+        assertThat(jdbc.queryForObject(column, String.class, "category_rule", "conflict_at")).isEqualTo("YES:");
+        assertThat(jdbc.queryForObject(column, String.class, "tb_transactions", "category_by_rule"))
+                .isEqualTo("NO:false");
+        assertThat(jdbc.queryForObject(
+                "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'ck_category_rule_auto_type'",
+                String.class)).contains("DEBIT", "CREDIT");
+        assertThat(jdbc.queryForList(
+                "SELECT policyname FROM pg_policies WHERE schemaname = 'public' AND tablename = 'category_rule'",
+                String.class)).containsExactlyInAnyOrder("category_rule_owner", "category_rule_system");
+        for (String role : List.of("financas_app", "financas_system")) {
+            for (String privilege : List.of("SELECT", "INSERT", "UPDATE", "DELETE")) {
+                assertThat(jdbc.queryForObject("SELECT has_table_privilege('" + role + "', 'category_rule', '"
+                        + privilege + "')", Boolean.class)).isTrue();
+            }
+        }
+    }
+
+    @Test
     void marketAsset_v37_appSoLeESistemaGrava() {
         for (String table : List.of("market_asset", "asset_price_history")) {
             assertThat(jdbc.queryForObject("SELECT has_table_privilege('financas_app', '" + table + "', 'SELECT')", Boolean.class)).isTrue();
