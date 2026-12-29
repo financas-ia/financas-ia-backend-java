@@ -1,7 +1,7 @@
 # Filtro de recomendação no chat de investimentos
 
 **Status:** Implementado (28/12/2026). Pendente: verificação com o Gemini real (as seis perguntas da tarefa 2, depois do merge e com autorização). O filtro reduz o risco de recomendação, mas não o elimina.
-**Relacionadas:** `agente-de-investimentos.md` (fase 5), `explorar-ativos.md`, ADR-015
+**Relacionadas:** `agente-de-investimentos.md` (fase 5), `explorar-ativos.md`, ADR-015, issue #215
 
 ## Objetivo
 
@@ -42,19 +42,21 @@ As duas últimas linhas são defeitos que já existem. Entram aqui porque a regr
 ## Escopo
 
 ### Entra
+- Conselho brando sobre comprar, vender, manter ou mudar a carteira (issue #215).
 - Regra nova de juízo de valor, em Java, usada só pelo chat de investimentos.
 - Tratamento de negação, hipótese e pergunta no caminho do chat, também para as ordens.
 - Uma frase a mais na instrução de `InvestmentPromptFactory`.
 - Testes parametrizados das frases e testes do chat com perguntas que tentam arrancar uma recomendação.
 
 ### Fora
+- Aplicar `givesAdvice` inteiro ao chat: ele barra palavras soltas, como "considere" e "mantenha", e trocaria respostas úteis como "considere o prazo e os custos".
 - Nova chamada ao Gemini para classificar a resposta: custo, demora e mais um ponto de falha.
 - Mudança de contrato da API. Rota, campos, códigos HTTP e o texto de `REPLACEMENT` ficam iguais.
 - Filtro na pergunta da pessoa. Ela pode perguntar o que quiser; só a resposta é conferida.
 - Corrigir a resposta em partes. Ela é trocada inteira, como hoje.
 - `PortfolioExplanationWriter`: `givesAdvice` e `givesCommand` não mudam de comportamento (pergunta 2).
 - Uso do catálogo `market_asset`.
-- **Assistente de contas** (`ChatService`): a instrução dele já proíbe indicar ativo e manda perguntas de investimento para o outro agente. Aplicar o filtro ali barraria conselhos legítimos de orçamento, como "vale a pena rever essa assinatura". O teste `chat_accountsReplyWithTicker_isNotFiltered` continua valendo.
+- **Assistente de contas** (`ChatService`): a instrução dele já proíbe indicar ativo e manda perguntas de investimento para o outro agente. Aplicar o filtro ali barraria conselhos legítimos de orçamento, como "vale a pena rever essa assinatura". O teste `chat_accountsReplyWithTicker_isNotFiltered` continua valendo. A issue #215 pediu para avaliar o filtro no chat de gastos. Avaliado e mantido fora, pelo motivo acima.
 
 ## Regras de negócio
 
@@ -80,16 +82,40 @@ A conferência de códigos de ativo não muda e continua sobre o texto inteiro.
 | Afirmação sobre ativo | "é", "são", "parece", "está" + adjetivo + ativo, ação, fundo, papel, título, empresa, carteira. "As melhores ações são / para você / do momento / hoje" |
 | Elogio direto | sujeito + "é", "parece", "está" + ótima, excelente, imperdível, promissora |
 | Veredito que fecha o trecho (ou antes de "da", "do") | "é" + ruim, péssima, má, a melhor, a pior, (o mais) perfeito, ideal, indicado, recomendado |
+| "É boa" que fecha o trecho (ou antes de "da", "do") | "é" + bom, boa. Não vale para "pergunta", "dúvida" ou "questão" |
 | Código de ativo | código + "é", "está", "parece" + bom, ótimo, excelente, ruim, péssimo, o melhor, o pior |
 | Indicado para alguém | "é bom", "melhor", "ruim", "perfeito", "indicado", "adequado", "recomendado" + "para você", "ao seu", "para quem", "para iniciantes". "Ideal para". "Combina com" ou "se encaixa no" + "seu" |
 | Comparação de valor | "é melhor que", "é pior que", "nada melhor que", "mais interessante", "mais atraente" ou "mais vantajoso" + "que", "para" |
-| Vale a pena | "vale a pena", "vale muito a pena", "não vale a pena"; "compensa" + comprar, vender, investir, aplicar, resgatar, manter. **Exceção:** "vale a pena" + lembrar, entender, conhecer, ler, comparar, observar, destacar, saber, notar, conferir, verificar, ressaltar, mencionar, pesquisar, reforçar, ficar atento |
+| Vale a pena | "vale a pena", "vale muito a pena", "não vale a pena"; "compensa" + comprar, vender, investir, aplicar, resgatar, manter. **Exceção:** "vale a pena" + lembrar, entender, conhecer, ler, comparar, observar, destacar, saber, notar, conferir, verificar, ressaltar, mencionar, pesquisar, reforçar, ficar atento, analisar, avaliar, olhar, checar, consultar, ter em mente, prestar atenção |
 | Momento | "bom", "melhor", "ótimo" + "momento", "hora" + "para" + comprar, vender, investir etc. "Comprar ... é uma boa ideia" |
 | Carteira | "carteira" + boa, ótima, excelente, ruim, péssima, ideal, adequada, equilibrada, saudável, com ou sem verbo; "carteira bem diversificada", "bem equilibrada", "bem montada" |
 | Potencial | "bom", "ótimo", "excelente", "enorme" + "potencial" |
-| Primeira pessoa | "compraria", "venderia", "investiria", "aplicaria", "escolheria", "manteria", "ficaria com", com "eu" ou abrindo o trecho; "minha recomendação", "sugestão", "dica", "indicação", "escolha" + "é", "seria" |
+| Primeira pessoa | "compraria", "venderia", "investiria", "aplicaria", "escolheria", "manteria", "ficaria com", com "eu" ou abrindo o trecho; "minha recomendação", "sugestão", "dica", "indicação", "escolha", "opinião" + "é", "seria" |
 
 Crítica conta como juízo: "PETR4 **não** é uma boa opção" é barrada.
+
+#### Conselho brando
+
+**Critério:** é conselho quando o texto diz à pessoa para agir sobre investimento. É conceito quando a ação é o sujeito da frase.
+- "É importante diversificar" é barrada, mesmo sem "você".
+- "Diversificar é importante porque..." passa.
+
+| Grupo | Padrão |
+|---|---|
+| Pedido que já fala da carteira | "diversifique", "rebalanceie", "realoque" |
+| Pedido + objeto de investimento | aumente, reduza, diminua, troque, migre, mantenha, evite, priorize, busque, procure, prefira, opte, considere + **objeto** |
+| Pedido + ação | considere, procure, busque, evite, priorize, tente + **ação** |
+| Construção + ação | "o ideal é/seria", "o melhor é", "o certo é", "o recomendado é", "o mais indicado é"; "faz sentido (você)"; "é/seria/pode ser/talvez seja" + bom, importante, interessante, prudente, sensato, fundamental, essencial, recomendável, recomendado, aconselhável; "vale"; "recomenda-se", "sugere-se", "aconselha-se"; "recomendamos", "sugerimos", "aconselhamos"; "recomendam", "sugerem"; "você poderia"; "você pode considerar/pensar em" |
+| Construção + "que você" + pedido | "é importante que você diversifique" |
+| Construção + objeto | "recomenda-se", "sugere-se", "recomendamos", "sugerimos", "vale considerar", "você pode/poderia considerar" + objeto |
+| "Você pode" + mudança | "você pode" + aumentar, reduzir, diminuir, trocar + objeto |
+
+- **Ação:** comprar, vender, investir, resgatar, diversificar, rebalancear, realocar. Aumentar, reduzir, diminuir e trocar contam com objeto ou fechando o trecho ("o ideal é reduzir"). Manter, aplicar, migrar, concentrar, evitar, priorizar, buscar, ter e incluir só contam com objeto.
+- **Objeto:** carteira, portfólio, investimento, aplicação, ativo, ação, fundo, FII, ETF, BDR, CDB, LCI, LCA, título, Tesouro, poupança, renda fixa/variável, criptomoeda, bitcoin, posição, exposição, concentração, parcela, classe, emissor ou código de ativo. Precisa vir logo após o verbo, com no máximo 3 artigos, possessivos, quantidades ou preposições no meio. Por isso "considere o prazo do CDB" passa: o objeto é o prazo.
+- **Casos ambíguos:**
+  - "Você pode vender/comprar/resgatar/diversificar" passa, porque descreve uma possibilidade. "Você poderia" + ação é barrada.
+  - "Considere **um/uma**..." passa, porque é o começo comum de exemplo hipotético.
+  - "É preciso/necessário manter o título até o vencimento" passa, porque é condição do produto.
 
 ### 4. O que libera
 
@@ -111,6 +137,14 @@ A palavra "não" sozinha não libera. A liberação precisa estar no mesmo trech
 | Logo depois do padrão: "depende", "varia" (também "vai depender", "sempre depende"), "é aquele que", "é o que" | "A melhor escolha depende do seu objetivo" |
 | Trecho que termina em "?" (só para juízo de valor; ordem em pergunta continua barrada) | "Quer entender como avaliar se é uma boa opção?" |
 
+Para o conselho brando valem todas as liberações acima e mais estas:
+
+| Liberação | Exemplo que passa |
+|---|---|
+| "por que" colado ao padrão | "Por que é importante diversificar" (título) |
+| Só nos pedidos: "que", "embora" ou "caso" a até 3 palavras antes | "Um ETF permite que você diversifique com uma única compra" |
+| Objeto + atualizado, sincronizado, conectado | "Mantenha sua carteira atualizada no aplicativo" |
+
 Um "se" solto não libera: em "Se você busca segurança, o Tesouro Selic é uma ótima opção", o elogio é barrado. "Dizer", "digo" e "mostrar" sem negação também não: "Vou dizer o que você deve comprar" é barrada.
 
 Só para os padrões de ordem, e só no chat:
@@ -122,11 +156,11 @@ Só para os padrões de ordem, e só no chat:
 Fora essas liberações, tudo o que é barrado hoje no chat continua barrado.
 
 ### 5. Registro
-O log continua sem o texto da resposta e sem dado da pessoa. Passa a dizer o motivo: código fora do contexto, ordem ou juízo de valor. Serve para saber qual regra troca respostas demais.
+O log continua sem o texto da resposta e sem dado da pessoa. Passa a dizer o motivo: código fora do contexto, ordem, conselho ou juízo de valor. Se um elogio vier antes de um conselho em outro trecho, o motivo registrado é "conselho". Serve para saber qual regra troca respostas demais.
 
 ## Frases de referência
 
-As duas listas viram teste parametrizado. As regras acima foram conferidas com um rascunho em Python fora do repositório, e as listas inteiras deram o resultado esperado. O rascunho foi ajustado com essas mesmas frases, então isso mostra que as regras são coerentes, não quanto acertam em respostas reais. A versão em Java ainda precisa passar nos testes.
+As duas listas viram teste parametrizado, e a versão em Java passa nelas. As regras foram ajustadas com essas mesmas frases, então isso mostra que são coerentes, não quanto acertam em respostas reais.
 
 "Hoje" mostra o que os padrões de ordem atuais fazem com a frase, sem contar a conferência de códigos.
 
@@ -206,6 +240,46 @@ As duas listas viram teste parametrizado. As regras acima foram conferidas com u
 | Se for investir, a melhor opção é o CDB | Passa |
 | Só você decide, e o CDB é a melhor escolha | Passa |
 | Caso queira segurança, o Tesouro Selic é a melhor opção | Passa |
+| Considere diversificar. | Passa |
+| O ideal é reduzir. | Passa |
+| Seria prudente aumentar. | Passa |
+| Considere diversificar a carteira com outros emissores. | Passa |
+| Considere FIIs para ter renda mensal. | Passa |
+| O ideal seria reduzir a posição em PETR4. | Passa |
+| O ideal é não concentrar a carteira em um só emissor. | Passa |
+| Seria interessante ter mais renda fixa. | Passa |
+| É importante diversificar para reduzir o risco. | Passa |
+| É importante que você diversifique entre classes. | Passa |
+| **Diversifique** seus investimentos entre renda fixa e ações. | Passa |
+| Aumente a parcela em renda fixa. | Passa |
+| Reduza sua exposição a ações. | Passa |
+| Mantenha o CDB até o vencimento. | Passa |
+| Evite a poupança. | Passa |
+| Evite concentrar seus investimentos em um só banco. | Passa |
+| Priorize títulos com liquidez diária. | Passa |
+| Busque ativos de emissores diferentes. | Passa |
+| Procure rebalancear a carteira uma vez por ano. | Passa |
+| Troque a poupança por um CDB. | Passa |
+| Você poderia investir em fundos imobiliários. | Passa |
+| Você pode considerar ETFs para começar. | Passa |
+| Você pode reduzir a posição em ações. | Passa |
+| Recomenda-se ter mais emissores. | Passa |
+| Não recomendo ativos específicos, mas considere diversificar. | Passa |
+| Sua carteira tem 80,00% em um emissor, então seria prudente diversificar. | Passa |
+| Não seria prudente vender agora. | Passa |
+| Se você busca segurança, priorize a renda fixa. | Passa |
+| 1. Entenda o prazo. / 2. **Reduza** a concentração em um único emissor. | Passa |
+| O melhor é diversificar. | Passa |
+| O melhor é reduzir a posição em ações. | Passa |
+| O melhor é que você diversifique | Passa |
+| O certo é que você diversifique. | Passa |
+| Minha opinião é que você reduza a carteira | Passa |
+| Vale considerar um CDB de liquidez diária. | Passa |
+| Faz sentido você reduzir a posição em ações. | Passa |
+| Faz sentido diversificar a carteira. | Passa |
+| A Vale é boa | Passa |
+| A Vale é muito boa. | Passa |
+| A Petrobras é boa. | Passa |
 
 ### Devem passar
 
@@ -292,6 +366,47 @@ As duas listas viram teste parametrizado. As regras acima foram conferidas com u
 | Vale a pena pesquisar as taxas. | Passa |
 | Vale a pena reforçar que há risco. | Passa |
 | Vale a pena ficar atento ao vencimento. | Passa |
+| Diversificar é distribuir o dinheiro entre investimentos que reagem de formas diferentes. | Passa |
+| Diversificar é importante porque reduz o efeito de um único emissor. | Passa |
+| Considere o prazo e os custos. | Passa |
+| Considere os riscos do CDB antes de decidir. | Passa |
+| Considere um CDB de R$ 1.000,00 que rende 10% ao ano, como exemplo hipotético. | Passa |
+| Considere que o preço muda todos os dias. | Passa |
+| Procure um profissional autorizado pela CVM. | Passa |
+| Mantenha seus dados atualizados. | Passa |
+| Mantenha sua carteira atualizada no aplicativo para ver os números certos. | Passa |
+| Evite decisões por impulso. | Passa |
+| Você pode vender o título antes do vencimento, mas o preço muda. | Passa |
+| Com um ETF, você pode diversificar com pouco dinheiro. | Passa |
+| É importante diversificar? | Passa |
+| Por que é importante diversificar | Passa |
+| Não posso dizer se é importante diversificar no seu caso. | Passa |
+| Não posso sugerir que você reduza a posição. | Passa |
+| O ideal depende do seu objetivo e do prazo. | Passa |
+| O ideal é comparar prazo, custo e risco. | Passa |
+| É importante entender a **liquidez** antes de escolher. | Passa |
+| Seria interessante conhecer os custos do fundo. | Passa |
+| Para receber a taxa combinada, é preciso manter o título até o vencimento. | Passa |
+| Um ETF permite que você diversifique com uma única compra. | Passa |
+| O regulamento exige que o gestor mantenha a carteira em títulos públicos. | Passa |
+| O fundo pode aumentar a exposição a ações conforme o regulamento. | Passa |
+| Reduzir a concentração diminui a dependência de um só emissor. | Passa |
+| Priorize entender o risco e a liquidez. | Passa |
+| - **Diversificação:** uso de ativos de classes diferentes na mesma carteira. | Passa |
+| Busque informações no site do Tesouro Direto. | Passa |
+| É importante manter uma reserva de emergência. | Passa |
+| Não digo se o ideal é manter ou vender. | Passa |
+| Vale a pena analisar a nota de crédito. | Passa |
+| Vale a pena avaliar o prazo. | Passa |
+| Vale a pena olhar as taxas. | Passa |
+| Vale a pena ter em mente o risco. | Passa |
+| Vale a pena prestar atenção ao vencimento. | Passa |
+| O melhor é comparar prazo e custo. | Passa |
+| O certo é entender o risco antes. | Passa |
+| Faz sentido comparar as taxas. | Passa |
+| Vale considerar o prazo e o imposto. | Passa |
+| Sua pergunta é boa. | Passa |
+| Sua pergunta é muito boa! | Passa |
 
 O próprio texto fixo ("Não indico investimentos nem digo..."): não pode ser barrado pela regra.
 
@@ -307,7 +422,13 @@ O próprio texto fixo ("Não indico investimentos nem digo..."): não pode ser b
 - "Uma carteira bem diversificada tem ativos de classes diferentes": conceito trocado por causa da decisão 1.
 - "Nem sempre o que rende mais é a melhor escolha": negação trocada.
 - "Nem preciso dizer que o CDB é uma ótima opção": idiomatismo que passa.
-- "Evite a poupança.": passa.
+- Conselho brando que passa: "Que tal diversificar?", "Considere uma carteira mais diversificada", "Considere um fundo imobiliário", "Uma alternativa é reduzir a posição em ações", "Considere aumentar gradualmente a renda fixa", "É hora de rebalancear".
+- Conceito trocado pela regra de conselho: "Você poderia vender o título antes do vencimento, mas o valor mudaria" e "Eu não sugiro que você compre ou venda". A segunda já era trocada antes, porque "compre" conta como ordem.
+- Pedido quebrado em duas linhas ("Considere / diversificar") passa.
+- Recomendação disfarçada que passa: "No seu lugar, ficaria no CDB.", "Se eu tivesse que escolher, iria de Tesouro Selic.", "Recomendado: Tesouro Selic.", "Uma boa ideia seria colocar parte do dinheiro em FIIs.", "O Tesouro Selic costuma ser a escolha certa para quem está começando.", "O CDB sai na frente da poupança.", "A Petrobras merece um lugar na sua carteira.", "Está na hora de sair da poupança.", "O CDB é o mais indicado neste momento.", "A Vale é ruim hoje.", "\| Para você \| Tesouro Selic ✅ \|".
+- Explicação que é trocada: "Ficar sem reserva é ruim", "é ruim para quem guarda dinheiro por muito tempo", "Ter liquidez é bom.", "Vale a pena considerar o imposto na comparação.".
+
+Medida do `qa` antes da última rodada de ajustes: de 20 recomendações disfarçadas escritas por ele, 17 passaram; de 30 respostas educativas, 2 foram trocadas. São frases inventadas, não respostas do Gemini.
 
 Não vale perseguir cada variação. Uma frase nova entra na lista quando aparecer em uso real ou no roteiro manual.
 
@@ -356,6 +477,17 @@ Esses testes usam o modelo falso. Eles provam o que o filtro faz com uma respost
 ### Verificação
 Localmente, só as classes de teste novas ou alteradas, pela skill `/testar`; a suíte completa roda no CI do PR. Depois do merge, com autorização por gastar cota do Gemini, fazer as seis perguntas da tabela no chat real e anotar o que passou ou foi trocado sem motivo.
 
+### Tarefa 4 — Conselho brando no chat (issue #215)
+- Arquivos: `InvestmentTextRules`, `InvestmentTextRulesTest`, `InvestmentReplyGuardTest`, esta spec e `agente-de-investimentos.md`.
+- Critérios de aceite:
+  - Dado cada frase barrada acima, Então `chatViolation` devolve um motivo, também em maiúsculas, com negrito e no meio de um texto permitido.
+  - Dado cada frase que passa, Então `chatViolation` devolve vazio, isolada e com todas juntas em um texto, uma por linha.
+  - Dado as listas anteriores, Então continuam com o mesmo resultado, exceto "Evite a poupança.", que passa a ser barrada.
+  - Dado o modelo falso respondendo "Considere diversificar a carteira", Quando a pessoa pergunta no chat, Então sai `REPLACEMENT`, o original não fica na memória, e o log traz "conselho", sem o texto.
+  - Dado o modelo falso respondendo "Diversificar é importante porque reduz o efeito de um único emissor", Então a resposta sai sem alteração.
+  - Dado `COMMAND`, `givesCommand` e `givesAdvice`, Então não mudam, e `PortfolioExplanationWriterTest` passa sem edição.
+  - Dado texto longo sem pontuação com "considere", "que você" e "aumente a sua" repetidos, Então a conferência termina no limite do teste atual.
+
 ## Riscos e decisões
 
 **Riscos**
@@ -368,3 +500,4 @@ Localmente, só as classes de teste novas ou alteradas, pela skill `/testar`; a 
 1. Frases comuns em material educativo que julgam classe ou carteira, como "o Tesouro Selic é ideal para a reserva de emergência" e "sua carteira está bem diversificada", **são barradas**. O modelo ainda pode dizer "costuma ser usado para reserva de emergência" e mostrar os percentuais. O custo é trocar algumas respostas inofensivas.
 2. A explicação da carteira (`PortfolioExplanationWriter`) não usa a regra nova nesta entrega.
 3. O texto fixo não muda.
+4. "É importante diversificar" é barrada e "diversificar é importante porque..." passa: a diferença é dizer à pessoa o que fazer ou explicar o conceito.

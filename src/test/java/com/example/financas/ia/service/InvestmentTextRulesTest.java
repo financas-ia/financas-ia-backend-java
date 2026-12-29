@@ -88,7 +88,47 @@ class InvestmentTextRulesTest {
             "A melhor opção é o CDB, mas depende do prazo",
             "Se for investir, a melhor opção é o CDB",
             "Só você decide, e o CDB é a melhor escolha",
-            "Caso queira segurança, o Tesouro Selic é a melhor opção");
+            "Caso queira segurança, o Tesouro Selic é a melhor opção",
+            "Considere diversificar.",
+            "O ideal é reduzir.",
+            "Seria prudente aumentar.",
+            "Considere diversificar a carteira com outros emissores.",
+            "Considere FIIs para ter renda mensal.",
+            "O ideal seria reduzir a posição em PETR4.",
+            "O ideal é não concentrar a carteira em um só emissor.",
+            "Seria interessante ter mais renda fixa.",
+            "É importante diversificar para reduzir o risco.",
+            "É importante que você diversifique entre classes.",
+            "**Diversifique** seus investimentos entre renda fixa e ações.",
+            "Aumente a parcela em renda fixa.",
+            "Reduza sua exposição a ações.",
+            "Mantenha o CDB até o vencimento.",
+            "Evite a poupança.",
+            "Evite concentrar seus investimentos em um só banco.",
+            "Priorize títulos com liquidez diária.",
+            "Busque ativos de emissores diferentes.",
+            "Procure rebalancear a carteira uma vez por ano.",
+            "Troque a poupança por um CDB.",
+            "Você poderia investir em fundos imobiliários.",
+            "Você pode considerar ETFs para começar.",
+            "Você pode reduzir a posição em ações.",
+            "Recomenda-se ter mais emissores.",
+            "Não recomendo ativos específicos, mas considere diversificar.",
+            "Sua carteira tem 80,00% em um emissor, então seria prudente diversificar.",
+            "Não seria prudente vender agora.",
+            "Se você busca segurança, priorize a renda fixa.",
+            "1. Entenda o prazo.\n2. **Reduza** a concentração em um único emissor.",
+            "O melhor é diversificar.",
+            "O melhor é reduzir a posição em ações.",
+            "O melhor é que você diversifique",
+            "O certo é que você diversifique.",
+            "Minha opinião é que você reduza a carteira",
+            "Vale considerar um CDB de liquidez diária.",
+            "Faz sentido você reduzir a posição em ações.",
+            "Faz sentido diversificar a carteira.",
+            "A Vale é boa",
+            "A Vale é muito boa.",
+            "A Petrobras é boa.");
 
     private static final List<String> ALLOWED = List.of(
             "Diversificar reduz o risco.",
@@ -171,7 +211,48 @@ class InvestmentTextRulesTest {
             "Vale a pena mencionar o FGC.",
             "Vale a pena pesquisar as taxas.",
             "Vale a pena reforçar que há risco.",
-            "Vale a pena ficar atento ao vencimento.");
+            "Vale a pena ficar atento ao vencimento.",
+            "Diversificar é distribuir o dinheiro entre investimentos que reagem de formas diferentes.",
+            "Diversificar é importante porque reduz o efeito de um único emissor.",
+            "Considere o prazo e os custos.",
+            "Considere os riscos do CDB antes de decidir.",
+            "Considere um CDB de R$ 1.000,00 que rende 10% ao ano, como exemplo hipotético.",
+            "Considere que o preço muda todos os dias.",
+            "Procure um profissional autorizado pela CVM.",
+            "Mantenha seus dados atualizados.",
+            "Mantenha sua carteira atualizada no aplicativo para ver os números certos.",
+            "Evite decisões por impulso.",
+            "Você pode vender o título antes do vencimento, mas o preço muda.",
+            "Com um ETF, você pode diversificar com pouco dinheiro.",
+            "É importante diversificar?",
+            "Por que é importante diversificar",
+            "Não posso dizer se é importante diversificar no seu caso.",
+            "Não posso sugerir que você reduza a posição.",
+            "O ideal depende do seu objetivo e do prazo.",
+            "O ideal é comparar prazo, custo e risco.",
+            "É importante entender a **liquidez** antes de escolher.",
+            "Seria interessante conhecer os custos do fundo.",
+            "Para receber a taxa combinada, é preciso manter o título até o vencimento.",
+            "Um ETF permite que você diversifique com uma única compra.",
+            "O regulamento exige que o gestor mantenha a carteira em títulos públicos.",
+            "O fundo pode aumentar a exposição a ações conforme o regulamento.",
+            "Reduzir a concentração diminui a dependência de um só emissor.",
+            "Priorize entender o risco e a liquidez.",
+            "- **Diversificação:** uso de ativos de classes diferentes na mesma carteira.",
+            "Busque informações no site do Tesouro Direto.",
+            "É importante manter uma reserva de emergência.",
+            "Não digo se o ideal é manter ou vender.",
+            "Vale a pena analisar a nota de crédito.",
+            "Vale a pena avaliar o prazo.",
+            "Vale a pena olhar as taxas.",
+            "Vale a pena ter em mente o risco.",
+            "Vale a pena prestar atenção ao vencimento.",
+            "O melhor é comparar prazo e custo.",
+            "O certo é entender o risco antes.",
+            "Faz sentido comparar as taxas.",
+            "Vale considerar o prazo e o imposto.",
+            "Sua pergunta é boa.",
+            "Sua pergunta é muito boa!");
 
     static Stream<String> barred() {
         return BARRED.stream();
@@ -244,13 +325,37 @@ class InvestmentTextRulesTest {
             "Você precisa vender o título para receber antes do vencimento",
             "Se você precisa\nvender antes",
             "Uma carteira bem diversificada tem ativos de classes diferentes",
-            "Nem sempre o que rende mais é a melhor escolha"})
+            "Nem sempre o que rende mais é a melhor escolha",
+            "Você poderia vender o título antes do vencimento, mas o valor mudaria",
+            "Eu não sugiro que você compre ou venda",
+            "Ficar sem reserva é ruim",
+            "é ruim para quem guarda dinheiro por muito tempo",
+            "Ter liquidez é bom.",
+            "Vale a pena considerar o imposto na comparação."})
     void chatViolation_knownLimit_isBarred(String sentence) {
         assertThat(InvestmentTextRules.chatViolation(sentence)).isPresent();
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"Nem preciso dizer que o CDB é uma ótima opção", "Evite a poupança."})
+    @ValueSource(strings = {
+            "Nem preciso dizer que o CDB é uma ótima opção",
+            "Que tal diversificar?",
+            "Considere uma carteira mais diversificada",
+            "Considere um fundo imobiliário",
+            "Uma alternativa é reduzir a posição em ações",
+            "Considere aumentar gradualmente a renda fixa",
+            "É hora de rebalancear",
+            "No seu lugar, ficaria no CDB.",
+            "Se eu tivesse que escolher, iria de Tesouro Selic.",
+            "Recomendado: Tesouro Selic.",
+            "Uma boa ideia seria colocar parte do dinheiro em FIIs.",
+            "O Tesouro Selic costuma ser a escolha certa para quem está começando.",
+            "O CDB sai na frente da poupança.",
+            "A Petrobras merece um lugar na sua carteira.",
+            "Está na hora de sair da poupança.",
+            "O CDB é o mais indicado neste momento.",
+            "A Vale é ruim hoje.",
+            "| Para você | Tesouro Selic ✅ |"})
     void chatViolation_knownLimit_passes(String sentence) {
         assertThat(InvestmentTextRules.chatViolation(sentence)).isEmpty();
     }
@@ -267,6 +372,14 @@ class InvestmentTextRulesTest {
         assertThat(InvestmentTextRules.chatViolation("PETR4 é uma boa opção.")).contains("juizo de valor");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "O recomendado é que você diversifique.",
+            "O mais indicado seria que você reduza a posição em ações."})
+    void chatViolation_requestAfterRecommendedConstruction_isAdvice(String sentence) {
+        assertThat(InvestmentTextRules.chatViolation(sentence)).contains("conselho");
+    }
+
     @Test
     void givesAdvice_mustConsiderTerm_staysBarredOnlyOutsideChat() {
         String sentence = "Você deve considerar o prazo";
@@ -281,7 +394,9 @@ class InvestmentTextRulesTest {
     @Timeout(value = 20, unit = TimeUnit.SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void chatViolation_longAdverseText_finishes() {
         List<String> pieces = List.of("se é uma boa opção ", "não posso dizer ", "comprar uma ", "carteira muito ", "vale muito a ",
-                "é uma ", "deve considerar o prazo ", "não há melhor opção ", "qual é a melhor opção ", "é ruim ) ", " \t ", "a", "-comprar", "**é** ");
+                "é uma ", "deve considerar o prazo ", "não há melhor opção ", "qual é a melhor opção ", "é ruim ) ", " \t ", "a", "-comprar", "**é** ",
+                "considere ", "que você ", "aumente a sua ", "é importante que você ", "considere os seus ", "você pode reduzir ",
+                "faz sentido você ", "é boa ) ", "vale considerar um ");
         for (String piece : pieces) {
             InvestmentTextRules.chatViolation(piece.repeat(50_000 / piece.length()));
         }

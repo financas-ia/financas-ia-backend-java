@@ -10,11 +10,18 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.slf4j.LoggerFactory;
+import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.ChatClientRequest;
 import org.springframework.ai.chat.client.ChatClientResponse;
+import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
 import org.springframework.ai.chat.client.advisor.api.CallAdvisorChain;
+import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.chat.memory.InMemoryChatMemoryRepository;
+import org.springframework.ai.chat.memory.MessageWindowChatMemory;
 import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
@@ -58,6 +65,7 @@ class InvestmentReplyGuardTest {
             HGLG11 rende bem | codigo fora do contexto
             Venda tudo | ordem
             Sua carteira está ótima | juizo de valor
+            Considere diversificar a carteira | conselho
             """)
     void adviseCall_replacedReply_logsOnlyTheReason(String text, String reason) {
         ChatClientResponse result = advise(reply(text));
@@ -65,6 +73,29 @@ class InvestmentReplyGuardTest {
         assertThat(result.chatResponse().getResult().getOutput().getText()).isEqualTo(InvestmentReplyGuard.REPLACEMENT);
         assertThat(logs.list).extracting(ILoggingEvent::getFormattedMessage)
                 .containsExactly("Resposta do agente de investimentos trocada: " + reason);
+    }
+
+    /** Montado como em producao: o guard roda por dentro do advisor de memoria. */
+    @Test
+    void adviseCall_softAdvice_originalIsNotStored() {
+        ChatMemory memory = MessageWindowChatMemory.builder().chatMemoryRepository(new InMemoryChatMemoryRepository()).build();
+        ChatModel model = prompt -> reply("Considere diversificar a carteira").chatResponse();
+        ChatClient client = ChatClient.builder(model)
+                .defaultAdvisors(MessageChatMemoryAdvisor.builder(memory).build(), new InvestmentReplyGuard()).build();
+
+        String answer = client.prompt().user("o que faço?")
+                .advisors(a -> a.param(ChatMemory.CONVERSATION_ID, "invest:teste")).call().content();
+
+        assertThat(answer).isEqualTo(InvestmentReplyGuard.REPLACEMENT);
+        assertThat(memory.get("invest:teste")).extracting(Message::getText)
+                .containsExactly("o que faço?", InvestmentReplyGuard.REPLACEMENT);
+    }
+
+    @Test
+    void adviseCall_conceptAboutDiversifying_isKept() {
+        ChatClientResponse response = reply("Diversificar é importante porque reduz o efeito de um único emissor");
+
+        assertThat(advise(response)).isSameAs(response);
     }
 
     @ParameterizedTest

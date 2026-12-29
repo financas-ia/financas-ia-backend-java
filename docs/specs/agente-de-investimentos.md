@@ -18,7 +18,7 @@ O agente deixou de recomendar investimentos e passou a ajudar a pessoa a **enten
 | `GET /investments/market/assets/{code}/history` | Fechamentos dos últimos 3 meses, buscados sob demanda |
 
 Regras:
-1. O Java calcula os números; o Gemini só explica. Texto do modelo que diga o que fazer, ou que traga número ou código fora do contexto, é descartado. No chat, também é descartado o texto que elogie, critique ou compare como melhor ou pior um ativo, uma classe, uma instituição ou a carteira (`filtro-de-recomendacao-no-chat.md`). O filtro usa padrões de texto, então reduz o risco, mas não o elimina.
+1. O Java calcula os números; o Gemini só explica. Texto do modelo que diga o que fazer, ou que traga número ou código fora do contexto, é descartado. No chat, também é descartado o texto que elogie, critique ou compare como melhor ou pior um ativo, uma classe, uma instituição ou a carteira, e o conselho brando sobre comprar, vender, manter ou mudar a carteira, como "considere diversificar" (`filtro-de-recomendacao-no-chat.md`). O filtro usa padrões de texto, então reduz o risco, mas não o elimina.
 2. Nome de ativo, emissor e instituição não vai ao Gemini na explicação da análise.
 3. O perfil continua disponível, mas só o nível de experiência é usado, para adaptar a linguagem.
 4. São cotados só os códigos das carteiras ativas, uma vez por dia cada. A consulta com cotação faltando ou com mais de 5 dias pede atualização em segundo plano, no máximo 5 vezes por dia no sistema todo. O teto de 900 consultas por mês continua.

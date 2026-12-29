@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
 
 /**
  * Confere o texto do modelo contra o contexto que ele recebeu: valor em reais, percentual e codigo de ativo so passam se ja
- * estavam la. Tambem reconhece frase que diz o que fazer com o dinheiro e, so no chat ({@link #chatViolation}), juizo de valor.
+ * estavam la. Tambem reconhece frase que diz o que fazer com o dinheiro e, so no chat ({@link #chatViolation}), juizo de valor e conselho brando.
  * Nome de empresa por extenso nao e reconhecido. Os padroes reduzem o risco de uma recomendacao chegar a pessoa, mas nao o
  * eliminam: frase escrita de um jeito nao previsto passa.
  */
@@ -62,6 +62,9 @@ final class InvestmentTextRules {
     private static final Pattern PRAISE = words(COPULA
             + " (?:(?:muito|realmente) )?(?:ótim[oa]s?|excelentes?|imperdíve(?:l|is)|promissor(?:a|es|as)?)");
 
+    /** "A Vale é boa"; "sua pergunta é boa" e liberado. */
+    private static final Pattern GOOD = words(COPULA + " (?:(?:muito|realmente|bem) )?(?:bom|boa|bons|boas)" + CLOSES);
+
     private static final List<Pattern> JUDGEMENTS = List.of(
             // adjetivo + escolha, nas duas ordens ("melhor diversificado" descreve, nao julga)
             words(LEAD + GOOD_OR_BAD + " " + CHOICE),
@@ -72,6 +75,7 @@ final class InvestmentTextRules {
             words(COPULA + " (?:(?:um|uma|o|a|os|as) )?" + GOOD_OR_BAD + " " + ASSET),
             words(LEAD + "melhor(?:es)? " + ASSET + " (?:é|são|para você|do momento|hoje)"),
             PRAISE,
+            GOOD,
             // critica ou veredito que fecha a frase
             words(COPULA + " (?:(?:muito|realmente|bem) )?(?:(?:o|a|os|as) )?" + BAD + CLOSES),
             words(COPULA + " (?:o|a|os|as) (?:melhor|pior)(?:es)?" + CLOSES),
@@ -92,7 +96,8 @@ final class InvestmentTextRules {
             // vale a pena
             words("(?:não )?(?:vale|valem) (?:muito )?a pena"
                     + "(?! (?:lembrar|entender|conhecer|ler|comparar|observar|destacar|saber|notar|conferir|verificar|ressaltar"
-                    + "|mencionar|pesquisar|reforçar|ficar atent[oa])(?!\\p{L}))"),
+                    + "|mencionar|pesquisar|reforçar|ficar atent[oa]|analisar|avaliar|olhar|checar|consultar|ter em mente"
+                    + "|prestar atenção)(?!\\p{L}))"),
             words("compensam? (?:comprar|vender|investir|aplicar|resgatar|manter)"),
             // momento e ideia
             words("(?:bom|boa|melhor|ótim[oa]) (?:momento|hora) (?:para|de) (?:se )?" + ACTION),
@@ -107,7 +112,7 @@ final class InvestmentTextRules {
             // primeira pessoa: com "eu" ou abrindo o trecho ("quem investiria" nao e opiniao do agente)
             words("(?:eu (?:(?:não|também|até|mesmo) )?|^[^\\p{L}]*+(?:(?:e|não|também) )?)"
                     + "(?:compraria|venderia|investiria|aplicaria|escolheria|manteria|ficaria com)"),
-            words("minha (?:recomendação|sugestão|dica|indicação|escolha) (?:é|seria)"));
+            words("minha (?:recomendação|sugestão|dica|indicação|escolha|opinião) (?:é|seria)"));
 
     /** Tamanho do texto olhado antes de uma ocorrencia; a liberacao precisa estar perto dela. */
     private static final int RELEASE_WINDOW = 120;
@@ -155,6 +160,52 @@ final class InvestmentTextRules {
     private static final Pattern IMPERATIVE_IF = before("(?:" + IF_CASE + "|antes que|embora|para que)(?: você)? ");
     private static final Pattern REFUSAL = before("(?:nem|nunca|não te|não lhe) ");
 
+    // Conselho brando (issue #215): dizer a pessoa para agir e conselho; a acao como sujeito da frase e conceito.
+
+    private static final String HOLDING = "(?:carteiras?|portfólio|investimentos?|aplicação|aplicações|ativos?|ação|ações|fundos?|fiis?|etfs?|bdrs?"
+            + "|cdbs?|lcis?|lcas?|títulos?|tesouro|poupança|renda (?:fixa|variável)|criptomoedas?|bitcoin|posição|posições"
+            + "|exposição|concentração|parcela|classes?|emissor(?:es)?|" + TICKER_CODE + ")"
+            + "(?! (?:sempre )?(?:atualizad|sincronizad|conectad)[oa]s?)";
+    /** So artigo, possessivo, quantidade ou preposicao entre o verbo e o objeto: "considere o prazo do CDB" fala do prazo. */
+    private static final String UP_TO_HOLDING = " (?:(?:o|a|os|as|um|uma|seu|sua|seus|suas|esse|essa|esses|essas|mais|menos|outros|outras"
+            + "|em|no|na|nos|nas|para|por|pelo|pela) ){0,3}" + HOLDING;
+    private static final String CHANGE = "(?:aumentar|reduzir|diminuir|trocar)";
+    private static final String MOVE = "(?:não )?(?:(?:considerar|pensar em) )?(?:(?:comprar|vender|investir(?! tempo)|resgatar|diversificar|rebalancear|realocar)"
+            + "|" + CHANGE + "(?:" + CLOSES + "|" + UP_TO_HOLDING + ")"
+            + "|(?:manter|aplicar|migrar|concentrar|evitar|priorizar|buscar|ter|incluir)" + UP_TO_HOLDING + ")";
+    private static final String ADVISABLE = "(?:é|seria|pode ser|talvez seja) (?:(?:muito|mais) )?(?:bom|importante|interessante|prudente|sensato"
+            + "|fundamental|essencial|recomendável|recomendado|aconselhável)";
+    private static final String THE_BEST = "o (?:ideal|melhor|certo|recomendado|recomendável|mais indicado) (?:é|seria)";
+    private static final String REQUEST = "(?:aumente|reduza|diminua|troque|migre|mantenha|evite|priorize|busque|procure|prefira|opte"
+            + "|considere(?! (?:um|uma) ))";
+    /** Pedido na forma imperativa; tem liberacao propria ({@link #SUBJUNCTIVE}). */
+    private static final Pattern SOFT_REQUEST = words("diversifique|rebalanceie|realoque|" + REQUEST + UP_TO_HOLDING
+            + "|(?:considere|procure|busque|evite|priorize|tente) " + MOVE);
+    private static final List<Pattern> SOFT = List.of(SOFT_REQUEST,
+            words("(?:(?:" + THE_BEST + "|" + ADVISABLE
+                    + "(?: você)?|vale|faz sentido(?: você)?|(?:recomenda|sugere|aconselha)-se"
+                    + "|recomendamos|sugerimos|aconselhamos|recomendam|sugerem|você poderia) "
+                    + "|você pode (?=considerar|pensar))" + MOVE),
+            words("(?:recomenda-se|sugere-se|recomendamos|sugerimos|vale considerar|você (?:pode|poderia) considerar)" + UP_TO_HOLDING),
+            words("você pode " + CHANGE + UP_TO_HOLDING),
+            words("(?:" + THE_BEST + "|" + ADVISABLE + ") que (?:você )?(?:diversifique|rebalanceie|realoque|compre|venda|invista|resgate|"
+                    + REQUEST + UP_TO_HOLDING + ")"));
+    private static final Pattern SUBJUNCTIVE = before("(?:" + IF_CASE + "|embora|que)(?: \\S++){0,3}? ");
+    private static final Pattern WHY = before("por que ");
+
+    private static boolean hasSoftAdvice(String clause) {
+        for (Pattern p : SOFT) {
+            Matcher m = p.matcher(clause);
+            while (m.find()) {
+                if (!released(clause, m.start(), m.end()) && !endsAt(WHY, clause, m.start())
+                        && !(p == SOFT_REQUEST && endsAt(SUBJUNCTIVE, clause, m.start()))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private InvestmentTextRules() {
     }
 
@@ -170,7 +221,7 @@ final class InvestmentTextRules {
         return Pattern.compile(regex, Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     }
 
-    /** Por que a resposta do chat nao pode sair: "ordem", "juizo de valor" ou nada. */
+    /** Por que a resposta do chat nao pode sair: "ordem", "conselho", "juizo de valor" ou nada. */
     static Optional<String> chatViolation(String reply) {
         String text = SPACES.matcher(MARKDOWN.matcher(reply).replaceAll("")).replaceAll(" ");
         // Uma ordem partida pela quebra de linha continua sendo ordem.
@@ -190,6 +241,9 @@ final class InvestmentTextRules {
                 return Optional.of("ordem");
             }
             boolean question = found && end.group().equals("?");
+            if (!question && hasSoftAdvice(clause)) {
+                return Optional.of("conselho");
+            }
             judgement = judgement || !question && JUDGEMENTS.stream().anyMatch(p -> hasUnreleased(p, clause));
             start = found ? end.end() : text.length();
         }
@@ -199,7 +253,8 @@ final class InvestmentTextRules {
     private static boolean hasUnreleased(Pattern pattern, String clause) {
         Matcher m = pattern.matcher(clause);
         while (m.find()) {
-            if (!released(clause, m.start(), m.end()) && !(pattern == PRAISE && releasedPraise(clause, m.start(), m.end()))) {
+            if (!released(clause, m.start(), m.end()) && !(pattern == PRAISE && releasedPraise(clause, m.start(), m.end()))
+                    && !(pattern == GOOD && endsAt(ABOUT_A_QUESTION, clause, m.start()))) {
                 return true;
             }
         }
