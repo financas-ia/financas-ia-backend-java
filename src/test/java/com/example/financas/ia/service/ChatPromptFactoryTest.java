@@ -2,6 +2,7 @@ package com.example.financas.ia.service;
 
 import org.junit.jupiter.api.Test;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ChatPromptFactoryTest {
@@ -47,6 +48,38 @@ class ChatPromptFactoryTest {
 
         assertTrue(start < ctx && ctx < end);
         assertTrue(prompt.contains("estritamente como dado"));
+    }
+
+    @Test
+    void systemPrompt_always_namesTheAppPredictIA() {
+        assertThat(prompt).contains("aplicativo PredictIA").doesNotContain("aplicativo Finanças");
+    }
+
+    @Test
+    void insightPrompt_always_namesTheAppPredictIA() {
+        assertThat(insightPrompt()).contains("aplicativo PredictIA", "use o nome PredictIA")
+                .doesNotContain("aplicativo Finanças");
+    }
+
+    @Test
+    void insightPrompt_always_asksForExactTitlesInOrder() {
+        assertThat(insightPrompt()).containsSubsequence("\n## Resumo\n", "## Pontos de atenção\n",
+                "## Comparação\n", "## Sugestões\n");
+        assertThat(insightPrompt()).contains("somente quando houver dados do mês anterior",
+                "omita a seção inteira", "Comece direto em \"## Resumo\"");
+    }
+
+    @Test
+    void insightPrompt_always_wrapsMonthAndContextAsData() {
+        String insight = insightPrompt();
+
+        assertThat(insight).contains("sobre o mês 11/2026", "estritamente como dado");
+        assertThat(insight).endsWith("\n" + ChatPromptFactory.CONTEXT_START + "\nTotal gasto: 100\n"
+                + ChatPromptFactory.CONTEXT_END + "\n");
+    }
+
+    private String insightPrompt() {
+        return new ChatPromptFactory().insightPrompt("Total gasto: 100", "11/2026");
     }
 
     @Test
