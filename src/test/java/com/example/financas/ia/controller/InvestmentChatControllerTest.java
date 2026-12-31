@@ -1,6 +1,11 @@
 package com.example.financas.ia.controller;
 
+import com.example.financas.ia.domain.dto.CitedAssetDTO;
+import com.example.financas.ia.domain.dto.InvestmentChatResponseDTO;
 import com.example.financas.ia.service.InvestmentChatService;
+import com.example.financas.investment.domain.dto.AssetHistoryDTO;
+import com.example.financas.investment.domain.dto.MentionedAssetsDTO;
+import com.example.financas.investment.domain.enums.MarketAssetType;
 import com.example.financas.shared.exception.RestExceptionHandle;
 import com.example.financas.shared.exception.ServiceUnavailableException;
 import com.example.financas.shared.exception.TooManyRequestsException;
@@ -13,6 +18,7 @@ import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 import org.springframework.core.MethodParameter;
 import org.springframework.http.MediaType;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.support.WebDataBinderFactory;
@@ -20,6 +26,9 @@ import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.method.support.ModelAndViewContainer;
 
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -67,13 +76,17 @@ class InvestmentChatControllerTest {
                 .build();
     }
 
+    private static InvestmentChatResponseDTO response(String reply) {
+        return new InvestmentChatResponseDTO(reply, List.of());
+    }
+
     private org.springframework.test.web.servlet.ResultActions send(String body) throws Exception {
         return mockMvc.perform(post("/ia/investments/chat").contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
     @Test
     void chat_validMessage_returnsOkWithReply() throws Exception {
-        when(chatService.chat("o que é CDB?", user)).thenReturn("É um título emitido por bancos");
+        when(chatService.chat("o que é CDB?", user)).thenReturn(response("É um título emitido por bancos"));
 
         send("{\"message\":\"o que é CDB?\"}")
                 .andExpect(status().isOk())
@@ -82,8 +95,26 @@ class InvestmentChatControllerTest {
     }
 
     @Test
+    void chat_citedAssets_returnsThemWithNullFieldsAndNoInternalOnes() throws Exception {
+        CitedAssetDTO petr4 = new CitedAssetDTO("PETR4", "Petroleo Brasileiro SA Pfd", MarketAssetType.STOCK, null,
+                new BigDecimal("41.63"), null, Instant.parse("2026-12-28T21:00:00Z"), false, "brapi.dev",
+                MentionedAssetsDTO.History.empty(AssetHistoryDTO.Status.PENDING, "brapi.dev"));
+        when(chatService.chat("PETR4", user)).thenReturn(new InvestmentChatResponseDTO("ok", List.of(petr4)));
+
+        send("{\"message\":\"PETR4\"}")
+                .andExpect(status().isOk())
+                .andExpect(content().json("""
+                        {"reply":"ok","assets":[{"code":"PETR4","name":"Petroleo Brasileiro SA Pfd","type":"STOCK",
+                        "sector":null,"price":41.63,"changePercent":null,"consultedAt":"2026-12-28T21:00:00Z",
+                        "priceOutdated":false,"source":"brapi.dev","history":{"status":"PENDING","first":null,
+                        "last":null,"periodChange":null,"monthChange":null,"min":null,"max":null,"outdated":false,
+                        "source":"brapi.dev"}}]}
+                        """, JsonCompareMode.STRICT));
+    }
+
+    @Test
     void chat_conversationIdInBody_isIgnored() throws Exception {
-        when(chatService.chat(eq("oi"), eq(user))).thenReturn("ola");
+        when(chatService.chat(eq("oi"), eq(user))).thenReturn(response("ola"));
 
         send("{\"message\":\"oi\",\"conversationId\":\"user:outro\"}")
                 .andExpect(status().isOk());

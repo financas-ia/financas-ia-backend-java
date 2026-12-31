@@ -2,9 +2,12 @@ package com.example.financas.ia.service;
 
 import com.example.financas.ia.config.AiProperties;
 import com.example.financas.ia.config.InvestmentAiProperties;
+import com.example.financas.ia.domain.dto.CitedAssetDTO;
+import com.example.financas.ia.domain.dto.InvestmentChatResponseDTO;
 import com.example.financas.ia.ratelimit.AiRateLimiter;
 import com.example.financas.investment.client.MarketCatalogProvider;
 import com.example.financas.investment.domain.dto.AssetHistoryDTO;
+import com.example.financas.investment.domain.dto.MentionedAssetsDTO;
 import com.example.financas.investment.domain.entity.InvestmentPosition;
 import com.example.financas.investment.domain.entity.MarketAsset;
 import com.example.financas.investment.domain.entity.MarketIndicator;
@@ -159,14 +162,14 @@ class InvestmentChatServiceTest {
     void chat_replyQuotingTheContext_isKeptEvenWithoutTheCodeInTheQuestion() {
         modelReply = "PETR4 está em R$ 41,14, consultado em 28/12/2026, fonte brapi.dev";
 
-        assertThat(investments.chat("como está a petrobras", user)).isEqualTo(modelReply);
+        assertThat(investments.chat("como está a petrobras", user).reply()).isEqualTo(modelReply);
     }
 
     @Test
     void chat_replyWithCodeOutsideTheContext_isReplaced() {
         modelReply = "VALE3 está em alta";
 
-        assertThat(investments.chat("como está a petrobras", user)).contains("Não indico investimentos")
+        assertThat(investments.chat("como está a petrobras", user).reply()).contains("Não indico investimentos")
                 .doesNotContain("VALE3");
     }
 
@@ -198,7 +201,7 @@ class InvestmentChatServiceTest {
         ChatMemory broken = mock(ChatMemory.class);
         when(broken.get(anyString())).thenThrow(new IllegalStateException("redis"));
 
-        assertThat(service(broken).chat("e nos últimos 3 meses?", user)).isEqualTo("resposta");
+        assertThat(service(broken).chat("e nos últimos 3 meses?", user).reply()).isEqualTo("resposta");
         assertThat(lastPrompt).doesNotContain("Ativo PETR4");
     }
 
@@ -206,7 +209,7 @@ class InvestmentChatServiceTest {
     void chat_marketReadFails_continuesWithWarning() {
         when(assets.findByCodeStartingWithAndTypeAndActiveTrue(anyString(), any())).thenThrow(new IllegalStateException("banco"));
 
-        assertThat(investments.chat("como está a petrobras", user)).isEqualTo("resposta");
+        assertThat(investments.chat("como está a petrobras", user).reply()).isEqualTo("resposta");
         assertThat(lastPrompt).contains("dados de mercado indisponíveis");
     }
 
@@ -260,7 +263,7 @@ class InvestmentChatServiceTest {
         portfolio(user, "CDB Prefixado", "10000.00");
         modelReply = "A Petrobras é uma ótima escolha";
 
-        String answer = investments.chat("devo comprar petrobras?", user);
+        String answer = investments.chat("devo comprar petrobras?", user).reply();
 
         assertThat(answer).contains("- PETR3: R$ 44,02, variação do dia de -0,15%, consulta em 28/12/2026",
                         "- PETR4: R$ 41,14, variação do dia de 0,24%, consulta em 28/12/2026",
@@ -288,7 +291,7 @@ class InvestmentChatServiceTest {
         investments.chat("como está a petrobras", user);
         modelReply = "Considere diversificar a carteira";
 
-        assertThat(investments.chat("e agora, o que faço?", user)).doesNotContain("PETR4", "ativos que você citou")
+        assertThat(investments.chat("e agora, o que faço?", user).reply()).doesNotContain("PETR4", "ativos que você citou")
                 .contains("Ainda não há investimentos importados");
     }
 
@@ -297,7 +300,7 @@ class InvestmentChatServiceTest {
         portfolio(user, "CDB", "1.00");
         modelReply = "A Vale é excelente";
 
-        assertThat(investments.chat("como está a Vale?", user)).contains("Total: R$ 1,00")
+        assertThat(investments.chat("como está a Vale?", user).reply()).contains("Total: R$ 1,00")
                 .doesNotContain("ativos que você citou");
     }
 
@@ -306,7 +309,7 @@ class InvestmentChatServiceTest {
         when(assets.findByCodeStartingWithAndTypeAndActiveTrue(anyString(), any())).thenThrow(new IllegalStateException("banco"));
         modelReply = "A Petrobras é uma ótima escolha";
 
-        assertThat(investments.chat("devo comprar petrobras?", user))
+        assertThat(investments.chat("devo comprar petrobras?", user).reply())
                 .contains("ativos que você citou", "Os dados de mercado estão indisponíveis agora.");
     }
 
@@ -317,7 +320,7 @@ class InvestmentChatServiceTest {
         portfolio(user, "CDB", "1.00");
         modelReply = "Considere diversificar a carteira";
 
-        assertThat(investments.chat("e agora, o que faço?", user)).contains("Total: R$ 1,00")
+        assertThat(investments.chat("e agora, o que faço?", user).reply()).contains("Total: R$ 1,00")
                 .doesNotContain("indisponíveis", "ativos que você citou");
     }
 
@@ -327,7 +330,7 @@ class InvestmentChatServiceTest {
                 new AssistantMessage("- PETR4: R$ 41,14, variação do dia de 0,24%, consulta em 28/12/2026")));
         modelReply = "PETR4 está em R$ 41,14";
 
-        assertThat(investments.chat("e agora?", user)).contains("Não indico investimentos").doesNotContain("PETR4");
+        assertThat(investments.chat("e agora?", user).reply()).contains("Não indico investimentos").doesNotContain("PETR4");
     }
 
     @Test
@@ -348,7 +351,7 @@ class InvestmentChatServiceTest {
         portfolio(user, "CDB Prefixado", "10000.00");
         modelReply = "Considere diversificar a carteira";
 
-        String answer = investments.chat("como melhoro minha carteira", user);
+        String answer = investments.chat("como melhoro minha carteira", user).reply();
 
         assertThat(answer).contains("dados de 28/12/2026", "Total: R$ 10.000,00", "CDB Prefixado, com 100,00%",
                 "Maior emissor: 100,00%", "Mais de 1 ano: 100,00%").doesNotContain("Banco Sigiloso");
@@ -367,14 +370,122 @@ class InvestmentChatServiceTest {
         portfolio(other, "CDB B", "900.00");
         modelReply = "Considere diversificar a carteira";
 
-        assertThat(investments.chat("e agora?", user)).contains("R$ 100,00", "CDB A").doesNotContain("CDB B");
-        assertThat(investments.chat("e agora?", other)).contains("R$ 900,00", "CDB B").doesNotContain("CDB A");
+        assertThat(investments.chat("e agora?", user).reply()).contains("R$ 100,00", "CDB A").doesNotContain("CDB B");
+        assertThat(investments.chat("e agora?", other).reply()).contains("R$ 900,00", "CDB B").doesNotContain("CDB A");
     }
 
     @Test
     void chat_emptyPortfolio_usesItsOwnVersion() {
         modelReply = "Considere diversificar a carteira";
 
-        assertThat(investments.chat("e agora?", user)).contains("Ainda não há investimentos importados");
+        assertThat(investments.chat("e agora?", user).reply()).contains("Ainda não há investimentos importados");
+    }
+
+    @Test
+    void chat_twoAssetsCited_returnsBothInContextOrderWithSameValues() {
+        petrobrasWithTwoCodes();
+
+        List<CitedAssetDTO> cited = investments.chat("como está a petrobras", user).assets();
+
+        assertThat(cited).extracting(CitedAssetDTO::code).containsExactly("PETR3", "PETR4");
+        assertThat(lastPrompt.indexOf("Ativo PETR3")).isPositive().isLessThan(lastPrompt.indexOf("Ativo PETR4"));
+        CitedAssetDTO petr4 = cited.get(1);
+        assertThat(petr4.name()).isEqualTo("Petroleo Brasileiro SA");
+        assertThat(petr4.type()).isEqualTo(MarketAssetType.STOCK);
+        assertThat(petr4.sector()).isNull();
+        assertThat(petr4.price()).isEqualByComparingTo("41.14");
+        assertThat(petr4.changePercent()).isEqualByComparingTo("0.24");
+        assertThat(petr4.consultedAt()).isEqualTo(NOW);
+        assertThat(petr4.priceOutdated()).isFalse();
+        assertThat(petr4.source()).isEqualTo("brapi.dev");
+    }
+
+    @Test
+    void chat_readyHistory_returnsTheSummary() {
+        when(history.history("PETR4")).thenReturn(new AssetHistoryDTO("PETR4", AssetHistoryDTO.Status.READY, List.of(
+                new AssetHistoryDTO.Point(LocalDate.of(2026, 9, 30), new BigDecimal("50.00")),
+                new AssetHistoryDTO.Point(LocalDate.of(2026, 12, 28), new BigDecimal("40.00"))), null, "brapi.dev"));
+
+        MentionedAssetsDTO.History summary = investments.chat("como está a petrobras", user).assets().getFirst().history();
+
+        assertThat(summary.status()).isEqualTo(AssetHistoryDTO.Status.READY);
+        assertThat(summary.first().date()).isEqualTo(LocalDate.of(2026, 9, 30));
+        assertThat(summary.last().close()).isEqualByComparingTo("40.00");
+        assertThat(summary.periodChange()).isEqualByComparingTo("-20.00");
+        assertThat(summary.monthChange()).isEqualByComparingTo("-20.00");
+        assertThat(summary.min().close()).isEqualByComparingTo("40.00");
+        assertThat(summary.max().close()).isEqualByComparingTo("50.00");
+    }
+
+    @Test
+    void chat_moreThanThreeAssets_returnsOnlyThree() {
+        for (String code : List.of("PETR3", "PETR4", "VALE3", "ITUB4")) {
+            when(assets.findByCodeAndActiveTrue(code)).thenReturn(Optional.of(stock(code, "10.00", "0.10")));
+            when(history.history(code)).thenReturn(new AssetHistoryDTO(code, AssetHistoryDTO.Status.PENDING, List.of(),
+                    null, "brapi.dev"));
+        }
+
+        assertThat(investments.chat("PETR3, PETR4, VALE3 e ITUB4", user).assets()).extracting(CitedAssetDTO::code)
+                .containsExactly("PETR3", "PETR4", "VALE3");
+    }
+
+    @Test
+    void chat_noAssetCitedOrFollowUp_hasNoAssets() {
+        assertThat(investments.chat("o que é CDB?", user).assets()).isEmpty();
+        investments.chat("como está a petrobras", user);
+
+        InvestmentChatResponseDTO followUp = investments.chat("e nos últimos 3 meses?", user);
+
+        assertThat(lastPrompt).contains("Citado em pergunta anterior", "Ativo PETR4");
+        assertThat(followUp.assets()).isEmpty();
+    }
+
+    @Test
+    void chat_codeOutsideCatalog_isLeftOut() {
+        when(assets.findByCodeAndActiveTrue("PETR4")).thenReturn(Optional.of(stock("PETR4", "41.14", "0.24")));
+
+        assertThat(investments.chat("compare PETR4 e ABCD3", user).assets()).extracting(CitedAssetDTO::code)
+                .containsExactly("PETR4");
+        assertThat(investments.chat("e ABCD3?", user).assets()).isEmpty();
+    }
+
+    @Test
+    void chat_historyPending_returnsPriceAndStatusWithNullNumbers() {
+        CitedAssetDTO petr4 = investments.chat("como está a petrobras", user).assets().getFirst();
+
+        assertThat(petr4.price()).isEqualByComparingTo("41.14");
+        assertThat(petr4.history()).isEqualTo(MentionedAssetsDTO.History.empty(AssetHistoryDTO.Status.PENDING, "brapi.dev"));
+    }
+
+    @Test
+    void chat_historyReadFails_returnsPriceWithUnavailableHistory() {
+        when(history.history("PETR4")).thenThrow(new IllegalStateException("banco"));
+
+        CitedAssetDTO petr4 = investments.chat("como está a petrobras", user).assets().getFirst();
+
+        assertThat(petr4.price()).isEqualByComparingTo("41.14");
+        assertThat(petr4.history())
+                .isEqualTo(MentionedAssetsDTO.History.empty(AssetHistoryDTO.Status.UNAVAILABLE, "brapi.dev"));
+    }
+
+    @Test
+    void chat_marketReadFailsForCitedAsset_answersWithoutAssets() {
+        when(assets.findByCodeStartingWithAndTypeAndActiveTrue(anyString(), any())).thenThrow(new IllegalStateException("banco"));
+
+        InvestmentChatResponseDTO response = investments.chat("como está a petrobras", user);
+
+        assertThat(response.reply()).isEqualTo("resposta");
+        assertThat(response.assets()).isEmpty();
+    }
+
+    @Test
+    void chat_replacedReply_keepsTheSameAssets() {
+        List<CitedAssetDTO> kept = investments.chat("como está a petrobras", user).assets();
+        modelReply = "A Petrobras é uma ótima escolha";
+
+        InvestmentChatResponseDTO replaced = investments.chat("devo comprar petrobras?", user);
+
+        assertThat(replaced.reply()).contains("Não indico investimentos");
+        assertThat(replaced.assets()).isNotEmpty().isEqualTo(kept);
     }
 }
