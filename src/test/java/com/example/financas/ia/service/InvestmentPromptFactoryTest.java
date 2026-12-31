@@ -38,6 +38,11 @@ class InvestmentPromptFactoryTest {
     }
 
     @Test
+    void systemPrompt_always_namesTheAppPredictIA() {
+        assertThat(prompt).contains("aplicativo PredictIA").doesNotContain("aplicativo Finanças");
+    }
+
+    @Test
     void systemPrompt_always_answersOnlyLastMessage() {
         assertThat(prompt).contains("somente à última mensagem");
     }
