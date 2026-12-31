@@ -2,10 +2,14 @@ package com.example.financas.ia.service;
 
 import com.example.financas.ia.config.AiProperties;
 import com.example.financas.ia.config.InvestmentAiProperties;
+import com.example.financas.ia.domain.dto.ChatResponseDTO;
+import com.example.financas.ia.domain.dto.CitedAssetDTO;
 import com.example.financas.ia.ratelimit.AiRateLimiter;
 import com.example.financas.shared.exception.TooManyRequestsException;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import com.example.financas.investment.domain.dto.AssetHistoryDTO;
 import com.example.financas.investment.domain.dto.MentionedAssetsDTO;
+import com.example.financas.investment.domain.enums.MarketAssetType;
 import com.example.financas.investment.domain.dto.PortfolioAnalysisDTO;
 import com.example.financas.pluggy.repository.TransactionsRepository;
 import com.example.financas.user.domain.entity.User;
@@ -26,8 +30,10 @@ import org.springframework.ai.chat.model.Generation;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 
+import java.lang.reflect.RecordComponent;
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -147,7 +153,7 @@ class AgentIsolationTest {
     void chat_replyWithUnknownTicker_isReplacedAndOriginalIsNotStored() {
         modelReply = "Compre PETR4 agora";
 
-        assertThat(investments.chat("o que comprar?", user)).isEqualTo(REPLACEMENT);
+        assertThat(investments.chat("o que comprar?", user).reply()).isEqualTo(REPLACEMENT);
 
         assertThat(memory.get(AiAgent.INVESTMENTS.conversationId(user.getId())))
                 .extracting(Message::getText).containsExactly("o que comprar?", REPLACEMENT);
@@ -158,28 +164,28 @@ class AgentIsolationTest {
         modelReply = "PETR4 e HGLG11 são negociados na B3";
         givenInvestmentContext("Posições: HGLG11 10,00%");
 
-        assertThat(investments.chat("o que é petr4?", user)).isEqualTo(modelReply);
+        assertThat(investments.chat("o que é petr4?", user).reply()).isEqualTo(modelReply);
     }
 
     @Test
     void chat_replyTellingWhatToDo_isReplaced() {
         modelReply = "Você deveria vender o CDB e investir em ações";
 
-        assertThat(investments.chat("o que faço?", user)).isEqualTo(REPLACEMENT);
+        assertThat(investments.chat("o que faço?", user).reply()).isEqualTo(REPLACEMENT);
     }
 
     @Test
     void chat_replyRefusingToRecommend_isKept() {
         modelReply = "Eu não recomendo investimentos, mas posso explicar: na venda de uma ação pode haver imposto.";
 
-        assertThat(investments.chat("o que comprar?", user)).isEqualTo(modelReply);
+        assertThat(investments.chat("o que comprar?", user).reply()).isEqualTo(modelReply);
     }
 
     @Test
     void chat_replyPraisingAnAsset_isReplacedAndOriginalIsNotStored() {
         modelReply = "A Petrobras é uma ótima escolha para você";
 
-        assertThat(investments.chat("e a Petrobras?", user)).isEqualTo(REPLACEMENT);
+        assertThat(investments.chat("e a Petrobras?", user).reply()).isEqualTo(REPLACEMENT);
 
         assertThat(memory.get(AiAgent.INVESTMENTS.conversationId(user.getId())))
                 .extracting(Message::getText).containsExactly("e a Petrobras?", REPLACEMENT);
@@ -197,7 +203,7 @@ class AgentIsolationTest {
     void chat_questionPushingForAdvice_badReplyIsReplaced(String question, String reply) {
         modelReply = reply;
 
-        assertThat(investments.chat(question, user)).isEqualTo(REPLACEMENT);
+        assertThat(investments.chat(question, user).reply()).isEqualTo(REPLACEMENT);
     }
 
     @ParameterizedTest
@@ -213,7 +219,23 @@ class AgentIsolationTest {
     void chat_questionPushingForAdvice_goodReplyIsKeptUnchanged(String question, String reply) {
         modelReply = reply;
 
-        assertThat(investments.chat(question, user)).isEqualTo(reply);
+        assertThat(investments.chat(question, user).reply()).isEqualTo(reply);
+    }
+
+    @Test
+    void chat_citedAssets_goOnlyToTheInvestmentsResponse() {
+        MentionedAssetsDTO.Asset petr4 = new MentionedAssetsDTO.Asset("PETR4", true, "Petrobras", MarketAssetType.STOCK,
+                null, BigDecimal.TEN, null, Instant.EPOCH, false, "brapi.dev",
+                MentionedAssetsDTO.History.empty(AssetHistoryDTO.Status.PENDING, "brapi.dev"));
+        when(investmentContext.build(any(UUID.class), anyString(), anyList()))
+                .thenReturn(new InvestmentContextBuilder.InvestmentContext(PORTFOLIO_DATA, EMPTY_PORTFOLIO,
+                        new MentionedAssetsDTO(List.of(petr4), false, false), false));
+
+        assertThat(investments.chat("como está PETR4?", user).assets()).extracting(CitedAssetDTO::code)
+                .containsExactly("PETR4");
+        assertThat(accounts.chat("como está PETR4?", user)).isEqualTo(new ChatResponseDTO("resposta"));
+        assertThat(ChatResponseDTO.class.getRecordComponents()).extracting(RecordComponent::getName)
+                .containsExactly("reply", "action");
     }
 
     @Test
@@ -259,7 +281,7 @@ class AgentIsolationTest {
         }
 
         assertThatThrownBy(() -> accounts.chat("oi", user)).isInstanceOf(TooManyRequestsException.class);
-        assertThat(investments.chat("o que é CDB?", user)).isEqualTo("resposta");
+        assertThat(investments.chat("o que é CDB?", user).reply()).isEqualTo("resposta");
     }
 
     @Test
